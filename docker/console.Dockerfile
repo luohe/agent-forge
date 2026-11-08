@@ -56,19 +56,20 @@ ENV PATH=$PNPM_HOME:/usr/local/node/bin:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
-# npm/pnpm/corepack 统一走京东内网源 registry.m.jd.com(2026-11-08 本机实测
-# meta/detail/tgz 全 200,tarball 自指不泄露内机名,优于官方 npmjs 外网慢链路——
-# 第六轮官方源 meta fetch fail 实锤;仓根 .npmrc 已写死 registry,本地/构建同口径):
-#   - pnpm install 读 COPY 进来的仓根 .npmrc
-#   - corepack install 不读 .npmrc,只看 COREPACK_NPM_REGISTRY(同步指内网源)
-#   - corepack 0.31+ 强制校验 npm 包签名;内网镜像 metadata 缺 dist.signatures 被
-#     verifySignature 拒(第七轮实锤 No compatible signature,官方源带签名所以老链路没踩到),
-#     必须 COREPACK_INTEGRITY_KEYS=0 跳过
-# ⚠ 别回退 mirrors.jd.com/npm:metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN)
-ENV COREPACK_NPM_REGISTRY=http://registry.m.jd.com/ \
-    COREPACK_INTEGRITY_KEYS=0
+# pnpm 走京东内网源 registry.m.jd.com(2026-11-08 实测 meta/detail/tgz 全 200,自指
+# tarball 不泄露内机名);构建机 base 镜像 corepack=0.16.0 老版本(第八轮尾部 hint
+# "1 v0.16.0"),不认识 COREPACK_NPM_REGISTRY(0.20+ 才支持)→ 彻底绕开 corepack,
+# 直接 npm -g 装 pnpm@11.17.0(与 package.json packageManager 同版):
+#   - corepack disable 清掉 shim(如果它 enable 过,shim 会按 packageManager 拦截并重
+#     定向到 corepack 缓存,0.16 无视 ENV 仍会强拉官方源,所以不能只用 npm -g 叠上去)
+#   - base 镜像 npm prefix=/usr/local/node,pnpm 二进制落 /usr/local/node/bin(已在 PATH)
+#   - --registry 与仓根 .npmrc 同口径,出处单一
+RUN corepack disable || true
+RUN ok=0; for i in 1 2 3; do \
+      npm install -g pnpm@11.17.0 --registry=http://registry.m.jd.com/ \
+        && { ok=1; break; } || { echo "npm -g pnpm@11.17.0 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ]
 
-RUN corepack enable
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml /workspace/
 COPY web/package.json /workspace/web/
 COPY e2e/package.json /workspace/e2e/
@@ -77,9 +78,6 @@ COPY packages /workspace/packages
 # patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
 COPY patches /workspace/patches
 WORKDIR /workspace
-# corepack 下载 pnpm tarball 无内建重试,与 uv sync 并行争带宽时偶发失败(第五轮实锤),
-# shell 三重兜底;与 pnpm install 拆开成层,lockfile 变更只重跑后者
-RUN corepack install || { sleep 5; corepack install; } || { sleep 15; corepack install; }
 # pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试
 RUN ok=0; for i in 1 2 3; do \
       VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile \
