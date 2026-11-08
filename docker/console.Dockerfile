@@ -78,9 +78,15 @@ COPY packages /workspace/packages
 # patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
 COPY patches /workspace/patches
 WORKDIR /workspace
-# pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试
+# pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试。
+# --trust-lockfile:仓内 pnpm-workspace.yaml 配了 minimumReleaseAge/trustPolicy/
+# resolutionMode=time-based 等一系列供应链 policy;cold install 时 pnpm 会对 lockfile
+# 每 entry 重新校验并读取 registry metadata 的逐版本 time 字段,而京东内网源把该字段
+# 裁掉(第九轮实锤 "Missing time for version ... of @napi-rs/keyring-..." TRUST_DOWNGRADE)。
+# 本仓 lockfile 已按 policy 生成并提交评审,属官方 --trust-lockfile 文档定义的
+# "trusted base / CI 场景",直接信任之、跳过 verify,不再要它读 metadata.time。
 RUN ok=0; for i in 1 2 3; do \
-      VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile \
+      VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile --trust-lockfile \
         && { ok=1; break; } || { echo "pnpm install 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
     done; [ "$ok" = 1 ]
 
