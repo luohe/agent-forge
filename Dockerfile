@@ -71,6 +71,8 @@ COPY web/package.json /workspace/web/
 COPY e2e/package.json /workspace/e2e/
 COPY sdks/nodejs-client/package.json /workspace/sdks/nodejs-client/
 COPY packages /workspace/packages
+# patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
+COPY patches /workspace/patches
 WORKDIR /workspace
 RUN corepack install && VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
 
