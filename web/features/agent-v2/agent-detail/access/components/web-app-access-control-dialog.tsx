@@ -26,7 +26,6 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio'
-import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useState } from 'react'
@@ -38,17 +37,15 @@ export type WebAppAccessControlDialogProps = {
   open: boolean
   appId: string
   initialMode?: string | null
-  initialSsoEnabled?: boolean | null
   saving?: boolean
   onClose: () => void
-  onSubmit: (mode: AccessMode, ssoEnabled: boolean, members: WebAppAccessMember[]) => void
+  onSubmit: (mode: AccessMode, members: WebAppAccessMember[]) => void
 }
 
 export function WebAppAccessControlDialog({
   open,
   appId,
   initialMode,
-  initialSsoEnabled,
   saving,
   onClose,
   onSubmit,
@@ -66,7 +63,6 @@ export function WebAppAccessControlDialog({
             key={initialMode ?? ''}
             appId={appId}
             initialMode={initialMode}
-            initialSsoEnabled={initialSsoEnabled}
             saving={saving}
             onClose={onClose}
             onSubmit={onSubmit}
@@ -80,7 +76,6 @@ export function WebAppAccessControlDialog({
 function WebAppAccessControlDialogBody({
   appId,
   initialMode,
-  initialSsoEnabled,
   saving,
   onClose,
   onSubmit,
@@ -89,7 +84,6 @@ function WebAppAccessControlDialogBody({
   const [currentMode, setCurrentMode] = useState<AccessMode>(() =>
     isAccessMode(initialMode) ? initialMode : AppAccessMode.PUBLIC,
   )
-  const [ssoEnabled, setSsoEnabled] = useState(Boolean(initialSsoEnabled))
   const [members, setMembers] = useState<WebAppAccessMember[] | null>(null)
 
   const membersQuery = useQuery(
@@ -111,7 +105,7 @@ function WebAppAccessControlDialogBody({
 
   const handleConfirm = () => {
     if (confirmDisabled) return
-    onSubmit(currentMode, ssoEnabled, specificSelected ? selectedMembers : [])
+    onSubmit(currentMode, specificSelected ? selectedMembers : [])
   }
 
   return (
@@ -174,17 +168,6 @@ function WebAppAccessControlDialogBody({
           </div>
         </AccessControlItem>
       </RadioGroup>
-      <div className="mx-6 flex items-center justify-between border-t-[0.5px] border-divider-subtle px-0 py-3">
-        <p className="system-sm-medium text-text-primary">
-          {t(($) => $['agentDetail.access.webApp.ssoEnabled'], { ns: 'agentV2' })}
-        </p>
-        <Switch
-          aria-label={t(($) => $['agentDetail.access.webApp.ssoEnabled'], { ns: 'agentV2' })}
-          checked={ssoEnabled}
-          onCheckedChange={setSsoEnabled}
-          disabled={saving}
-        />
-      </div>
       <div className="flex items-center justify-end gap-x-2 p-6 pt-5">
         <Button disabled={saving} onClick={onClose}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}

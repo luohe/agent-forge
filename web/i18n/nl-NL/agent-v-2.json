@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Starten",
   "agentDetail.access.webApp.actions.settings": "Branding",
   "agentDetail.access.webApp.refreshUrl": "Toegangs-URL vernieuwen",
-  "agentDetail.access.webApp.ssoEnabled": "SSO ingeschakeld",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "N/B",
   "agentDetail.configure.advancedSettings.description": "Voor gevorderde gebruikers. Omgevingsvariabelen, sandbox en geheugen.",

@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Zaženi",
   "agentDetail.access.webApp.actions.settings": "Znamčenje",
   "agentDetail.access.webApp.refreshUrl": "Osveži URL dostopa",
-  "agentDetail.access.webApp.ssoEnabled": "SSO omogočeno",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "Ni na voljo",
   "agentDetail.configure.advancedSettings.description": "Za napredne uporabnike. Okoljske spremenljivke, sandbox in pomnilnik.",

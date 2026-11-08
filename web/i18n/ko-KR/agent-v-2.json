@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "실행",
   "agentDetail.access.webApp.actions.settings": "브랜딩",
   "agentDetail.access.webApp.refreshUrl": "액세스 URL 새로 고침",
-  "agentDetail.access.webApp.ssoEnabled": "SSO 사용 가능",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "고급 사용자용. 환경 변수, 샌드박스 및 메모리.",

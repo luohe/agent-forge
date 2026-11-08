@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Başlat",
   "agentDetail.access.webApp.actions.settings": "Markalama",
   "agentDetail.access.webApp.refreshUrl": "Erişim URL'sini yenile",
-  "agentDetail.access.webApp.ssoEnabled": "SSO Etkin",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "Güç kullanıcıları için. Çevre değişkenleri, sandbox ve bellek.",

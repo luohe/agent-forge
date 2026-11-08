@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "लॉन्च करें",
   "agentDetail.access.webApp.actions.settings": "ब्रांडिंग",
   "agentDetail.access.webApp.refreshUrl": "एक्सेस URL रीफ़्रेश करें",
-  "agentDetail.access.webApp.ssoEnabled": "SSO सक्षम",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "उन्नत उपयोगकर्ताओं के लिए। पर्यावरण चर, सैंडबॉक्स और मेमोरी।",

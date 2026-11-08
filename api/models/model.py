@@ -1061,9 +1061,9 @@ class Site(Base):
         sa.DateTime, nullable=False, server_default=func.current_timestamp(), onupdate=func.current_timestamp()
     )
     code = mapped_column(String(255))
-    # webapp 访问鉴权(本地化,决策 3): access_mode ∈ {public, private, private_all, sso_verified}
+    # webapp 访问鉴权(本地化,决策 3/8): access_mode ∈ {public, private, private_all, sso_verified};
+    # SSO 是唯一登录入口,可用性由 access_mode(public|非 public)直接决定,不再单设开关。
     access_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default=sa.text("'public'"))
-    enable_sso: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("false"))
 
     @property
     def custom_disclaimer(self):

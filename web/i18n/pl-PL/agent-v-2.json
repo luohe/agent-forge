@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Uruchom",
   "agentDetail.access.webApp.actions.settings": "Branding",
   "agentDetail.access.webApp.refreshUrl": "Odśwież URL dostępu",
-  "agentDetail.access.webApp.ssoEnabled": "SSO włączone",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "Nd.",
   "agentDetail.configure.advancedSettings.description": "Dla zaawansowanych użytkowników. Zmienne środowiskowe, sandbox i pamięć.",

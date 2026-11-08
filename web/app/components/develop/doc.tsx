@@ -1,6 +1,6 @@
 'use client'
 import type { ComponentType } from 'react'
-import type { App, AppSSO } from '@/types/app'
+import type { App } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
 import { useLocale } from '@/context/i18n'
@@ -22,7 +22,7 @@ import TemplateWorkflowJa from './template/template_workflow.ja.mdx'
 import TemplateWorkflowZh from './template/template_workflow.zh.mdx'
 import TocPanel from './toc-panel'
 
-type AppDetail = App & Partial<AppSSO>
+type AppDetail = App
 type PromptVariable = { key: string; name: string }
 
 type IDocProps = {

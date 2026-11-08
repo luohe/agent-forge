@@ -63,7 +63,6 @@
   "agentDetail.access.webApp.actions.launch": "启动",
   "agentDetail.access.webApp.actions.settings": "品牌设置",
   "agentDetail.access.webApp.refreshUrl": "刷新访问 URL",
-  "agentDetail.access.webApp.ssoEnabled": "已启用 SSO",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "面向高级用户。环境变量、沙箱与记忆。",

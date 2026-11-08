@@ -38,7 +38,7 @@
 
 | 文件 | 变更 |
 |---|---|
-| `web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx` | 加 SSO 开关 + 访问模式选择器;`handleSaveSettings` 不再剥离 `enable_sso`,改为提交 `access_mode` + `enable_sso` |
+| `web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx` | 访问模式选择器;`handleSaveSettings` 不携带访问控制字段,访问控制弹窗提交 `access_mode` |
 | `web/app/(shareLayout)/agent/[token]/page.tsx` | 加访问闸门:未登录受保护 Agent 跳 `/webapp-signin?redirect_url=...` |
 
 ## 核心设计
@@ -61,10 +61,10 @@
 
 `WebAppAccessCard` 内新增:
 
-- SSO 开关(Switch,绑定 `site.enable_sso`)
+- (决策 8 收敛:原 SSO 开关已撤下;登录入口唯一,SSO 可用性由访问模式推导,不再暴露开关)
 - 访问模式(Select,`public/private/private_all/sso_verified`,绑定 `site.access_mode`)
 
-保存走既有 `consoleQuery.apps.byAppId.site.post`,payload 含 `access_mode` + `enable_sso`(后端 TRD §3.12 已加字段)。
+保存走既有 `consoleQuery.apps.byAppId.site.post`,payload 只含 `access_mode`(后端 TRD §3.12)。
 
 ## 验证
 

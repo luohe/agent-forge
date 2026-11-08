@@ -116,11 +116,7 @@ export function WebAppAccessCard({
     updateSiteMutation.isPending ||
     updateAccessControlMutation.isPending
 
-  async function handleSaveAccessControl(
-    mode: AccessMode,
-    ssoEnabled: boolean,
-    members: WebAppAccessMember[],
-  ) {
+  async function handleSaveAccessControl(mode: AccessMode, members: WebAppAccessMember[]) {
     if (!appId) return
 
     try {
@@ -134,7 +130,7 @@ export function WebAppAccessCard({
       }
       await updateSiteMutation.mutateAsync({
         params: { app_id: appId },
-        body: { access_mode: mode, enable_sso: ssoEnabled },
+        body: { access_mode: mode },
       })
 
       queryClient.setQueryData<AgentAppDetailResponse | undefined>(
@@ -143,7 +139,7 @@ export function WebAppAccessCard({
           agentDetail?.site
             ? {
                 ...agentDetail,
-                site: { ...agentDetail.site, access_mode: mode, enable_sso: ssoEnabled },
+                site: { ...agentDetail.site, access_mode: mode },
               }
             : agentDetail,
       )
@@ -326,7 +322,6 @@ export function WebAppAccessCard({
           open={showAccessControlDialog}
           appId={appId}
           initialMode={site?.access_mode}
-          initialSsoEnabled={site?.enable_sso}
           saving={accessControlSaving}
           onClose={() => setShowAccessControlDialog(false)}
           onSubmit={handleSaveAccessControl}

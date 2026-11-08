@@ -50,7 +50,6 @@ class AppSiteUpdatePayload(BaseModel):
     show_workflow_steps: bool | None = Field(default=None)
     use_icon_as_answer_icon: bool | None = Field(default=None)
     access_mode: str | None = Field(default=None)
-    enable_sso: bool | None = Field(default=None)
 
     @field_validator("default_language")
     @classmethod
@@ -89,7 +88,6 @@ class AppSiteResponse(ResponseModel):
     show_workflow_steps: bool
     use_icon_as_answer_icon: bool
     access_mode: str
-    enable_sso: bool
 
 
 register_schema_models(console_ns, AppSiteUpdatePayload, AppSiteResponse)
@@ -138,7 +136,6 @@ class AppSite(Resource):
             "show_workflow_steps",
             "use_icon_as_answer_icon",
             "access_mode",
-            "enable_sso",
         ]:
             value = getattr(args, attr_name)
             if value is not None:

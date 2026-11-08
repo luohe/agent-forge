@@ -8,6 +8,7 @@ webapp-signin 并携带 message。
 from __future__ import annotations
 
 import urllib.parse
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -43,9 +44,9 @@ class TestSsoLoginGet:
             response = sso_module.SsoLogin().get()
 
         assert response.status_code == 302
-        assert response.location == _expected_location(sso_module._SSO_DISABLED_MESSAGE)
+        assert response.location == _expected_location(sso_module._SSO_UNAVAILABLE_MESSAGE)
 
-    def test_site_without_sso_switch_redirects_to_signin(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_missing_site_redirects_to_signin(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(sso_module, "_sso_is_usable", lambda: True)
         monkeypatch.setattr(
             sso_module,
@@ -57,7 +58,33 @@ class TestSsoLoginGet:
             response = sso_module.SsoLogin().get()
 
         assert response.status_code == 302
-        assert response.location == _expected_location(sso_module._SSO_DISABLED_MESSAGE)
+        assert response.location == _expected_location(sso_module._SSO_UNAVAILABLE_MESSAGE)
+
+    def test_public_site_redirects_to_signin(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+        """SSO 可用性由访问模式直接决定(决策 8):public 站点匿名可达、无需登录,拒绝。"""
+        monkeypatch.setattr(sso_module, "_sso_is_usable", lambda: True)
+
+        public_site = SimpleNamespace(access_mode="public")
+        monkeypatch.setattr(sso_module, "db", _FakeDB(scalar_result=public_site))
+
+        with app.test_request_context("/sso/login?app_code=code-1"):
+            response = sso_module.SsoLogin().get()
+
+        assert response.status_code == 302
+        assert response.location == _expected_location(sso_module._SSO_UNAVAILABLE_MESSAGE)
+
+    def test_protected_site_proceeds_to_ssa_redirect(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sso_module, "_sso_is_usable", lambda: True)
+        monkeypatch.setattr(dify_config, "JD_SSO_LOGIN_URL", "https://ssa.example.com/login")
+
+        protected_site = SimpleNamespace(access_mode="private")
+        monkeypatch.setattr(sso_module, "db", _FakeDB(scalar_result=protected_site))
+
+        with app.test_request_context("/sso/login?app_code=code-1"):
+            response = sso_module.SsoLogin().get()
+
+        assert response.status_code == 302
+        assert response.location.startswith("https://ssa.example.com/login?ReturnUrl=")
 
 
 class _FakeDB:
@@ -88,7 +115,7 @@ class TestSsoCallbackGet:
             response = sso_module.SsoCallback().get()
 
         assert response.status_code == 302
-        assert response.location == _expected_location(sso_module._SSO_DISABLED_MESSAGE)
+        assert response.location == _expected_location(sso_module._SSO_UNAVAILABLE_MESSAGE)
 
     def test_missing_ticket_redirects_with_failure_message(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         self._patch_common(monkeypatch)

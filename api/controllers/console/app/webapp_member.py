@@ -5,7 +5,7 @@
 不再还原企业插件的组(group)维度)。
 
 业务边界(租户归属、候选过滤)在本文件的薄 Service 段完成;controller 只做传输 +
-响应格式化,与 :mod:`controllers.console.app.site` 的 access_mode / enable_sso 写径配套。
+响应格式化,与 :mod:`controllers.console.app.site` 的 access_mode 写径配套。
 """
 
 from http import HTTPStatus

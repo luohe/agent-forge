@@ -76,17 +76,14 @@ describe('WebAppAccessControlDialog', () => {
     accessControlState.candidates = []
   })
 
-  it('renders the current access mode and sso switch from the site settings', () => {
-    renderDialog({ initialMode: AccessMode.ORGANIZATION, initialSsoEnabled: true })
+  it('renders the current access mode from the site settings', () => {
+    renderDialog({ initialMode: AccessMode.ORGANIZATION })
 
     expect(
       screen.getByRole('radio', {
         name: 'app.accessControlDialog.accessItems.organization',
       }),
     ).toHaveAttribute('data-checked')
-    expect(
-      screen.getByRole('switch', { name: 'agentV2.agentDetail.access.webApp.ssoEnabled' }),
-    ).toBeChecked()
   })
 
   it('falls back to public access for an unknown stored mode', () => {
@@ -104,7 +101,7 @@ describe('WebAppAccessControlDialog', () => {
     expect(confirmButton).toBeDisabled()
   })
 
-  it('submits the selected mode, sso flag, and loaded whitelist members', async () => {
+  it('submits the selected mode and loaded whitelist members', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
     accessControlState.members = [memberAlice]
@@ -112,18 +109,12 @@ describe('WebAppAccessControlDialog', () => {
 
     expect(await screen.findByText('Alice')).toBeInTheDocument()
 
-    const ssoSwitch = screen.getByRole('switch', {
-      name: 'agentV2.agentDetail.access.webApp.ssoEnabled',
-    })
-    await user.click(ssoSwitch)
-
     const confirmButton = screen.getByRole('button', { name: 'common.operation.confirm' })
     expect(confirmButton).toBeEnabled()
     await user.click(confirmButton)
 
     expect(onSubmit).toHaveBeenCalledWith(
       AccessMode.SPECIFIC_GROUPS_MEMBERS,
-      true,
       [memberAlice],
     )
   })
@@ -143,7 +134,6 @@ describe('WebAppAccessControlDialog', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
     expect(onSubmit).toHaveBeenCalledWith(
       AccessMode.SPECIFIC_GROUPS_MEMBERS,
-      false,
       [memberBob],
     )
   })
@@ -172,6 +162,6 @@ describe('WebAppAccessControlDialog', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
 
     // 白名单数据保留在服务端;非 private 模式不落任何白名单变更。
-    expect(onSubmit).toHaveBeenCalledWith(AccessMode.PUBLIC, false, [])
+    expect(onSubmit).toHaveBeenCalledWith(AccessMode.PUBLIC, [])
   })
 })

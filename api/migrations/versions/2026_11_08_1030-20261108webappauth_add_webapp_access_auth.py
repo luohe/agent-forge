@@ -1,10 +1,9 @@
-"""add webapp access auth (access_mode + enable_sso + member whitelist)
+"""add webapp access auth (access_mode + member whitelist)
 
 WebApp 访问鉴权本地化(路径甲,无企业插件):
 
 - ``sites.access_mode`` ∈ {public, private, private_all, sso_verified},默认 public
   保证存量已发布 Agent 行为不变(当前全匿名)。
-- ``sites.enable_sso`` 布尔,SSO 能力开关,默认 false。
 - ``webapp_access_controls`` 指定成员白名单(决策 4),本地无群组概念,
   subject 恒为 account 级。
 
@@ -31,7 +30,6 @@ def upgrade():
         batch_op.add_column(
             sa.Column("access_mode", sa.String(length=16), server_default=sa.text("'public'"), nullable=False)
         )
-        batch_op.add_column(sa.Column("enable_sso", sa.Boolean(), server_default=sa.text("false"), nullable=False))
 
     op.create_table(
         "webapp_access_controls",
@@ -53,5 +51,4 @@ def downgrade():
     op.drop_table("webapp_access_controls")
 
     with op.batch_alter_table("sites", schema=None) as batch_op:
-        batch_op.drop_column("enable_sso")
         batch_op.drop_column("access_mode")

@@ -64,10 +64,10 @@ webapp 访客与平台账户是两层:访客 = `EndUser`(无邮箱密码),登录
 
 ### 决策
 
-`access_mode`(枚举 `public/private/private_all/sso_verified`)与 `enable_sso`(布尔)作为两列加到 `sites` 表,默认 `public` / `false`,保证存量已发布 Agent 行为不变(当前全匿名)。
+`access_mode`(枚举 `public/private/private_all/sso_verified`)作为一列加到 `sites` 表,默认 `public`,保证存量已发布 Agent 行为不变(当前全匿名)。
 
 - `sites` 与 `apps` 是 1:1,且访问点页 UI 本就围绕 `site`;权限是 webapp 站点属性,不放到 app 主表。
-- `enable_sso` 是 SSO 能力开关(控制 `/sso/*` 端点可用性与登录页 SSO 入口);`access_mode` 是访问策略。二者正交。
+- ~~`enable_sso` 是 SSO 能力开关(控制 `/sso/*` 端点可用性与登录页 SSO 入口);`access_mode` 是访问策略。二者正交。~~(决策 8 收敛:`enable_sso` 概念整体删除,SSO 可用性由 `access_mode != public` 直接判定)
 
 ### 后果
 
@@ -104,7 +104,7 @@ webapp 访客与平台账户是两层:访客 = `EndUser`(无邮箱密码),登录
 
 ### 决策
 
-后端恢复三种登录方式(SSO + 邮箱密码 + 邮箱验证码)与忘记密码;登录入口可见性遵循 console 同款策略——`enable_sso` 为真时**只展示京东 SSO 入口**,邮箱密码/验证码表单后端可达、入口隐藏。这与 console `D-9` 决策("SSO 唯一入口")保持一致。
+后端恢复三种登录方式(SSO + 邮箱密码 + 邮箱验证码)与忘记密码;登录页**当前唯一入口为京东 SSO**(邮箱密码/验证码表单后端可达、入口隐藏,决策 8 后无 `enable_sso` 开关参与判定)。这与 console `D-9` 决策("SSO 唯一入口")保持一致。
 
 ### 后果
 
@@ -136,3 +136,34 @@ webapp 访客与平台账户是两层:访客 = `EndUser`(无邮箱密码),登录
 
 - 正面:与 console 登录同一 ssa 集成、同一验票语义、同一降级策略,已 E2E 实证。
 - 负面:不支持 SAML/OIDC/OAuth2 第三方 IdP;如将来需要再扩展。
+
+---
+
+## 决策 8: 撤下 SSO 开关 —— `enable_sso` 概念整体删除
+
+### 背景
+
+E2E 验证期间在访问控制弹窗上发现组合坑:登录入口唯一(京东 SSO,决策 5)的现实下,
+四模式 × 开关两态共 8 个组合中——「任何人」下开关无意义(匿名直达,不出登录页),
+其余三种模式下开关唯一有效值为「开」(关掉即"配得出但没人进得来"的死配置:
+登录页只渲染 SSO 按钮,而后端 `/sso/login` 又被 `enable_sso=false` 拒掉)。
+唯一合法取值的开关不是开关,是死配置制造机。
+
+### 决策
+
+**删除,不推导。**
+
+- 数据模型:`sites.enable_sso` 列移除(migration 尚未推送远端,直接改干净,不留 add-then-drop)。
+- 后端:`/sso/login` 站点门禁由 `site.enable_sso` 改为 `site.access_mode != public`
+  (public 匿名可达、无需登录;非 public 即 SSO 可用)。console site 契约同步移除该字段,
+  契约包重新生成。
+- 前端:访问控制弹窗撤下「已启用 SSO」整行,保存只提交 `access_mode`;
+  SettingsModal 的 `enable_sso` 透传、相关 i18n key(23 locale)、单测一并清理。
+- 未来邮箱密码/验证码入口真正开放时,如需「强制 SSO / 允许邮箱自服务」的企业管控语义,
+  再以「登录方式」区块重新设计(决策 5 的负向注记仍有效)。
+
+### 后果
+
+- 正面:「访问受保护 ⇒ SSO 可用」成为数据模型层面的事实,死配置组合不可构造;
+  UI 少一个无有效自由度的控件;前后端代码净减。
+- 负面:失去「受保护应用临时关闭 SSO 登录通道」的运维旋钮(需要时由运维改 `access_mode` 或平台配置)。

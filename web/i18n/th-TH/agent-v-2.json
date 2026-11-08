@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "เปิดใช้",
   "agentDetail.access.webApp.actions.settings": "การสร้างแบรนด์",
   "agentDetail.access.webApp.refreshUrl": "รีเฟรช URL การเข้าถึง",
-  "agentDetail.access.webApp.ssoEnabled": "เปิดใช้งาน SSO",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "สำหรับผู้ใช้ขั้นสูง ตัวแปรสภาพแวดล้อม แซนด์บ็อกซ์ และหน่วยความจำ",

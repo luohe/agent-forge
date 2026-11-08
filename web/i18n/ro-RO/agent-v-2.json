@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Lansează",
   "agentDetail.access.webApp.actions.settings": "Branding",
   "agentDetail.access.webApp.refreshUrl": "Reîmprospătează URL-ul de acces",
-  "agentDetail.access.webApp.ssoEnabled": "SSO activat",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "Pentru utilizatori avansați. Variabile de mediu, sandbox și memorie.",

@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "啟動",
   "agentDetail.access.webApp.actions.settings": "品牌設定",
   "agentDetail.access.webApp.refreshUrl": "重新整理存取 URL",
-  "agentDetail.access.webApp.ssoEnabled": "已啟用 SSO",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "面向進階使用者。環境變數、沙箱與記憶。",

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   apiEnableMutation: vi.fn(),
   createApiKeyMutation: vi.fn(),
   deleteApiKeyMutation: vi.fn(),
+  accessControlMutation: vi.fn(),
 }))
 
 vi.mock('@/context/i18n', () => ({
@@ -172,6 +173,17 @@ vi.mock('@/service/client', () => ({
                 ...options,
               }),
             },
+          },
+        },
+        webappAccessControl: {
+          get: {
+            queryKey: () => ['webapp-access-control'],
+          },
+          put: {
+            mutationOptions: (options = {}) => ({
+              mutationFn: mocks.accessControlMutation,
+              ...options,
+            }),
           },
         },
       },
@@ -642,6 +654,7 @@ describe('Agent access surface cards', () => {
         expect(mocks.createApiKeyMutation).toHaveBeenCalledWith(
           {
             params: { resource_id: 'app-1' },
+            body: {},
           },
           expect.anything(),
         )

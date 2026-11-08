@@ -18,15 +18,16 @@
 
 ## 2. 数据模型
 
-### 2.1 `sites` 表加两列
+### 2.1 `sites` 表加一列
 
 ```python
 # api/models/model.py — Site
 access_mode: Mapped[str] = mapped_column(String(16), nullable=False, server_default=sa.text("'public'"))
-enable_sso: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.text("false"))
 ```
 
 枚举 `public/private/private_all/sso_verified`(见 `WebAppAccessMode`,决策 3)。
+> 决策 8 收敛:登录入口唯一(京东 SSO),`enable_sso` 无有效自由度,概念整体删除;
+> SSO 可用性由 `access_mode != public` 直接判定。
 
 ### 2.2 新表 `webapp_access_controls`(指定成员白名单)
 
@@ -119,7 +120,9 @@ def clear_webapp_access_token_from_cookie(response: Response, samesite: str = "L
 
 - `GET /api/sso/login` — 302 到 `JD_SSO_LOGIN_URL?ReturnUrl=<webapp callback>`,state 透传 `redirect_url`(回跳 agent 页)。
 - `GET /api/sso/callback` — 验票 → `to_oauth_user_info` → `_generate_account(JD_SSO_PROVIDER, oauth_user)` → 得 Account → `WebAppAuthService.login_external(account)` 签发 webapp access token → set cookie → 302 回 `redirect_url`。
-- `_sso_is_usable` 判定 `enable_sso` + JD 四元组;非可用返回 400。
+- `_sso_is_usable` 判定 JD 四元组(平台级 ssa 配置齐全)。
+- `SsoLogin.get` 站点门禁:site 存在且 `access_mode != public`(public 匿名可达,SSO 登录对其无意义)。
+- 站点门禁/平台不可用/验票失败等一律 302 回登录页附 message,不回裸 JSON(CR 修复后记)。
 - 建号/建工作区/占席位错误处理与 console 对齐(redirect 到 webapp-signin 带 message)。
 
 ### 3.8 `controllers/web/passport.py`(恢复登录分支)
@@ -160,9 +163,9 @@ if app_auth_type != WebAppAuthType.PUBLIC:
 
 ### 3.12 console 站点读写(`controllers/console/app/site.py`)
 
-- `AppSiteUpdatePayload` 增加 `access_mode: str | None`、`enable_sso: bool | None`。
-- `AppSiteResponse` 增加 `access_mode: str`、`enable_sso: bool`。
-- `post` 的 attr 列表增加 `access_mode`、`enable_sso`。
+- `AppSiteUpdatePayload` 增加 `access_mode: str | None`。
+- `AppSiteResponse` 增加 `access_mode: str`。
+- `post` 的 attr 列表增加 `access_mode`。
 
 ### 3.13 成员白名单 API(console,自研)
 

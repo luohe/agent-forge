@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Lancer",
   "agentDetail.access.webApp.actions.settings": "Image de marque",
   "agentDetail.access.webApp.refreshUrl": "Actualiser l’URL d’accès",
-  "agentDetail.access.webApp.ssoEnabled": "SSO activé",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "Pour les utilisateurs avancés. Variables d’environnement, sandbox et mémoire.",

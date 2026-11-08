@@ -172,7 +172,6 @@ export type AppSiteUpdatePayload = {
   customize_token_strategy?: 'allow' | 'must' | 'not_allow' | null
   default_language?: string | null
   description?: string | null
-  enable_sso?: boolean | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -194,7 +193,6 @@ export type AppSiteResponse = {
   customize_token_strategy: string
   default_language: string
   description?: string | null
-  enable_sso: boolean
   icon?: string | null
   icon_background?: string | null
   input_placeholder?: string | null
@@ -431,7 +429,6 @@ export type AppDetailSiteResponse = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
-  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null
@@ -573,7 +570,6 @@ export type AppDetailSiteResponseWritable = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
-  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null

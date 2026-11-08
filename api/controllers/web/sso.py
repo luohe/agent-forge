@@ -37,11 +37,12 @@ from services.account_service import TenantService
 from services.errors.account import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.workspace import WorkSpaceNotAllowedCreateError, WorkSpaceNotFoundError
 from services.jd_sso_service import JD_SSO_EXCHANGED_COOKIE_NAME, JD_SSO_PROVIDER, to_oauth_user_info
-from services.webapp_auth_service import WebAppAuthService
+from services.webapp_auth_service import WebAppAccessMode, WebAppAuthService
 
 logger = logging.getLogger(__name__)
 
-_SSO_DISABLED_MESSAGE = "SSO 登录未开启"
+# SSO 开关概念已删除(决策 8):此消息覆盖站点不存在/public 站点/平台 ssa 未配置三类拒绝。
+_SSO_UNAVAILABLE_MESSAGE = "SSO 登录不可用"
 _SSO_FAILURE_MESSAGE = "SSO 登录失败,请重试"
 _SSO_SERVICE_DOWN_MESSAGE = "SSO 登录服务暂不可用,请稍后重试"
 
@@ -121,18 +122,19 @@ class SsoLogin(Resource):
     @web_ns.response(302, "Redirect to ssa login page", web_ns.models[RedirectResponse.__name__])
     def get(self):
         if not _sso_is_usable():
-            return _redirect_signin_with_message(_SSO_DISABLED_MESSAGE)
+            return _redirect_signin_with_message(_SSO_UNAVAILABLE_MESSAGE)
 
         app_code = request.args.get("app_code") or None
         redirect_url = request.args.get("redirect_url") or None
 
-        # 站点需开启 SSO 开关(决策 3):未开则拒,避免绕过访问模式。
+        # SSO 是 webapp 唯一登录入口,可用性由访问模式直接决定(决策 8):
+        # public 站点匿名可达、无需登录,SSO 登录对其毫无意义,拒绝;非 public 放开。
         if app_code:
             site = db.session.scalar(
                 db.select(SiteModel).where(SiteModel.code == app_code, SiteModel.status == "normal")
             )
-            if not site or not site.enable_sso:
-                return _redirect_signin_with_message(_SSO_DISABLED_MESSAGE)
+            if not site or site.access_mode == WebAppAccessMode.PUBLIC:
+                return _redirect_signin_with_message(_SSO_UNAVAILABLE_MESSAGE)
 
         state = encode_oauth_state(redirect_url=redirect_url)
 
@@ -157,7 +159,7 @@ class SsoCallback(Resource):
     # 同 login 接口,失败 302 回登录页附 message,不回裸 JSON。
     def get(self):
         if not _sso_is_usable():
-            return _redirect_signin_with_message(_SSO_DISABLED_MESSAGE)
+            return _redirect_signin_with_message(_SSO_UNAVAILABLE_MESSAGE)
 
         state = request.args.get("state")
         oauth_state = decode_oauth_state(state)

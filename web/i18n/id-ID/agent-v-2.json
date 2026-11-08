@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Luncurkan",
   "agentDetail.access.webApp.actions.settings": "Branding",
   "agentDetail.access.webApp.refreshUrl": "Segarkan URL akses",
-  "agentDetail.access.webApp.ssoEnabled": "SSO Diaktifkan",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "Untuk pengguna mahir. Variabel lingkungan, sandbox & memori.",

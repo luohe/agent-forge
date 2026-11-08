@@ -253,7 +253,6 @@ class AppDetailSiteResponse(ResponseModel):
     code: str | None = None
     # webapp 访问鉴权(本地化,决策 3): 详情页访问点卡直接读 site 渲染开关初值
     access_mode: str = "public"
-    enable_sso: bool = False
     title: str | None = None
     icon_type: str | IconType | None = None
     icon: str | None = None

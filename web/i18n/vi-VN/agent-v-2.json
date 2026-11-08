@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Khởi chạy",
   "agentDetail.access.webApp.actions.settings": "Thương hiệu",
   "agentDetail.access.webApp.refreshUrl": "Làm mới URL truy cập",
-  "agentDetail.access.webApp.ssoEnabled": "SSO đã bật",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "Dành cho người dùng nâng cao. Biến môi trường, sandbox và bộ nhớ.",

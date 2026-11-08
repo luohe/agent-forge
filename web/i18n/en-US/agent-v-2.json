@@ -63,7 +63,6 @@
   "agentDetail.access.webApp.actions.launch": "Launch",
   "agentDetail.access.webApp.actions.settings": "Branding",
   "agentDetail.access.webApp.refreshUrl": "Refresh access URL",
-  "agentDetail.access.webApp.ssoEnabled": "SSO Enabled",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "For power users. Env vars, sandbox & memory.",

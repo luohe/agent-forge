@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Запустить",
   "agentDetail.access.webApp.actions.settings": "Брендинг",
   "agentDetail.access.webApp.refreshUrl": "Обновить URL доступа",
-  "agentDetail.access.webApp.ssoEnabled": "SSO включено",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "Н/Д",
   "agentDetail.configure.advancedSettings.description": "Для опытных пользователей. Переменные окружения, песочница и память.",

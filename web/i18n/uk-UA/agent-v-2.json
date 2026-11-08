@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "Запустити",
   "agentDetail.access.webApp.actions.settings": "Брендинг",
   "agentDetail.access.webApp.refreshUrl": "Оновити URL доступу",
-  "agentDetail.access.webApp.ssoEnabled": "SSO увімкнено",
   "agentDetail.access.webApp.title": "Webapp",
   "agentDetail.access.workflow.notAvailable": "Н/Д",
   "agentDetail.configure.advancedSettings.description": "Для досвідчених користувачів. Змінні середовища, пісочниця та пам'ять.",

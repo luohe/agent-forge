@@ -44,7 +44,6 @@
   "agentDetail.access.webApp.actions.launch": "راه‌اندازی",
   "agentDetail.access.webApp.actions.settings": "برندسازی",
   "agentDetail.access.webApp.refreshUrl": "تازه‌سازی URL دسترسی",
-  "agentDetail.access.webApp.ssoEnabled": "SSO فعال",
   "agentDetail.access.webApp.title": "Web app",
   "agentDetail.access.workflow.notAvailable": "N/A",
   "agentDetail.configure.advancedSettings.description": "برای کاربران حرفه‌ای. متغیرهای محیطی، sandbox و حافظه.",

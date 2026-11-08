@@ -1,5 +1,4 @@
 import type { AppDetailResponse } from '@/models/app'
-import type { AppSSO } from '@/types/app'
 import { AccessMode } from '@/models/access-control'
 import { AppModeEnum } from '@/types/app'
 import { basePath } from '@/utils/var'
@@ -20,7 +19,7 @@ describe('app-card-utils', () => {
       access_token: 'token-1',
     },
     access_mode: AccessMode.PUBLIC,
-  } as AppDetailResponse & Partial<AppSSO>
+  } as AppDetailResponse
 
   describe('hasWorkflowStartNode', () => {
     it('should detect a workflow start node', () => {

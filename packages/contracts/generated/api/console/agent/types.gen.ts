@@ -280,7 +280,6 @@ export type AppDetailSiteResponse = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
-  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null
@@ -870,7 +869,6 @@ export type AppDetailSiteResponseWritable = {
   customize_token_strategy?: string | null
   default_language?: string | null
   description?: string | null
-  enable_sso?: boolean
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | IconType | null

@@ -1,6 +1,5 @@
 import type { InputVar } from '@/app/components/workflow-shared/types'
 import type { AppDetailResponse } from '@/models/app'
-import type { AppSSO } from '@/types/app'
 import { BlockEnum, InputVarType } from '@/app/components/workflow-shared/types'
 import { AppModeEnum } from '@/types/app'
 import { basePath } from '@/utils/var'
@@ -15,7 +14,7 @@ export type WorkflowHiddenStartVariable = Pick<
   'default' | 'hide' | 'label' | 'max_length' | 'options' | 'required' | 'type' | 'variable'
 >
 
-type AppInfo = AppDetailResponse & Partial<AppSSO>
+type AppInfo = AppDetailResponse
 
 type WorkflowLike =
   | {
