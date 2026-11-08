@@ -75,6 +75,13 @@ instance/
 # Sphinx documentation
 docs/_build/
 
+# 内部开发生态(需求文档/Claude Code 基建)不入 git;
+# 完整版本归档于 backup/main-with-dev-context
+/docs/
+/.claude/
+CLAUDE.md
+AGENTS.md
+
 # PyBuilder
 target/
 
@@ -261,3 +268,5 @@ web/.vitest-reports/
 # dify-agent-runtime
 dify-agent-runtime/bin/
 dify-agent-runtime/.integration-state
+/web/docs/
+/api/docs/
