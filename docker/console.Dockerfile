@@ -34,10 +34,13 @@ FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 # ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
 
-# pypi 统一走京东内网源 mirrors.jd.com/pypi/web/simple(基础镜像构建轮次实测可用,
-# 144+ Python wheel 冷拉从外网 17min+ 大幅缩短);外网兜底:--build-arg UV_INDEX_URL=https://pypi.org/simple
+# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(pypi 标准 Simple API 路径,
+# ⚠ 不要带 /web/ —— /pypi/web/simple/ 是浏览器入口,nginx 302 → http 降级,
+#   uv 在下载 wheel 时被 redirect 卡住(此处过去"实测可用"是浏览器 follow 了 302 的表象;
+#   实测 /pypi/simple/ 直连 200,3.5MB metadata 2.5s,wheel 下载 583KB/s 稳定)。
+# 外网兜底:--build-arg UV_INDEX_URL=https://pypi.org/simple
 # 注:git 依赖(flask-restx)与 index 无关,仍上 github
-ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/web/simple"
+ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./

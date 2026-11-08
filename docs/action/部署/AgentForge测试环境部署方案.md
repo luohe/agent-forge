@@ -66,7 +66,7 @@ HUB_USER=<erp> HUB_PASSWORD=<pwd> ./manage.sh push hub.is.jd.com/ddks-web-infra
 | pypi.org / github.com / raw.githubusercontent.com | ⚠️ 可达但 JD 出网冷拉慢(第十轮 uv sync ~17min 才拉完一部分实锤);github raw 数据才行 |
 | registry.npmjs.org | ⚠️ 可达但外网慢链路,全量 1444 包冷拉中途 meta fetch fail(第六轮实锤);已不依赖 |
 | **registry.m.jd.com**(npm 内网源) | ✅ meta/detail/tgz 全 200,tarball 自指;**npm/pnpm/npm-g 已统一走它** |
-| **mirrors.jd.com/pypi/web/simple**(pypi 内网源) | ✅ 可用;**`uv sync` 三个 Dockerfile 已统一走它(UV_INDEX_URL 默认值)** |
+| **mirrors.jd.com/pypi/simple**(pypi 内网源,**无 /web/**) | ✅ 直连 200,3.5MB metadata 2.5s,wheel 583KB/s 稳定;**`uv sync` 三个 Dockerfile 已统一走它(UV_INDEX_URL 默认值)**。⚠ `/pypi/web/simple/` 是浏览器入口,nginx 302 降 http,构建期 uv 会被 redirect 卡住(第十三轮实锤) |
 | openaipublic.blob.core.windows.net(tiktoken) | ✅ 可达,真实 BPE 文件 200 |
 | mirrors.jd.com/npm | ⚠️ metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),**不可当 registry 用** |
 

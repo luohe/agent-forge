@@ -16,8 +16,8 @@
 
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
 
-# pypi 统一走京东内网源 mirrors.jd.com/pypi/web/simple(与 docker/console.Dockerfile 同口径)
-ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/web/simple"
+# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/console.Dockerfile 头注)
+ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
