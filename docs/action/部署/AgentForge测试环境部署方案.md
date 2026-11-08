@@ -63,13 +63,17 @@ HUB_USER=<erp> HUB_PASSWORD=<pwd> ./manage.sh push hub.is.jd.com/ddks-web-infra
 | artifactory.jd.com docker-virtual | ❌ 匿名可拿 token 但无 pull 权限(library/alpine 也 404) |
 | d-mirror.jd.com | ❌ 443 连接超时 |
 | **hub.is.jd.com** | ✅ 拉 metadata 0.2s;**唯一可靠镜像通道** |
-| pypi.org / registry.npmjs.org / github.com / raw.githubusercontent.com | ✅ 直连全通(200);依赖包默认走官方源 |
+| pypi.org / github.com / raw.githubusercontent.com | ✅ 直连全通(200);pypi 默认走官方源 |
+| registry.npmjs.org | ⚠️ 可达但外网慢链路,全量 1444 包冷拉中途 meta fetch fail(第六轮实锤);已不依赖 |
+| **registry.m.jd.com**(npm 内网源) | ✅ meta/detail/tgz 全 200,tarball 自指;**npm/pnpm/npm-g 已统一走它**(详见下) |
 | openaipublic.blob.core.windows.net(tiktoken) | ✅ 可达,真实 BPE 文件 200 |
 | mirrors.jd.com/pypi/web/simple | ✅ 可用(uv `--default-index` 备用) |
 | mirrors.jd.com/npm | ⚠️ metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),**不可当 registry 用** |
 
-根 `Dockerfile` 已按此定局:FROM 全部指向 Harbor;uv sync / pnpm / npm install 默认官方源,
-各留 `--build-arg UV_INDEX_URL=` / `--build-arg NPM_CONFIG_REGISTRY=` 内网兜底口子。
+应用镜像已按此定局:FROM 全部指向 Harbor;uv sync 走 pypi 官方源(`--build-arg UV_INDEX_URL=` 兜底);
+npm/pnpm/npm-g 统一京东内网源 `registry.m.jd.com`——仓根 `.npmrc` 写死 registry(本地 dev 同源),
+webbuild COPY 进 `.npmrc` 由 pnpm 自动消费,corepack 只看 `COREPACK_NPM_REGISTRY`(Dockerfile 同步指向),
+agent-runner 的 `npm install -g` 由 `ARG NPM_CONFIG_REGISTRY` 默认值注入 CLI flag。
 
 **1.3 准备 7 个强随机值**(步骤 4 和 5 要用,每组 40 位字母数字,避免 `'`、`\`、`$`):
 
@@ -130,9 +134,10 @@ ddks-alarm 应用当前绑的是任务一时配的 `agentforge-images` 仓;构�
 | Dockerfile路径 | **`docker/console.Dockerfile`**(2026-11-08 镜像拆分后移至 docker/,勿填根路径) |
 | 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
 
-构建期外网资产已全探测(2026-11-08):npm/pypi 官方源 200、claude-code tarball 200、
+构建期外网资产已全探测(2026-11-08):pypi 官方源 200、claude-code tarball 200、
 nltk 数据(raw.githubusercontent.com)200、tiktoken(Azure blob)200、
-uv python install 的 github release 下载链通 → **预期无已知死点**。
+uv python install 的 github release 下载链通;**npm 链路已切内网 registry.m.jd.com**
+(仓根 `.npmrc` + Dockerfile 同口径,本机 `--frozen-lockfile` 同源验证通过) → **预期无已知死点**。
 首次构建较长(claude-code 全局安装、uv python install 3.12、nltk/tiktoken 预下载);
 之后业务提交全部命中缓存,只重跑依赖与代码层。
 
@@ -258,7 +263,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 
 1. **构建任务有先后,触发频率不同**:任务一只在升级 mysql/redis/系统依赖时重跑;claude-code/weaviate/plugin_daemon 升级只重跑任务二;日常业务发版只重跑任务二+重新部署。
 2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
-3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;npm/pypi/github/Azure blob 官方源直连全通,默认走官方源;`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
+3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `COREPACK_NPM_REGISTRY`/`NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
 4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
 5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到分组环境变量。分组容器数=1 是硬约束,多副本=数据直接分裂。
 6. **App Node 回连端口裸奔依赖安全组**:3306/6379/5002 必须只放行 App Node 机器;生产不可接受此形态。

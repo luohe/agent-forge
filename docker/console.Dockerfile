@@ -56,13 +56,16 @@ ENV PATH=$PNPM_HOME:/usr/local/node/bin:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
-# npm/pnpm 默认走官方源(registry.npmjs.org 实测 200);
-# ⚠ 内网镜像 mirrors.jd.com/npm 的 metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),
-#   仅作应急:--build-arg NPM_CONFIG_REGISTRY=http://mirrors.jd.com/npm(tarball 仍回源官方,官方通才可用)
-ARG NPM_CONFIG_REGISTRY=""
+# npm/pnpm/corepack 统一走京东内网源 registry.m.jd.com(2026-11-08 本机实测
+# meta/detail/tgz 全 200,tarball 自指不泄露内机名,优于官方 npmjs 外网慢链路——
+# 第六轮官方源 meta fetch fail 实锤;仓根 .npmrc 已写死 registry,本地/构建同口径):
+#   - pnpm install 读 COPY 进来的仓根 .npmrc
+#   - corepack install 不读 .npmrc,只看 COREPACK_NPM_REGISTRY(同步指内网源)
+# ⚠ 别回退 mirrors.jd.com/npm:metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN)
+ENV COREPACK_NPM_REGISTRY=http://registry.m.jd.com/
 
 RUN corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /workspace/
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml /workspace/
 COPY web/package.json /workspace/web/
 COPY e2e/package.json /workspace/e2e/
 COPY sdks/nodejs-client/package.json /workspace/sdks/nodejs-client/
@@ -73,7 +76,11 @@ WORKDIR /workspace
 # corepack 下载 pnpm tarball 无内建重试,与 uv sync 并行争带宽时偶发失败(第五轮实锤),
 # shell 三重兜底;与 pnpm install 拆开成层,lockfile 变更只重跑后者
 RUN corepack install || { sleep 5; corepack install; } || { sleep 15; corepack install; }
-RUN VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
+# pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试
+RUN ok=0; for i in 1 2 3; do \
+      VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile \
+        && { ok=1; break; } || { echo "pnpm install 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ]
 
 COPY . /workspace
 WORKDIR /workspace/web

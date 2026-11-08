@@ -36,9 +36,10 @@ ENV EDITION=SELF_HOSTED \
     PATH=/usr/local/node/bin:$PATH
 
 # Claude Code CLI(SDK 子进程使用的内嵌 CLI 之外,agent runtime hooks 直调 PATH 版本)
-ARG NPM_CONFIG_REGISTRY=""
-RUN npm install -g @anthropic-ai/claude-code ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"} \
- || { sleep 5; npm install -g @anthropic-ai/claude-code ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}; }
+# npm 源与仓根 .npmrc 同口径(京东内网源;production 阶段 cwd 无 .npmrc,故 CLI flag 显式)
+ARG NPM_CONFIG_REGISTRY="http://registry.m.jd.com/"
+RUN npm install -g @anthropic-ai/claude-code --registry="${NPM_CONFIG_REGISTRY}" \
+ || { sleep 5; npm install -g @anthropic-ai/claude-code --registry="${NPM_CONFIG_REGISTRY}"; }
 
 # 与 compose 形态一致的 uid 约定(agent runtime/claude subprocess 按 1001 写 /app-data)
 ARG dify_uid=1001
