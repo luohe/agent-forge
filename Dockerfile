@@ -22,16 +22,23 @@
 ARG BASE_IMAGE=agentforge-base:latest
 
 # ---------- 业务专属外置资产(平台内网需能拉到;标签与 compose 现网定义一致) ----------
-FROM semitechnologies/weaviate:1.27.0 AS weaviate
-FROM langgenius/dify-plugin-daemon:0.6.3-local AS plugindaemon
+# 上游原名 semitechnologies/weaviate:1.27.0、langgenius/dify-plugin-daemon:0.6.3-local;
+# 构建机 docker.io 直连超时且 daemon 无 mirror(fromprobe 实锤),
+# 由 agentforge-images/manage.sh push 搬进 hub.is.jd.com/ddks-web-infra 后引用内网地址。
+FROM hub.is.jd.com/ddks-web-infra/weaviate:1.27.0 AS weaviate
+FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 
 # ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
 FROM ${BASE_IMAGE} AS pydeps
 
+# pypi 默认走官方源(构建机 netprobe 实测 pypi.org 200 + files.pythonhosted.org 可达);
+# 外网被拦时用 --build-arg UV_INDEX_URL=https://mirrors.jd.com/pypi/web/simple 切内网镜像
+ARG UV_INDEX_URL=""
+
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
-RUN uv sync --frozen --no-dev --no-editable
+RUN uv sync --frozen --no-dev --no-editable ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"}
 
 
 # ---------- 阶段二:Web 构建 ------------
@@ -42,9 +49,10 @@ ENV PATH=$PNPM_HOME:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
-# 内网需要 npm 镜像源时由构建参数注入
+# npm/pnpm 默认走官方源(registry.npmjs.org 实测 200);
+# ⚠ 内网镜像 mirrors.jd.com/npm 的 metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),
+#   仅作应急:--build-arg NPM_CONFIG_REGISTRY=http://mirrors.jd.com/npm(tarball 仍回源官方,官方通才可用)
 ARG NPM_CONFIG_REGISTRY=""
-ENV NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY
 
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /workspace/
@@ -53,7 +61,7 @@ COPY e2e/package.json /workspace/e2e/
 COPY sdks/nodejs-client/package.json /workspace/sdks/nodejs-client/
 COPY packages /workspace/packages
 WORKDIR /workspace
-RUN corepack install && VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile
+RUN corepack install && VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
 
 COPY . /workspace
 WORKDIR /workspace/web
@@ -76,7 +84,8 @@ ENV FLASK_APP=app.py \
 # ---- 业务专属重资产(置代码 COPY 之前:基础镜像不变时这些层一直吃缓存) ----
 
 # Claude Code CLI(agent runtime 依赖;控制面全家桶与 App 容器共用)
-RUN npm install -g @anthropic-ai/claude-code
+ARG NPM_CONFIG_REGISTRY=""
+RUN npm install -g @anthropic-ai/claude-code ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
 
 # weaviate 单二进制(官方镜像 entrypoint 即 /bin/weaviate)
 COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
