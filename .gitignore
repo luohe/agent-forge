@@ -273,3 +273,4 @@ dify-agent-runtime/bin/
 dify-agent-runtime/.integration-state
 /web/docs/
 /api/docs/
+log/
