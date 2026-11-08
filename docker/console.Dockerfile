@@ -61,8 +61,12 @@ ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 # 第六轮官方源 meta fetch fail 实锤;仓根 .npmrc 已写死 registry,本地/构建同口径):
 #   - pnpm install 读 COPY 进来的仓根 .npmrc
 #   - corepack install 不读 .npmrc,只看 COREPACK_NPM_REGISTRY(同步指内网源)
+#   - corepack 0.31+ 强制校验 npm 包签名;内网镜像 metadata 缺 dist.signatures 被
+#     verifySignature 拒(第七轮实锤 No compatible signature,官方源带签名所以老链路没踩到),
+#     必须 COREPACK_INTEGRITY_KEYS=0 跳过
 # ⚠ 别回退 mirrors.jd.com/npm:metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN)
-ENV COREPACK_NPM_REGISTRY=http://registry.m.jd.com/
+ENV COREPACK_NPM_REGISTRY=http://registry.m.jd.com/ \
+    COREPACK_INTEGRITY_KEYS=0
 
 RUN corepack enable
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml /workspace/

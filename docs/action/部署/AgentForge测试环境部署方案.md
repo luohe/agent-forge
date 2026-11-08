@@ -263,7 +263,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 
 1. **构建任务有先后,触发频率不同**:任务一只在升级 mysql/redis/系统依赖时重跑;claude-code/weaviate/plugin_daemon 升级只重跑任务二;日常业务发版只重跑任务二+重新部署。
 2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
-3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `COREPACK_NPM_REGISTRY`/`NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
+3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `COREPACK_NPM_REGISTRY`/`NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**corepack 0.31+ 强制校验包签名,内网镜像 metadata 缺 `dist.signatures` 会报 `No compatible signature found` → 构建镜像 ENV 已设 `COREPACK_INTEGRITY_KEYS=0` 跳过**(第七轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
 4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
 5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到分组环境变量。分组容器数=1 是硬约束,多副本=数据直接分裂。
 6. **App Node 回连端口裸奔依赖安全组**:3306/6379/5002 必须只放行 App Node 机器;生产不可接受此形态。
