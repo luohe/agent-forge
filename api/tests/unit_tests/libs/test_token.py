@@ -71,6 +71,62 @@ def test_set_csrf_cookie_includes_domain_when_configured(monkeypatch: pytest.Mon
     assert all("__Host-" not in c for c in cookies)
 
 
+def _set_scheme(monkeypatch: pytest.MonkeyPatch, scheme: str) -> None:
+    monkeypatch.setattr(token.dify_config, "CONSOLE_WEB_URL", f"{scheme}://dify.example.com", raising=False)
+    monkeypatch.setattr(token.dify_config, "CONSOLE_API_URL", f"{scheme}://dify.example.com", raising=False)
+
+
+def test_webapp_access_token_cookie_falls_back_to_lax_over_http(monkeypatch: pytest.MonkeyPatch):
+    """http 本地开发下 SameSite=None 无 Secure 会被 Chrome 拒收,默认降级 Lax。"""
+    _set_scheme(monkeypatch, "http")
+
+    response = Response()
+    token.set_webapp_access_token_to_cookie(response, "tok")
+
+    cookies = response.headers.getlist("Set-Cookie")
+    assert any("SameSite=Lax" in c for c in cookies)
+    assert all("SameSite=None" not in c for c in cookies)
+    assert all("; Secure;" not in c and not c.endswith("; Secure") for c in cookies)
+
+
+def test_webapp_access_token_cookie_keeps_none_over_https(monkeypatch: pytest.MonkeyPatch):
+    """https 跨站嵌入场景保留 SameSite=None; Secure。"""
+    _set_scheme(monkeypatch, "https")
+
+    response = Response()
+    token.set_webapp_access_token_to_cookie(response, "tok")
+
+    cookies = response.headers.getlist("Set-Cookie")
+    assert any("SameSite=None" in c and "Secure" in c for c in cookies)
+
+
+def test_webapp_access_token_cookie_respects_explicit_samesite(monkeypatch: pytest.MonkeyPatch):
+    _set_scheme(monkeypatch, "http")
+
+    response = Response()
+    token.set_webapp_access_token_to_cookie(response, "tok", samesite="Strict")
+
+    cookies = response.headers.getlist("Set-Cookie")
+    assert any("SameSite=Strict" in c for c in cookies)
+
+
+def test_clear_webapp_access_token_cookie_shares_samesite_derivation(monkeypatch: pytest.MonkeyPatch):
+    """clearer 与 setter 派生一致:http 下删除型 Set-Cookie 若仍是 None 无 Secure,
+    会被浏览器整条拒收,登出清不掉旧 cookie(setter/clearer 语义不得漂移)。"""
+    _set_scheme(monkeypatch, "http")
+    response = Response()
+    token.clear_webapp_access_token_from_cookie(response)
+    http_cookies = response.headers.getlist("Set-Cookie")
+    assert any("SameSite=Lax" in c for c in http_cookies)
+    assert all("SameSite=None" not in c for c in http_cookies)
+
+    _set_scheme(monkeypatch, "https")
+    response = Response()
+    token.clear_webapp_access_token_from_cookie(response)
+    https_cookies = response.headers.getlist("Set-Cookie")
+    assert any("SameSite=None" in c and "Secure" in c for c in https_cookies)
+
+
 def test_non_whitelisted_path_requires_csrf():
     request = cast(Request, MockRequest(headers={}, cookies={}, args={}, path="/console/api/test"))
 

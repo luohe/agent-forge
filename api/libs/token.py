@@ -104,16 +104,25 @@ def set_access_token_to_cookie(request: Request, response: Response, token: str,
     )
 
 
-# samesite 默认 "None":webapp 与 console 可能为跨站域名组合(302 回跳链路上
-# 需要随请求带 cookie),老 Dify 行为一致;配 secure 使用,不收紧。
-def set_webapp_access_token_to_cookie(response: Response, token: str, samesite: str = "None"):
+def _webapp_access_token_samesite() -> str:
+    """webapp access_token setter/clearer 共用的 SameSite 派生,两处语义不得漂移。
+
+    https:webapp 与 console 可能为跨站域名组合(302 回跳链路需要随请求带
+    cookie、嵌入第三方站点),保持老 Dify 的 None+Secure,不收紧。
+    http 本地开发:Chrome 80+ 拒收无 Secure 的 SameSite=None 整条 Set-Cookie,
+    webapp 与 API 同站时 Lax 已足够,降级 Lax。
+    """
+    return "None" if is_secure() else "Lax"
+
+
+def set_webapp_access_token_to_cookie(response: Response, token: str, samesite: str | None = None):
     response.set_cookie(
         _real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN),
         value=token,
         httponly=False,
         domain=_cookie_domain(),
         secure=is_secure(),
-        samesite=samesite,
+        samesite=samesite if samesite is not None else _webapp_access_token_samesite(),
         max_age=int(dify_config.ACCESS_TOKEN_EXPIRE_MINUTES * 60),
         path="/",
     )
@@ -167,8 +176,14 @@ def clear_access_token_from_cookie(response: Response, samesite: str = "Lax"):
     _clear_cookie(response, COOKIE_NAME_ACCESS_TOKEN, samesite)
 
 
-def clear_webapp_access_token_from_cookie(response: Response, samesite: str = "Lax"):
-    _clear_cookie(response, COOKIE_NAME_WEBAPP_ACCESS_TOKEN, samesite)
+def clear_webapp_access_token_from_cookie(response: Response, samesite: str | None = None):
+    # 与 setter 共用派生:删除型 Set-Cookie 若 SameSite=None 无 Secure,
+    # http 下同样被整条拒收,旧 cookie 清不掉。
+    _clear_cookie(
+        response,
+        COOKIE_NAME_WEBAPP_ACCESS_TOKEN,
+        samesite if samesite is not None else _webapp_access_token_samesite(),
+    )
 
 
 def clear_refresh_token_from_cookie(response: Response):

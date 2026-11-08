@@ -181,7 +181,8 @@ class LogoutApi(Resource):
         response = make_response(SimpleResultResponse(result="success").model_dump(mode="json"))
         # enterprise SSO sets same site to None in https deployment
         # so we need to logout by calling api
-        clear_webapp_access_token_from_cookie(response, samesite="None")
+        # samesite 走 token 模块统一派生(https=None,http=Lax),与 setter 语义不漂移
+        clear_webapp_access_token_from_cookie(response)
         return response
 
 
