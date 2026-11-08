@@ -119,8 +119,13 @@ COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
 
 # plugin_daemon 全套 /app(main + commandline;镜像 CMD: commandline migrate && exec /app/main)
 COPY --from=plugindaemon /app /app/plugin_daemon
-# 构建期预置 uv 托管 Python:运行期插件环境初始化不再依赖外网(daemon 读 UV_PATH=/usr/local/bin/uv,uv 由基础镜像提供)
-RUN uv python install 3.12
+# 构建期预置 uv 托管 Python:运行期插件环境初始化不再依赖外网(daemon 读 UV_PATH=/usr/local/bin/uv,uv 由基础镜像提供)。
+# 外网 github release 的 cpython tarball(30MB)与并行阶段争带宽时偶发断流
+# (第十轮实锤:stream error received: unspecific protocol error),shell 三重兜底
+RUN ok=0; for i in 1 2 3; do \
+      uv python install 3.12 \
+        && { ok=1; break; } || { echo "uv python install 3.12 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ]
 
 # 与 compose 形态一致的 uid 约定(agent runtime/claude subprocess 按 1001 写 /app-data)
 ARG dify_uid=1001
@@ -133,13 +138,20 @@ COPY --from=pydeps --chown=dify:dify ${VIRTUAL_ENV} ${VIRTUAL_ENV}
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # nltk 数据 + tiktoken 预下载(构建期完成,免运行期外网;知识库切分在控制面 worker)
+# raw.githubusercontent.com / Azure blob 均为外网,冷启动断流偶发,同样三重兜底
 RUN mkdir -p /usr/local/share/nltk_data \
- && NLTK_DATA=/usr/local/share/nltk_data python -c "import nltk; nltk.download('punkt'); nltk.download('averaged_perceptron_tagger'); nltk.download('stopwords')" \
+ && ok=0; for i in 1 2 3; do \
+      NLTK_DATA=/usr/local/share/nltk_data python -c "import nltk; nltk.download('punkt'); nltk.download('averaged_perceptron_tagger'); nltk.download('stopwords')" \
+        && { ok=1; break; } || { echo "nltk download 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ] \
  && chmod -R 755 /usr/local/share/nltk_data
 ENV NLTK_DATA=/usr/local/share/nltk_data
 
 ENV TIKTOKEN_CACHE_DIR=/app/api/.tiktoken_cache
-RUN python -c "import tiktoken; tiktoken.encoding_for_model('gpt2')" \
+RUN ok=0; for i in 1 2 3; do \
+      python -c "import tiktoken; tiktoken.encoding_for_model('gpt2')" \
+        && { ok=1; break; } || { echo "tiktoken 预下载 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
+    done; [ "$ok" = 1 ] \
  && chown -R dify:dify ${TIKTOKEN_CACHE_DIR}
 
 # api 源码
