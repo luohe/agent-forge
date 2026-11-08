@@ -45,9 +45,11 @@ ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
+# flask-restx 是 vendored tarball(github.com 主域断流频繁,见 pyproject 注释),必须进构建上下文
+COPY api/vendor ./vendor
 # 控制面剔除 claude-agent-sdk(SDK 只在 agent-node/runner 侧使用,免 91MB wheel 下载)。
-# 冷启动 git 依赖 flask-restx 与 pypi 外网下载叠加时偶发断流(第十一轮 GnuTLS -110 实锤),
-# uv sync 幂等可重试、wheel/git 缓存层内累计,shell 三重兜底
+# 外网下载叠加时偶发断流(第十一轮 GnuTLS -110 实锤),uv sync 幂等可重试、
+# wheel 缓存层内累计,shell 三重兜底
 RUN ok=0; for i in 1 2 3; do \
       uv sync --frozen --no-dev --no-editable --no-install-package claude-agent-sdk \
         ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"} \
@@ -129,8 +131,9 @@ COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
 COPY --from=plugindaemon /app /app/plugin_daemon
 # 构建期预置 uv 托管 Python:运行期插件环境初始化不再依赖外网(daemon 读 UV_PATH=/usr/local/bin/uv,uv 由基础镜像提供)。
 # 外网 github release 的 cpython tarball(30MB)与并行阶段争带宽时偶发断流
-# (第十轮实锤:stream error received: unspecific protocol error),shell 三重兜底
-RUN ok=0; for i in 1 2 3; do \
+# (第十轮实锤:stream error received: unspecific protocol error;本仓库唯一
+# 残留的 github.com 主域依赖,第十二轮整域 connect timeout),shell 五重兜底
+RUN ok=0; for i in 1 2 3 4 5; do \
       uv python install 3.12 \
         && { ok=1; break; } || { echo "uv python install 3.12 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
     done; [ "$ok" = 1 ]

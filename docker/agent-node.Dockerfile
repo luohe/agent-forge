@@ -22,6 +22,8 @@ ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
+# flask-restx vendored tarball(console.Dockerfile 同口径,--frozen sync 需要)
+COPY api/vendor ./vendor
 # node 不跑 Claude 进程,剔除 claude-agent-sdk(免 91MB wheel);外网兜底三重 console 同口径
 RUN ok=0; for i in 1 2 3; do \
       uv sync --frozen --no-dev --no-editable --no-install-package claude-agent-sdk \

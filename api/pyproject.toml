@@ -73,7 +73,11 @@ members = ["providers/vdb/*"]
 exclude = ["providers/vdb/__pycache__"]
 
 [tool.uv.sources]
-flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "27758e26f8f740d7525d5039c51a9e524b6e2b68" }
+# vendored 固定 commit tarball:github.com 主域在构建机/Mac 侧频繁断流
+# (git fetch 失败实锤多次),vendor 进仓后构建与本地 sync 零外网依赖。
+# 来源:codeload.github.com/asukaminato0721/flask-restx/tar.gz/<commit>
+# 升级:换同名新 tarball 入 api/vendor/ 并同步此 path
+flask-restx = { path = "vendor/flask-restx-27758e26.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }

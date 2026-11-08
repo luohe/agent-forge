@@ -274,3 +274,7 @@ dify-agent-runtime/.integration-state
 /web/docs/
 /api/docs/
 log/
+
+# flask-restx vendored tarball 是冻结构建依赖来源(api/pyproject.toml uv.sources),
+# 豁免全局 ~/.gitignore 的 *.gz 规则
+!api/vendor/flask-restx-*.tar.gz
