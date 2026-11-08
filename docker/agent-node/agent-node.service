@@ -6,8 +6,9 @@
 # the control plane's Redis so the scheduler can place Apps.
 #
 # Install:
-#   1. Put the dify-api image on the host (docker pull langgenius/dify-api:<ver>),
-#      or build it. The App container image already bundles the claude-code CLI.
+#   1. Put both images on the host:
+#      - AGENT_NODE_IMAGE: docker/agent-node.Dockerfile 产物(本 service 常驻进程)
+#      - AGENT_APP_IMAGE:  docker/agent-runner.Dockerfile 产物(每 App 一个容器,含 claude-code CLI)
 #   2. Copy this unit to /etc/systemd/system/agent-node.service and create
 #      /etc/agent-node/agent-node.env from docker/agent-node/agent-node.env.example.
 #   3. systemctl daemon-reload && systemctl enable --now agent-node
@@ -80,7 +81,7 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v ${AGENT_NODE_APPS_ROOT}:${AGENT_NODE_APPS_ROOT} \
   -v ${AGENT_NODE_STORAGE_PATH}:/app/api/storage:ro \
-  ${AGENT_APP_IMAGE}
+  ${AGENT_NODE_IMAGE}
 ExecStop=/usr/bin/docker stop agent-node
 # Resilience (Release It!): always restart with backoff so a transient Docker or
 # network fault does not take the node offline permanently.

@@ -1,0 +1,64 @@
+# ==================================================================
+# AgentForge App Runner 镜像(每 App 一个容器,跑 Claude Agent SDK runtime)
+#
+# 镜像角色拆分见 docker/console.Dockerfile 头注。本角色:
+#   - 进程:api/docker/entrypoint.sh 的 MODE=agent_runner 分支
+#     (python -m entrypoints.agent_runner,aiohttp :8080)
+#   - 由 App Node(docker/agent-node.Dockerfile)的 Node Agent 按需拉起
+#   - 需要:venv 全量(**含 claude-agent-sdk**,直接起 SDK 子进程)+ claude-code CLI
+#     (SDK spawn + hooks 直调 PATH)+ uv(node binary 由基础镜像提供,SDK 内嵌 CLI)
+#   - 不需要:web、内嵌数据层、supervisord/nginx、nltk/tiktoken(知识库在控制面)
+#
+# 平台重组规则同 console(git stage 置顶、COPY 不带 flag),FROM 写死 base tag。
+# ==================================================================
+
+FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
+
+ARG UV_INDEX_URL=""
+
+WORKDIR /app/api
+COPY api/pyproject.toml api/uv.lock ./
+COPY api/providers ./providers
+# runner 需要 claude-agent-sdk 全量(与 console 的唯一依赖差异)
+RUN uv sync --frozen --no-dev --no-editable \
+    ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"}
+
+
+FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
+
+ENV EDITION=SELF_HOSTED \
+    DEPLOY_ENV=PRODUCTION \
+    TZ=UTC \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONIOENCODING=utf-8 \
+    MODE=agent_runner \
+    PATH=/usr/local/node/bin:$PATH
+
+# Claude Code CLI(SDK 子进程使用的内嵌 CLI 之外,agent runtime hooks 直调 PATH 版本)
+ARG NPM_CONFIG_REGISTRY=""
+RUN npm install -g @anthropic-ai/claude-code ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"} \
+ || { sleep 5; npm install -g @anthropic-ai/claude-code ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}; }
+
+# 与 compose 形态一致的 uid 约定(agent runtime/claude subprocess 按 1001 写 /app-data)
+ARG dify_uid=1001
+RUN groupadd -r -g ${dify_uid} dify \
+ && useradd -r -u ${dify_uid} -g ${dify_uid} -s /bin/bash dify
+
+ENV VIRTUAL_ENV=/app/api/.venv
+COPY --from=pydeps --chown=dify:dify ${VIRTUAL_ENV} ${VIRTUAL_ENV}
+ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+# api 源码(entrypoints.agent_runner)
+COPY api /app/api
+RUN chown -R dify:dify /app/api && chmod +x /app/api/docker/entrypoint.sh
+
+# 运行期工作目录骨架:workspace(Agent 文件)+ claude(配置)+ storage(附件,Node 挂载)
+RUN mkdir -p /app/api/storage /app-data/workspace /app-data/claude \
+ && chown -R dify:dify /app/api/storage /app-data
+
+ARG COMMIT_SHA
+ENV COMMIT_SHA=${COMMIT_SHA}
+
+EXPOSE 8080
+ENTRYPOINT ["/bin/bash", "/app/api/docker/entrypoint.sh"]

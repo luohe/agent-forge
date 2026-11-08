@@ -19,12 +19,16 @@
 ```
 ① 平台「基础镜像构建」:agentforge-images 仓 → ddks-alarm-base(低频,✅ 已完成)
         ↓
-② 平台「镜像构建」(APP_IMAGE):本仓根 Dockerfile + ①产物(每次发版)
+② 平台「镜像构建」(APP_IMAGE):docker/console.Dockerfile + ①产物(每次发版)
         ↓
 ③ 行云部署:ddks-alarm 应用 `agent-forge` 分组(已建,零实例) → 补环境变量 → 选②镜像部署(配健康检查/持久卷)
         ↓
-④ App Node 机 systemd 装 agent-node(同镜像,回连控制面实例)
+④ App Node 机 systemd 起 docker/agent-node.Dockerfile 镜像,按 App 拉起 docker/agent-runner.Dockerfile 容器
 ```
+
+> **镜像拆分(2026-11-08)**:三角色三镜像,业务隔离(agent-node 每 App 一台机器)+ 减重
+> (控制面剔除 91MB 的 claude-agent-sdk,不装 claude-code CLI;Preview/Publish 的 Claude
+> 进程均在 agent-node 侧,控制面零 SDK import)。根目录旧 Dockerfile 已删除。
 
 | 角色 | 位置 | 跑什么 |
 |---|---|---|
@@ -123,7 +127,7 @@ ddks-alarm 应用当前绑的是任务一时配的 `agentforge-images` 仓;构�
 |---|---|
 | 构建方式 | **Dockerfile 构建** |
 | Git 信息 | 部署分支(如 `main`) |
-| Dockerfile路径 | **`Dockerfile`**(本仓根,默认即可) |
+| Dockerfile路径 | **`docker/console.Dockerfile`**(2026-11-08 镜像拆分后移至 docker/,勿填根路径) |
 | 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
 
 构建期外网资产已全探测(2026-11-08):npm/pypi 官方源 200、claude-code tarball 200、
@@ -205,7 +209,9 @@ mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在
 sudo cp docker/agent-node/agent-node.service /etc/systemd/system/
 sudo mkdir -p /etc/agent-node /data/agent-apps /data/dify-storage
 sudo chown -R 1001:1001 /data/agent-apps /data/dify-storage
-docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务二制品tag>   # 与步骤 3 同产物
+# 镜像拆分后两类镜像:agent-node(本机常驻)+ agent-runner(App 容器,由 AGENT_APP_IMAGE 指定)
+docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm-node:<制品tag>    # agent-node.Dockerfile 产物
+docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm-runner:<制品tag>  # agent-runner.Dockerfile 产物
 
 # /etc/agent-node/agent-node.env:
 AGENT_NODE_ID=node-1
@@ -273,7 +279,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
 | 资产 | 说明 |
 |---|---|
 | `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
-| 本仓根 `Dockerfile` | 任务二「镜像构建」入口;业务资产+代码薄层;FROM 已全部 Harbor 化 |
+| 本仓 `docker/console.Dockerfile` | 控制面「镜像构建」入口;全家桶+代码薄层;剔除 claude-agent-sdk、不装 claude-code CLI |
+| 本仓 `docker/agent-node.Dockerfile` | App Node 镜像(systemd docker run);瘦镜像,无 web/数据层/SDK |
+| 本仓 `docker/agent-runner.Dockerfile` | App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
 | `docker/allinone/` | 入口/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
 | Harbor `ddks-web-infra` | ddks-alarm-base(基础镜像)、weaviate、dify-plugin-daemon(依赖资产)三处产物 |
