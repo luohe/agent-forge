@@ -7,6 +7,9 @@ dependencies = [
     # Legacy: mature and widely deployed
     "bleach>=6.4.0,<7.0.0",
     "boto3>=1.43.56,<2.0.0",
+    # 代码直接 import(services/enterprise、base_app_queue_manager),必须显式声明;
+    # 此前靠 pymilvus/tcvectordb(vdb 矩阵)传递携带,vdb 裁剪后必须显式回归
+    "cachetools>=6.2.6,<7.0.0",
     "celery>=5.6.3,<6.0.0",
     "claude-agent-sdk==0.2.152",
     "croniter>=6.2.2,<7.0.0",
@@ -19,6 +22,9 @@ dependencies = [
     "gunicorn>=26.0.0,<27.0.0",
     "psycogreen>=1.0.2,<2.0.0",
     "psycopg2-binary>=2.9.12,<3.0.0",
+    # 生产 DB_TYPE=mysql 的 SQLAlchemy driver;此前靠 vdb 矩阵(matrixone/oceanbase
+    # 的 aiomysql/mo-vector/pyobvector)传递携带,vdb 裁剪后必须显式声明
+    "pymysql>=1.1.2,<2.0.0",
     "redis[hiredis]>=7.4.0,<8.0.0",
     "sendgrid>=6.12.5,<7.0.0",
     "sseclient-py>=1.8.0,<2.0.0",
