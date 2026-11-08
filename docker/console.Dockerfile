@@ -34,9 +34,10 @@ FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 # ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
 
-# pypi 默认走官方源(构建机 netprobe 实测 pypi.org 200 + files.pythonhosted.org 可达);
-# 外网被拦时用 --build-arg UV_INDEX_URL=https://mirrors.jd.com/pypi/web/simple 切内网镜像
-ARG UV_INDEX_URL=""
+# pypi 统一走京东内网源 mirrors.jd.com/pypi/web/simple(基础镜像构建轮次实测可用,
+# 144+ Python wheel 冷拉从外网 17min+ 大幅缩短);外网兜底:--build-arg UV_INDEX_URL=https://pypi.org/simple
+# 注:git 依赖(flask-restx)与 index 无关,仍上 github
+ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/web/simple"
 
 WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./

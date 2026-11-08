@@ -63,11 +63,11 @@ HUB_USER=<erp> HUB_PASSWORD=<pwd> ./manage.sh push hub.is.jd.com/ddks-web-infra
 | artifactory.jd.com docker-virtual | ❌ 匿名可拿 token 但无 pull 权限(library/alpine 也 404) |
 | d-mirror.jd.com | ❌ 443 连接超时 |
 | **hub.is.jd.com** | ✅ 拉 metadata 0.2s;**唯一可靠镜像通道** |
-| pypi.org / github.com / raw.githubusercontent.com | ✅ 直连全通(200);pypi 默认走官方源 |
+| pypi.org / github.com / raw.githubusercontent.com | ⚠️ 可达但 JD 出网冷拉慢(第十轮 uv sync ~17min 才拉完一部分实锤);github raw 数据才行 |
 | registry.npmjs.org | ⚠️ 可达但外网慢链路,全量 1444 包冷拉中途 meta fetch fail(第六轮实锤);已不依赖 |
-| **registry.m.jd.com**(npm 内网源) | ✅ meta/detail/tgz 全 200,tarball 自指;**npm/pnpm/npm-g 已统一走它**(详见下) |
+| **registry.m.jd.com**(npm 内网源) | ✅ meta/detail/tgz 全 200,tarball 自指;**npm/pnpm/npm-g 已统一走它** |
+| **mirrors.jd.com/pypi/web/simple**(pypi 内网源) | ✅ 可用;**`uv sync` 三个 Dockerfile 已统一走它(UV_INDEX_URL 默认值)** |
 | openaipublic.blob.core.windows.net(tiktoken) | ✅ 可达,真实 BPE 文件 200 |
-| mirrors.jd.com/pypi/web/simple | ✅ 可用(uv `--default-index` 备用) |
 | mirrors.jd.com/npm | ⚠️ metadata tarball 指针泄露 Nexus 内机名 backend8091(NXDOMAIN),**不可当 registry 用** |
 
 应用镜像已按此定局:FROM 全部指向 Harbor;uv sync 走 pypi 官方源(`--build-arg UV_INDEX_URL=` 兜底);
