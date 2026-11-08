@@ -75,9 +75,12 @@ instance/
 # Sphinx documentation
 docs/_build/
 
-# 内部开发生态(需求文档/Claude Code 基建)不入 git;
-# 完整版本归档于 backup/main-with-dev-context
-/docs/
+
+# 例外:docs/action/部署/ 的部署 runbook 随仓库分发
+/docs/*
+!/docs/action/
+/docs/action/*
+!/docs/action/部署/
 /.claude/
 CLAUDE.md
 AGENTS.md
