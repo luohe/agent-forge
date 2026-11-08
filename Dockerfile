@@ -54,7 +54,9 @@ RUN uv sync --frozen --no-dev --no-editable ${UV_INDEX_URL:+--default-index "${U
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS webbuild
 
 ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
+# 基础镜像 node 装在 /usr/local/node,只给 node/npm/npx 做了 /usr/local/bin 软链;
+# corepack 及 npm -g 装出的 shim(如 claude)都落在 /usr/local/node/bin,须补 PATH(首建实锤)
+ENV PATH=$PNPM_HOME:/usr/local/node/bin:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
@@ -88,7 +90,8 @@ ENV FLASK_APP=app.py \
     TZ=UTC \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    PYTHONIOENCODING=utf-8
+    PYTHONIOENCODING=utf-8 \
+    PATH=/usr/local/node/bin:$PATH
 
 # ---- 业务专属重资产(置代码 COPY 之前:基础镜像不变时这些层一直吃缓存) ----
 
