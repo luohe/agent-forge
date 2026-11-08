@@ -74,7 +74,10 @@ COPY packages /workspace/packages
 # patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
 COPY patches /workspace/patches
 WORKDIR /workspace
-RUN corepack install && VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
+# corepack 下载 pnpm tarball 无内建重试,与 uv sync 并行争带宽时偶发失败(第五轮实锤),
+# shell 三重兜底;与 pnpm install 拆开成层,lockfile 变更只重跑后者
+RUN corepack install || { sleep 5; corepack install; } || { sleep 15; corepack install; }
+RUN VITE_GIT_HOOKS=0 pnpm install --frozen-lockfile ${NPM_CONFIG_REGISTRY:+--registry="${NPM_CONFIG_REGISTRY}"}
 
 COPY . /workspace
 WORKDIR /workspace/web
