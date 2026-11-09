@@ -10,14 +10,23 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.model_config import encryption
 from core.model_config.entities import ModelConfigCreatePayload, ModelConfigUpdatePayload
 from graphon.model_runtime.entities.model_entities import ModelType
+from models.agent import AgentConfigDraft
+from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
 from models.dataset import Dataset
 from models.model_config import ModelConfig
-from models.provider import TenantDefaultModel
+from models.provider import (
+    ProviderCredential,
+    ProviderModelCredential,
+    ProviderModelSetting,
+    TenantDefaultModel,
+)
+from services import model_config_service as svc_module
 from services.model_config_service import (
     ModelConfigInUseError,
     ModelConfigNameConflictError,
@@ -249,3 +258,291 @@ class TestProbeContract:
         row = service.create(TENANT_ID, None, _payload(model_type=ModelType.TTS.value, name="tts-1", model="tts-voice"))
         with pytest.raises(ValueError, match="does not support endpoint probing"):
             service.probe(TENANT_ID, row.id)
+
+
+AIHUBMIX_CANONICAL = "langgenius/aihubmix/aihubmix"
+
+
+def _legacy_blob(**values) -> str:
+    """旧插件凭据表形态：secret 字段为整串加密 token，api_url 等字段明文。"""
+    base = {"api_key": "enc:sk-legacy", "api_url": "https://api.inferera.com"}
+    base.update(values)
+    return json.dumps(base)
+
+
+def _add_model_credential(
+    session: Session, model: str, model_type: ModelType = ModelType.LLM, tenant: str = TENANT_ID, **values
+) -> ProviderModelCredential:
+    row = ProviderModelCredential(
+        tenant_id=tenant,
+        provider_name=AIHUBMIX_CANONICAL,
+        model_name=model,
+        model_type=model_type,
+        credential_name="default",
+        encrypted_config=_legacy_blob(**values),
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+def _add_provider_credential(session: Session, tenant: str = TENANT_ID, **values) -> ProviderCredential:
+    row = ProviderCredential(
+        tenant_id=tenant,
+        provider_name=AIHUBMIX_CANONICAL,
+        credential_name="shared",
+        encrypted_config=_legacy_blob(**values),
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+@pytest.fixture
+def legacy_decrypt_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(svc_module, "decrypt_token", lambda tenant_id, token: token.removeprefix("enc:"))
+
+
+class TestAihubmixImport:
+    """契约 §8：旧 aihubmix 插件凭据 → 配置库条目的迁移导入（ADR-2/3）。"""
+
+    def test_preview_translates_three_branches(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(sqlite_session, "claude-sonnet-4-5")
+        _add_model_credential(sqlite_session, "gemini-2.5-pro")
+        _add_model_credential(sqlite_session, "glm-4.6")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        by_model = {item["target"]["model"]: item["target"] for item in preview["items"]}
+        assert by_model["claude-sonnet-4-5"]["litellm_provider"] == "anthropic"
+        assert by_model["claude-sonnet-4-5"]["api_base"] == "https://api.inferera.com"
+        assert by_model["gemini-2.5-pro"]["litellm_provider"] == "gemini"
+        assert by_model["gemini-2.5-pro"]["api_base"] == "https://api.inferera.com/gemini"
+        assert by_model["glm-4.6"]["litellm_provider"] == "openai"
+        assert by_model["glm-4.6"]["api_base"] == "https://api.inferera.com/v1"
+        # ADR-3：迁移时补齐历史常量注入，行为等价
+        assert by_model["glm-4.6"]["extra_header_keys"] == ["APP-Code"]
+        assert all(item["action"] == "create" for item in preview["items"])
+        assert preview["skipped"] == []
+
+    def test_preview_gemini_nothink_and_search_fall_back_to_openai(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(sqlite_session, "gemini-2.5-flash-nothink")
+        _add_model_credential(sqlite_session, "gemini-2.5-flash-search")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        for item in preview["items"]:
+            assert item["target"]["litellm_provider"] == "openai"
+            assert item["target"]["api_base"] == "https://api.inferera.com/v1"
+
+    def test_preview_custom_host_and_fqdn_normalization(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(
+            sqlite_session, "glm-4.6", api_url="__custom__", api_url_custom="https://gateway.internal.com/"
+        )
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert preview["items"][0]["target"]["api_base"] == "https://gateway.internal.com/v1"
+
+    def test_provider_level_credential_resolves_models_from_references(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        credential = _add_provider_credential(sqlite_session)
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=TENANT_ID,
+                model_type=ModelType.LLM.value,
+                provider_name=AIHUBMIX_CANONICAL,
+                model_name="glm-4.6",
+            )
+        )
+        sqlite_session.add(
+            ProviderModelSetting(
+                tenant_id=TENANT_ID,
+                provider_name=AIHUBMIX_CANONICAL,
+                model_name="bge-m3",
+                model_type=ModelType.TEXT_EMBEDDING,
+                enabled=True,
+            )
+        )
+        sqlite_session.add(
+            Dataset(
+                tenant_id=TENANT_ID,
+                name="kb",
+                created_by=TENANT_ID,
+                embedding_model_provider=AIHUBMIX_CANONICAL,
+                embedding_model="bge-m3-duped",
+            )
+        )
+        sqlite_session.add(
+            AgentConfigDraft(
+                tenant_id=TENANT_ID,
+                agent_id="00000000-0000-0000-0000-0000000000c3",
+                draft_type="draft",
+                config_snapshot=AgentSoulConfig(
+                    model=AgentSoulModelConfig(
+                        model_provider=AIHUBMIX_CANONICAL,
+                        model="claude-sonnet-4-5",
+                    )
+                ),
+            )
+        )
+        sqlite_session.flush()
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        sources = {(item["source"]["model"], item["target"]["model_type"]) for item in preview["items"]}
+        assert sources == {
+            ("glm-4.6", "llm"),
+            ("bge-m3", "text-embedding"),
+            ("bge-m3-duped", "text-embedding"),
+            ("claude-sonnet-4-5", "llm"),
+        }
+        assert all(item["source"]["credential_id"] == credential.id for item in preview["items"])
+
+    def test_provider_level_credential_without_models_is_skipped(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_provider_credential(sqlite_session)
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert preview["items"] == []
+        assert [s["reason"] for s in preview["skipped"]] == ["no_associated_model"]
+
+    def test_missing_api_key_skipped(self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub):
+        _add_model_credential(sqlite_session, "glm-4.6", api_key="")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert [s["reason"] for s in preview["skipped"]] == ["missing_api_key"]
+
+    def test_undecryptable_api_key_skipped(
+        self, service: ModelConfigService, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ):
+        def _broken_decrypt(tenant_id, token):
+            raise ValueError("rsa key mismatch")
+
+        monkeypatch.setattr(svc_module, "decrypt_token", _broken_decrypt)
+        _add_model_credential(sqlite_session, "glm-4.6")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert [s["reason"] for s in preview["skipped"]] == ["missing_api_key"]
+
+    def test_unsafe_endpoint_skipped(self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub):
+        _add_model_credential(sqlite_session, "glm-4.6", api_url="__custom__", api_url_custom="http://169.254.169.254")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert preview["items"] == []
+        assert [s["reason"] for s in preview["skipped"]] == ["endpoint_unsafe"]
+
+    def test_preview_never_leaks_secrets(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(sqlite_session, "glm-4.6")
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        blob = json.dumps(preview)
+        assert "sk-legacy" not in blob
+        assert "enc:" not in blob
+        assert "Dify2025" not in blob  # 只出键名，不出值
+
+    def test_confirm_creates_entries_and_is_idempotent(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(sqlite_session, "glm-4.6")
+        _add_model_credential(sqlite_session, "claude-sonnet-4-5")
+
+        first = service.confirm_aihubmix_import(TENANT_ID, "acct-1")
+
+        assert first["imported"] == 2
+        assert first["reused"] == 0
+        rows = {dto["name"]: dto for dto in first["items"]}
+        assert set(rows) == {"aihubmix-glm-4.6", "aihubmix-claude-sonnet-4-5"}
+        glm_row = sqlite_session.scalar(select(ModelConfig).where(ModelConfig.name == "aihubmix-glm-4.6"))
+        assert glm_row is not None
+        assert glm_row.litellm_provider == "openai"
+        assert glm_row.api_base == "https://api.inferera.com/v1"
+        assert glm_row.created_by == "acct-1"
+        blob = json.loads(glm_row.encrypted_config)
+        assert blob["api_key"] == "enc:sk-legacy"
+        assert blob["extra_headers"]["APP-Code"] == "enc:Dify2025"
+
+        second = service.confirm_aihubmix_import(TENANT_ID, "acct-1")
+        assert second["imported"] == 0
+        assert second["reused"] == 2
+        assert second["items"] == []
+
+    def test_confirm_reuses_existing_four_tuple(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        service.create(
+            TENANT_ID,
+            None,
+            _payload(
+                name="existing-glm",
+                model="glm-4.6",
+                api_base="https://api.inferera.com/v1",
+            ),
+        )
+        _add_model_credential(sqlite_session, "glm-4.6")
+
+        result = service.confirm_aihubmix_import(TENANT_ID, None)
+
+        assert result["imported"] == 0
+        assert result["reused"] == 1
+        assert result["items"] == []
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+        assert preview["items"][0]["action"] == "reuse"
+
+    def test_confirm_name_collision_gets_deterministic_suffix(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        # 同名但不同四元组的既有条目：导入不得覆盖，名称追加序号
+        service.create(TENANT_ID, None, _payload(name="aihubmix-glm-4.6", model="glm-4.6", api_base=None))
+        _add_model_credential(sqlite_session, "glm-4.6")
+
+        result = service.confirm_aihubmix_import(TENANT_ID, None)
+
+        assert result["imported"] == 1
+        assert result["items"][0]["name"] == "aihubmix-glm-4.6-2"
+
+    def test_duplicate_four_tuple_across_credentials_reuses_within_run(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        # 两条不同凭据、同一四元组：首条创建，后续按 reused 计数
+        _add_model_credential(sqlite_session, "glm-4.6")
+        _add_provider_credential(sqlite_session)
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=TENANT_ID,
+                model_type=ModelType.LLM.value,
+                provider_name=AIHUBMIX_CANONICAL,
+                model_name="glm-4.6",
+            )
+        )
+        sqlite_session.flush()
+
+        result = service.confirm_aihubmix_import(TENANT_ID, None)
+
+        assert result["imported"] == 1
+        assert result["reused"] == 1
+
+    def test_cross_tenant_credentials_not_enumerated(
+        self, service: ModelConfigService, sqlite_session: Session, legacy_decrypt_stub
+    ):
+        _add_model_credential(sqlite_session, "glm-4.6", tenant=OTHER_TENANT)
+
+        preview = service.preview_aihubmix_import(TENANT_ID)
+
+        assert preview == {"items": [], "skipped": []}

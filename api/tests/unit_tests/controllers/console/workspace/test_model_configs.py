@@ -16,6 +16,8 @@ from controllers.console.workspace.model_configs import (
     ModelConfigApi,
     ModelConfigDisableApi,
     ModelConfigEnableApi,
+    ModelConfigImportAihubmixApi,
+    ModelConfigImportAihubmixPreviewApi,
     ModelConfigListApi,
     ModelConfigValidateApi,
 )
@@ -345,3 +347,55 @@ class TestValidateApi:
         assert excinfo.value.code == 502
         assert excinfo.value.error_code == "model_provider_unavailable"
         assert "Incorrect API key provided" in excinfo.value.description
+
+
+class TestImportAihubmixPreviewApi:
+    """契约 §8 预览端点。"""
+
+    def test_get_passthrough_service_result(self, app: Flask, service_mock: MagicMock):
+        api = ModelConfigImportAihubmixPreviewApi()
+        method = unwrap(api.get)
+        service_mock.return_value.preview_aihubmix_import.return_value = {
+            "items": [{"source": {"credential_id": "c1"}, "target": {"name": "aihubmix-glm"}}],
+            "skipped": [],
+        }
+
+        with app.test_request_context("/"):
+            result = method(api, "tenant-1")
+
+        assert result["items"][0]["target"]["name"] == "aihubmix-glm"
+        service_mock.return_value.preview_aihubmix_import.assert_called_once_with("tenant-1")
+
+
+class TestImportAihubmixApi:
+    """契约 §8 确认端点。"""
+
+    def test_post_without_confirm_raises_400(self, app: Flask, service_mock: MagicMock):
+        api = ModelConfigImportAihubmixApi()
+        method = unwrap(api.post)
+
+        for payload in ({}, {"confirm": False}):
+            with app.test_request_context("/", json=payload):
+                with pytest.raises(Exception) as excinfo:
+                    method(api, "tenant-1", SimpleNamespace(id="acct-1"))
+            assert excinfo.value.code == 400
+            assert excinfo.value.error_code == "invalid_model_config"
+        service_mock.return_value.confirm_aihubmix_import.assert_not_called()
+
+    def test_post_confirm_returns_counts_and_dtos(self, app: Flask, service_mock: MagicMock):
+        api = ModelConfigImportAihubmixApi()
+        method = unwrap(api.post)
+        service_mock.return_value.confirm_aihubmix_import.return_value = {
+            "imported": 1,
+            "reused": 2,
+            "items": [_make_dto(name="aihubmix-glm-4.6")],
+        }
+
+        with app.test_request_context("/", json={"confirm": True}):
+            result, status = method(api, "tenant-1", SimpleNamespace(id="acct-1"))
+
+        assert status == 200
+        assert result["imported"] == 1
+        assert result["reused"] == 2
+        assert result["items"][0]["name"] == "aihubmix-glm-4.6"
+        service_mock.return_value.confirm_aihubmix_import.assert_called_once_with("tenant-1", "acct-1")
