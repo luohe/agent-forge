@@ -11,7 +11,6 @@ import {
   isCurrentWorkspaceDatasetOperatorAtom,
   isCurrentWorkspaceEditorAtom,
 } from '@/context/workspace-state'
-import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
 import { MainNav } from '.'
@@ -49,7 +48,6 @@ const MainNavLayout = ({ children, detailSidebar }: MainNavLayoutProps) => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const hideMainNavigation = shouldHideMainNavigation(pathname)
   const useDetailSidebar = shouldUseDetailSidebar(pathname, {
-    agentV2Enabled: isAgentV2Enabled(),
     canUseAppDeploy: isCurrentWorkspaceEditor && systemFeatures.enable_app_deploy,
     isCurrentWorkspaceDatasetOperator,
   })

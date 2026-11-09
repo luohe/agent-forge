@@ -67,7 +67,6 @@ const clientSchema = {
    */
   NEXT_PUBLIC_CSP_WHITELIST: z.string().optional(),
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
-  NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
   /**
    * Enable inline LaTeX rendering with single dollar signs ($...$)
    * Default is false for security reasons to prevent conflicts with regular text
@@ -185,9 +184,6 @@ export const env = createEnv({
     NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: isServer
       ? process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON
       : getRuntimeEnvFromBody('disableUploadImageAsIcon'),
-    NEXT_PUBLIC_ENABLE_AGENT_V2: isServer
-      ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
-      : getRuntimeEnvFromBody('enableAgentV2'),
     NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX
       : getRuntimeEnvFromBody('enableSingleDollarLatex'),

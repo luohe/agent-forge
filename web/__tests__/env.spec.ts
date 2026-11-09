@@ -1,30 +1,29 @@
 describe('env runtime transport', () => {
-  const originalAgentV2Env = process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
+  const originalIconEnv = process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON
 
   beforeEach(() => {
     vi.clearAllMocks()
     vi.resetModules()
     vi.doUnmock('../utils/client')
-    document.body.removeAttribute('data-enable-agent-v2')
-    document.body.removeAttribute('data-enable-agent-v-2')
-    delete process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
+    document.body.removeAttribute('data-disable-upload-image-as-icon')
+    delete process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON
   })
 
   afterAll(() => {
-    if (originalAgentV2Env === undefined) delete process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
-    else process.env.NEXT_PUBLIC_ENABLE_AGENT_V2 = originalAgentV2Env
+    if (originalIconEnv === undefined) delete process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON
+    else process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON = originalIconEnv
   })
 
-  it('should read NEXT_PUBLIC_ENABLE_AGENT_V2 from the browser runtime dataset key', async () => {
-    document.body.setAttribute('data-enable-agent-v2', 'true')
+  it('should read NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON from the browser runtime dataset key', async () => {
+    document.body.setAttribute('data-disable-upload-image-as-icon', 'true')
 
     const { env } = await import('../env')
 
-    expect(env.NEXT_PUBLIC_ENABLE_AGENT_V2).toBe(true)
+    expect(env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON).toBe(true)
   })
 
-  it('should emit the Agent v2 runtime dataset attribute from getDatasetMap on the server', async () => {
-    process.env.NEXT_PUBLIC_ENABLE_AGENT_V2 = 'true'
+  it('should emit the runtime dataset attribute from getDatasetMap on the server', async () => {
+    process.env.NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON = 'true'
 
     vi.doMock('../utils/client', () => ({
       isClient: false,
@@ -34,7 +33,6 @@ describe('env runtime transport', () => {
     const { getDatasetMap } = await import('../env')
     const datasetMap = getDatasetMap()
 
-    expect(datasetMap['data-enable-agent-v2']).toBe(true)
-    expect(datasetMap['data-enable-agent-v-2']).toBeUndefined()
+    expect(datasetMap['data-disable-upload-image-as-icon']).toBe(true)
   })
 })

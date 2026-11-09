@@ -36,10 +36,9 @@ const activeGradientMaskClassName = 'aria-[current=page]:dify-blue-glass-surface
 const activeStackingClassName = 'aria-[current=page]:z-1'
 const mockTrackEvent = vi.hoisted(() => vi.fn())
 
-const { mockIsAgentV2Enabled, mockSwitchWorkspace, mockToastSuccess } = vi.hoisted(() => ({
+const { mockSwitchWorkspace, mockToastSuccess } = vi.hoisted(() => ({
   mockSwitchWorkspace: vi.fn(),
   mockToastSuccess: vi.fn(),
-  mockIsAgentV2Enabled: vi.fn(() => true),
 }))
 const mockStepByStepTour = vi.hoisted(() => {
   const stateQueryKey = ['console', 'onboarding', 'step-by-step-tour', 'state'] as const
@@ -141,10 +140,6 @@ const mockStepByStepTour = vi.hoisted(() => {
 })
 const mockConsoleState = vi.hoisted(() => ({
   current: undefined as ConsoleStateFixture | undefined,
-}))
-
-vi.mock('@/features/agent-v2/feature-flag', () => ({
-  isAgentV2Enabled: () => mockIsAgentV2Enabled(),
 }))
 
 vi.mock('@/app/components/base/amplitude', () => ({
@@ -484,7 +479,6 @@ describe('MainNav', () => {
       },
     ]
     mockStepByStepTour.reset()
-    mockIsAgentV2Enabled.mockReturnValue(true)
 
     ;(usePathname as Mock).mockImplementation(() => mockPathname)
     ;(useRouter as Mock).mockReturnValue({
@@ -519,7 +513,6 @@ describe('MainNav', () => {
     )
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('href', '/agents')
-    expect(screen.getByRole('link', { name: /Agents common.menus.status/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute(
       'href',
       '/datasets',
@@ -534,26 +527,7 @@ describe('MainNav', () => {
     )
   })
 
-  it('hides the roster entry when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
-
-    renderMainNav()
-
-    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
-  })
-
-  it('hides the roster entry when the user lacks agent.manage', () => {
-    mockConsoleState.current = {
-      ...consoleState,
-      workspacePermissionKeys: ownerWorkspacePermissionKeys.filter((key) => key !== 'agent.manage'),
-    }
-
-    renderMainNav()
-
-    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
-  })
-
-  it('shows the roster entry when the user has agent.manage', () => {
+  it('shows the Agents entry unconditionally', () => {
     renderMainNav()
 
     expect(screen.getByRole('link', { name: /Agents/ })).toBeInTheDocument()
@@ -675,7 +649,7 @@ describe('MainNav', () => {
     expect(screen.getAllByText(Plan.team)).toHaveLength(1)
   })
 
-  it('keeps unrestricted main routes visible for dataset operators while hiding roster', () => {
+  it('keeps unrestricted main routes visible for dataset operators', () => {
     mockConsoleState.current = {
       ...consoleState,
       currentWorkspace: {
@@ -692,7 +666,7 @@ describe('MainNav', () => {
     renderMainNav()
 
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).toHaveAttribute('href', '/')
-    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Agents/ })).toHaveAttribute('href', '/agents')
     expect(screen.getByRole('link', { name: /common.menus.datasets/ })).toHaveAttribute(
       'href',
       '/datasets',
@@ -746,17 +720,6 @@ describe('MainNav', () => {
     expect(screen.getByRole('link', { name: /common.mainNav.home/ })).not.toHaveAttribute(
       'aria-current',
     )
-  })
-
-  it('keeps roster detail navigation hidden when Agent v2 is disabled', () => {
-    mockIsAgentV2Enabled.mockReturnValue(false)
-    mockPathname = '/agents/agent-1/configure'
-
-    renderMainNav()
-
-    expect(screen.queryByTestId('agent-detail-top')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('agent-detail-section')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Agents/ })).not.toBeInTheDocument()
   })
 
   it.each(['/deployments', '/deployments/create'])(
@@ -1120,5 +1083,4 @@ describe('MainNav', () => {
     expect(screen.getByText('common.mainNav.workspace.settings')).toBeInTheDocument()
     expect(screen.queryByText('common.mainNav.workspace.inviteMembers')).not.toBeInTheDocument()
   })
-
 })

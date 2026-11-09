@@ -3,7 +3,6 @@ import type { Mock } from 'vitest'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { fireEvent, screen } from '@testing-library/react'
 import { useStore as useAppStore } from '@/app/components/app/store'
-import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { usePathname } from '@/next/navigation'
 import { render } from '@/test/console/render'
 import MainNavLayout from '../layout'
@@ -37,10 +36,6 @@ vi.mock('@/context/workspace-state', async () => {
   return createWorkspaceStateModuleMock(() => mockConsoleState.current)
 })
 
-vi.mock('@/features/agent-v2/feature-flag', () => ({
-  isAgentV2Enabled: vi.fn(),
-}))
-
 vi.mock('@/next/navigation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/next/navigation')>()
   return {
@@ -72,7 +67,6 @@ describe('MainNavLayout', () => {
         enable_app_deploy: true,
       },
     })
-    ;(isAgentV2Enabled as Mock).mockReturnValue(true)
   })
 
   it('renders desktop main nav instead of the desktop header', () => {
@@ -194,6 +188,20 @@ describe('MainNavLayout', () => {
       screen.queryByRole('complementary', { name: 'Legacy dataset sidebar' }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveTextContent('new knowledge detail')
+  })
+
+  it('renders the detail sidebar slot on agent detail routes', () => {
+    ;(usePathname as Mock).mockReturnValue('/agents/agent-1/configure')
+
+    render(
+      <MainNavLayout detailSidebar={<aside aria-label="Agent detail sidebar">Agent detail</aside>}>
+        <div>agent configure</div>
+      </MainNavLayout>,
+    )
+
+    expect(screen.queryByTestId('main-nav')).not.toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: 'Agent detail sidebar' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveTextContent('agent configure')
   })
 
   it.each([

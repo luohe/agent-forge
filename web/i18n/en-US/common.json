@@ -303,7 +303,6 @@
   "menus.explore": "Explore",
   "menus.exploreMarketplace": "Explore Marketplace",
   "menus.plugins": "Integrations",
-  "menus.status": "beta",
   "menus.tools": "Tools",
   "model.capabilities": "MultiModal Capabilities",
   "model.params.stop_sequencesPlaceholder": "Enter sequence and press Tab",

@@ -13,12 +13,10 @@ export type MainNavRouteConfig = {
   icon: string
   activeIcon: string
   visibility: MainNavRouteVisibility
-  feature?: 'agentV2' | 'marketplace'
+  feature?: 'marketplace'
 } & ({ label: string; labelKey?: never } | { label?: never; labelKey: string })
 
 export type MainNavRouteVisibilityOptions = {
-  agentV2Enabled: boolean
-  canManageAgents: boolean
   canUseAppDeploy: boolean
   isCurrentWorkspaceDatasetOperator: boolean
   marketplaceEnabled: boolean
@@ -26,11 +24,10 @@ export type MainNavRouteVisibilityOptions = {
 
 export type DetailSidebarVisibilityOptions = Pick<
   MainNavRouteVisibilityOptions,
-  'agentV2Enabled' | 'canUseAppDeploy' | 'isCurrentWorkspaceDatasetOperator'
+  'canUseAppDeploy' | 'isCurrentWorkspaceDatasetOperator'
 >
 
 const VISIBLE_TO_ALL: MainNavRouteVisibility = () => true
-const CAN_MANAGE_AGENTS: MainNavRouteVisibility = (options) => options.canManageAgents
 const CAN_USE_APP_DEPLOY: MainNavRouteVisibility = (options) => options.canUseAppDeploy
 
 function isPathUnderRoute(pathname: string, route: string) {
@@ -54,8 +51,7 @@ export const MAIN_NAV_ROUTES = [
     active: (path: string) => isPathUnderRoute(path, '/agents'),
     icon: 'i-custom-vender-main-nav-roster',
     activeIcon: 'i-custom-vender-main-nav-roster-active',
-    visibility: CAN_MANAGE_AGENTS,
-    feature: 'agentV2',
+    visibility: VISIBLE_TO_ALL,
   },
   {
     key: 'datasets',
@@ -101,8 +97,6 @@ export function isMainNavRouteVisible(
   route: MainNavRouteConfig,
   options: MainNavRouteVisibilityOptions,
 ) {
-  if (route.feature === 'agentV2' && !options.agentV2Enabled) return false
-
   if (route.feature === 'marketplace' && !options.marketplaceEnabled) return false
 
   return route.visibility(options)
@@ -153,7 +147,7 @@ export function shouldUseDetailSidebar(pathname: string, options: DetailSidebarV
 
   if (options.isCurrentWorkspaceDatasetOperator) return false
 
-  if (options.agentV2Enabled && isAgentDetailPathname(pathname)) return true
+  if (isAgentDetailPathname(pathname)) return true
 
   return options.canUseAppDeploy && isDeploymentDetailPathname(pathname)
 }

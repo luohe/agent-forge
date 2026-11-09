@@ -303,7 +303,6 @@
   "menus.explore": "Досліджувати",
   "menus.exploreMarketplace": "Дізнайтеся більше про Marketplace",
   "menus.plugins": "Інтеграції",
-  "menus.status": "бета",
   "menus.tools": "Інструменти",
   "model.capabilities": "Можливості MultiModal",
   "model.params.stop_sequencesPlaceholder": "Введіть послідовність і натисніть Tab",
