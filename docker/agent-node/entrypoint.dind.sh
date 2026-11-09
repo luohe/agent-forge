@@ -6,14 +6,12 @@ set -e
 export MODE="${MODE:-agent_node}"
 export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-runner:local}"
 
-# --- 配置收敛:行云侧只需填 CONSOLE_HOST(控制面实例内网 IP)+ 4 个密钥 ---
-# 下面全部 ${VAR:-...} 兜底,行云上已配的同名变量一律优先
-export CONSOLE_HOST="${CONSOLE_HOST:-}"
-if [ -n "$CONSOLE_HOST" ]; then
-  export DB_HOST="${DB_HOST:-$CONSOLE_HOST}"
-  export REDIS_HOST="${REDIS_HOST:-$CONSOLE_HOST}"
-  export PLUGIN_DAEMON_URL="${PLUGIN_DAEMON_URL:-http://$CONSOLE_HOST:5002}"
-fi
+# --- 自愈保留:node 身份 + 自报地址自派生 ---
+# 行云重建实例换 IP 是常态;AGENT_NODE_INTERNAL_URL 写死会导致 nodes 表被刷成死地址、
+# 控制面调空气。这里容器启动时实时算(register 是 upsert,刷表即恢复),除非行云
+# 绑了内网 LB 域名、想写死,才在 env 显式覆盖。AGENT_NODE_ID 同理取 hostname 兜底
+# (行云实例名不变则身份不变,保证节点行归属、失效清理都对得上)。
+# 行云「环境变量」已配的同名变量一律优先(${VAR:-...} 兜底语义)
 export AGENT_NODE_ID="${AGENT_NODE_ID:-$(hostname)}"
 if [ -z "${AGENT_NODE_INTERNAL_URL:-}" ]; then
   host_ip=$(hostname -i 2>/dev/null | awk '{print $1}')

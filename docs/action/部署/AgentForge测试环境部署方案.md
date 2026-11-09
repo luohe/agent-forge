@@ -235,31 +235,30 @@ Runner 镜像不依赖平台第二个构建任务:`docker/agent-node.Dockerfile`
 rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 `supervisord → dockerd → runner-import(docker import)→ agent-node` 依次拉起。
 
-### 5.1 环境变量(收敛后只需 5 个)
+### 5.1 环境变量(2026-11-09 收敛回滚:仅保留自愈)
 
-非敏感默认值已全部打进镜像(`Dockerfile ENV` + `entrypoint.dind.sh` 派生):
-`DB_TYPE/DB_PORT/DB_DATABASE/DB_USERNAME/REDIS_PORT/AGENT_APP_IMAGE` 是镜像 ENV;
-`DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL` 由 `CONSOLE_HOST` 派生;`AGENT_NODE_ID` 取
-hostname;`AGENT_NODE_INTERNAL_URL` 取容器自身 IP。行云上只需配以下 5 个(4 密钥 + 1 IP,
-值即步骤 1.3 生成的那批,行云如支持 KV 批量粘贴可一次贴入):
+全显式,一批 KV 贴入「环境变量」页。**自愈保留**:`AGENT_NODE_ID`(取 hostname)与
+`AGENT_NODE_INTERNAL_URL`(取容器自身 IP)由 entrypoint 实时计算 —— 行云重建换 IP 后
+注册 upsert 自动刷 nodes 表,零人工;若 agent-node 分组绑了内网 LB(:8100),
+则显式配 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 覆盖派生。
 
 ```bash
-CONSOLE_HOST=<控制面内网域名或VIP>          # 强烈建议绑内网 LB 后填域名,别填裸 IP(重建即失联)
-AGENT_NODE_ID=node-1                      # 固定身份,别吃 hostname 兜底(重建实例名变会产生孤儿 node 行)
+# --- 控制面回连(控制面也建议绑内网 LB,迁址只改 LB 后端) ---
+DB_TYPE=mysql             # pydantic 默认 postgresql,必须显式
+DB_HOST=<控制面域名或IP>
+DB_PORT=3306              # 默认 5432,必须显式
+DB_USERNAME=dify          # 默认 postgres,必须显式
 DB_PASSWORD=<值2>
+REDIS_HOST=<控制面域名或IP>
 REDIS_PASSWORD=<值3>
+PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
-AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>  # 必填,空则节点拒绝启动
+# --- 控制通道 ---
+AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>   # 必填,空则节点拒绝启动
 ```
 
-**地址稳定化(2026-11-09 决策)**:裸 IP 在行云重建即变,两处都走内网 LB/内部域名——
-① 控制面分组绑内网 LB(3306/6379/5002/80),`CONSOLE_HOST` 填域名;
-② agent-node 分组绑内网 LB(:8100),再补一条 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100`
-覆盖容器 IP 自动派生(派生是 `${VAR:-}` 兜底,行云 env 优先;不绑 LB 时留空即可,自报
-注册是 upsert,重建后新 IP 会自愈刷进 nodes 表)。
-
-需要覆盖任何默认值时(如将来回迁 DongDB 改 `DB_HOST`),行云配同名变量即可,
-优先级高于镜像内默认与派生。
+(DB_DATABASE 默认即 dify、REDIS_PORT 默认即 6379,不写。)OSS 文件态的 6 条
+(`STORAGE_TYPE`/`JDCLOUD_OSS_*`)见 §4.7,同样加在本分组 env。
 
 ### 5.2 部署与健康
 
