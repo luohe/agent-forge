@@ -4,25 +4,14 @@
 #   MODE 非空     → 转交 api/docker/entrypoint.sh(agent_node / agent_runner / job / 单进程模式)
 set -e
 
-# --- 统一配置入口:配置文件 loader(两个角色镜像同款,docker/agent-node/entrypoint.dind.sh 同步维护) ---
+# --- 统一配置入口:配置文件 loader ---
 # 行云「配置文件」挂 /etc/agentforge/env(纯 KEY=VALUE;compose/本地 dev 无此文件即跳过)。
 # 语义:文件只补「环境变量未设置」的键 → 优先级 平台 env KV > 配置文件 > 下文默认/自动
 # 生成(.secrets)。loader 出口即环境变量:非 Python 进程(mysqld/redis/weaviate/
 # plugin_daemon/web)与 Python(pydantic env 为最高优先级源)平等消费,pydantic 的 .env
-# 槽位不参与此机制。文件解析刻意朴素:不支持引号语义/行内注释,密钥按 §1.3 约定纯字母数字。
-AF_ENV_FILE=/etc/agentforge/env
-if [ -f "$AF_ENV_FILE" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}                        # 容忍 Windows 粘贴的 CRLF
-    case "$line" in ''|\#*) continue ;; esac  # 空行 / 整行注释
-    k=${line%%=*}; v=${line#*=}
-    [ "$k" = "$v" ] && continue               # 无 '=' 的行
-    k=$(printf '%s' "$k" | tr -d '[:space:]') # 键去空白;值原样保留(可能含 @ : / 等)
-    [ -n "$k" ] || continue
-    [ -z "${!k:-}" ] && export "$k=$v"
-  done < "$AF_ENV_FILE"
-  echo "[entrypoint] 已加载配置文件 $AF_ENV_FILE"
-fi
+# 槽位不参与此机制。
+# 实现本体:/app/bin/load-env-file.sh(与 node 入口、备份/恢复运维脚本共用一份)
+. /app/bin/load-env-file.sh
 
 if [[ -n "${MODE:-}" ]]; then
   exec /bin/bash /app/api/docker/entrypoint.sh "$@"

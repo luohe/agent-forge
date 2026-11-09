@@ -199,8 +199,8 @@ JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
 JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
 ```
 
-机制(entrypoint loader,`docker/agent-forge/entrypoint.sh` 顶部):文件只补「环境变量
-页未设置」的键 → 优先级 **env KV > 配置文件 > 自动生成(`.secrets`) > 镜像默认**;
+机制(loader `docker/agent-forge/load-env-file.sh`,两个角色入口与备份/恢复脚本共用):
+文件只补「环境变量页未设置」的键 → 优先级 **env KV > 配置文件 > 自动生成(`.secrets`) > 镜像默认**;
 「环境变量」页留作临时覆盖通道,不要常态双写。地址类变量(DB_HOST=127.0.0.1 等)由镜像
 入口自动兜底,**不要**在文件或 env 页里覆盖。
 书写规则(loader 刻意朴素):纯 `KEY=VALUE`,不加引号、值两侧不留空格、不写行内注释
@@ -247,8 +247,8 @@ rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 
 ### 5.1 配置文件(2026-11-09 定稿:配置文件单一入口,与 console 同机制)
 
-「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 同款 loader,
-`docker/agent-node/entrypoint.dind.sh` 顶部;优先级同样 env KV > 配置文件 > 兜底派生),
+「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 共用同一个 loader
+`docker/agent-forge/load-env-file.sh`;优先级同样 env KV > 配置文件 > 兜底派生),
 内容贴入以下 17 行。仓内同名示例 `docker/agent-node/.env.example` 与此块同源,改动两处一并改:
 
 ```text
@@ -331,8 +331,30 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 
 ## 8. 数据备份
 
-镜像内 `docker/bin/mysql-backup.sh` 可复用,但平台实例无宿主 cron:短期在实例终端手动跑
-(产出 `volumes/mysql-backup/`,需挂持久卷才能保留);正式化时并到平台定时任务/实例快照。
+**MySQL → 京东云 OSS(2026-11-09 落地,容器内 supervisord 每日自动)**:
+`docker/agent-forge/mysql-backup-oss.sh` mysqldump 全量(dify + dify_plugin)→ gzip →
+bucket 前缀 `mysql-backup/\<UTC时间戳\>.sql.gz`,默认保留最近 7 份自动轮替
+(`MYSQL_BACKUP_KEEP_COUNT` 可 env 覆盖)。凭据与连接吃 loader 已注入的
+DB_*/JDCLOUD_OSS_* 环境变量,**OSS 未配置时脚本空转跳过**。supervisord 首起立即跑一次
+(验证链路即得首份快照),之后每 24h(`MYSQL_BACKUP_INTERVAL_SECONDS` 可调)。
+手动触发(重建/重启前想先保一份;实例「终端」直接执行即可,脚本自 source loader,
+独立 ssh 环境下也拿得到 DB/OSS 凭据):`/app/bin/mysql-backup-oss.sh`。
+
+**首启自动恢复(同批落地)**:bootstrap 首启分支在建完库、migration 之前调
+`mysql-restore-oss.sh` —— OSS `mysql-backup/` 里有备份就拉最新一份灌入
+(dump 携 `alembic_version`,随后的 upgrade-db 负责升到当前 schema),没有就当全新初始化。
+触发条件 = 首启 marker 不存在,即**仅全新实例/未挂卷重建**时执行;挂了 `/app-data`
+持久卷的重启与重建不会触发,**不会把库回滚到上一备份**。失败时 bootstrap 非零、
+marker 不落 → 下次启动自动重灌(dump 表条自带 DROP TABLE,重复灌幂等)。
+⚠ 配套约束:备份里供应商凭据等加密字段用**产出备份那次部署的密钥**加密,
+恢复时必须沿用同一批 `SECRET_KEY` 等值,否则数据在、凭据全失效。
+手动强制恢复现库:实例终端 `/app/bin/mysql-restore-oss.sh`(全库覆盖,慎用)。
+
+**不备份的**:weaviate 向量(源文档在 OSS,丢了按文档全量 re-embed 重建)、
+redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/data/agent-apps`
+(挂持久卷解决,不走备份链路)。
+
+仓内 `docker/bin/mysql-backup.sh` 是 compose/自托管形态的本地盘备份工具,与行云路径无关。
 
 ## 附:本方案涉及的仓库资产
 

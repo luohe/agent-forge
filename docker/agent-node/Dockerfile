@@ -149,6 +149,8 @@ COPY --from=runnerroot /runner-rootfs.tar.gz /opt/runner-rootfs.tar.gz
 
 # DinD 编排配置 + 启动脚本
 COPY docker/agent-node/dind-supervisord.conf /etc/supervisor/conf.d/dind.conf
+# 统一 loader:与 console 镜像同源(entrypoint.dind.sh 与原 docker/agent-node/ 资产共用)
+COPY docker/agent-forge/load-env-file.sh /app/bin/load-env-file.sh
 COPY docker/agent-node/entrypoint.dind.sh  /app/bin/entrypoint.dind.sh
 COPY docker/agent-node/import-runner.sh    /app/bin/import-runner.sh
 COPY docker/agent-node/wait-runner.sh      /app/bin/wait-runner.sh

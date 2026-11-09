@@ -29,6 +29,10 @@ GRANT ALL PRIVILEGES ON \`dify\`.* TO '${APP_USER}'@'%';
 GRANT ALL PRIVILEGES ON \`dify_plugin\`.* TO '${APP_USER}'@'%';
 FLUSH PRIVILEGES;
 SQL
+  # 全新实例/空卷重建:若 OSS 里已有上一部署的备份,先灌回
+  # (dump 携 alembic_version,紧随其后的 upgrade-db 负责把老 schema 升到当前);
+  # 失败即 bootstrap 非零退出、marker 不落 → 下次启动重试,不会半数据假装成功
+  /app/bin/mysql-restore-oss.sh
   touch /app-data/.mysql-app-ready
 fi
 

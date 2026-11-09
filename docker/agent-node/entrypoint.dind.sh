@@ -3,25 +3,14 @@
 # 只做轻量前置:目录、ssh host key、默认镜像 tag;然后进 supervisord 统一拉起。
 set -e
 
-# --- 统一配置入口:配置文件 loader(两个角色镜像同款,docker/agent-forge/entrypoint.sh 同步维护) ---
+# --- 统一配置入口:配置文件 loader ---
 # 行云「配置文件」挂 /etc/agentforge/env(纯 KEY=VALUE;本地 dev 无此文件即跳过)。文件只补
 # 「环境变量未设置」的键 → 优先级:行云 env KV > 配置文件 > 下文默认/兜底派生。loader 出口
 # 即环境变量,后续进程(含 Python,pydantic env 为最高优先级源)平等消费,*不依赖进程 cwd*。
 # AGENT_NODE_ID、STORAGE_TYPE 等键因下方无条件兜底导出,历史上放 .env 会被盖死;走本 loader
 # 则文件值先进 env、兜底自动让位,细长尾巴变量(DB/REDIS/PLUGIN/OSS 15 条)全部可入文件。
-AF_ENV_FILE=/etc/agentforge/env
-if [ -f "$AF_ENV_FILE" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}                        # 容忍 Windows 粘贴的 CRLF
-    case "$line" in ''|\#*) continue ;; esac  # 空行 / 整行注释
-    k=${line%%=*}; v=${line#*=}
-    [ "$k" = "$v" ] && continue               # 无 '=' 的行
-    k=$(printf '%s' "$k" | tr -d '[:space:]') # 键去空白;值原样保留(可能含 @ : / 等)
-    [ -n "$k" ] || continue
-    [ -z "${!k:-}" ] && export "$k=$v"
-  done < "$AF_ENV_FILE"
-  echo "[entrypoint] 已加载配置文件 $AF_ENV_FILE"
-fi
+# 实现本体:/app/bin/load-env-file.sh(与 console 入口、备份/恢复运维脚本共用一份)
+. /app/bin/load-env-file.sh
 
 export MODE="${MODE:-agent_node}"
 export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-runner:local}"

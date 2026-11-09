@@ -212,6 +212,9 @@ COPY docker/agent-forge/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
 COPY docker/agent-forge/start-redis.sh         /app/bin/start-redis.sh
 COPY docker/agent-forge/start-weaviate.sh      /app/bin/start-weaviate.sh
 COPY docker/agent-forge/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
+COPY docker/agent-forge/mysql-backup-oss.sh   /app/bin/mysql-backup-oss.sh
+COPY docker/agent-forge/mysql-restore-oss.sh  /app/bin/mysql-restore-oss.sh
+COPY docker/agent-forge/load-env-file.sh      /app/bin/load-env-file.sh
 RUN chmod +x /app/bin/*.sh /app/api/docker/entrypoint.sh
 
 # 运行期可写目录骨架(storage + 内嵌数据层数据目录 + agent runtime 工作目录)
