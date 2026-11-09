@@ -201,6 +201,26 @@ AGENT_NODE_CONTROL_TOKEN=<值7>
 
 - 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)
 - 内部:**3306 / 6379 / 5002** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口)
+- 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;console 与 node 两组都要)
+
+**4.7 对象存储(京东云 OSS,2026-11-09 定稿,取代 `/app/api/storage` 持久卷)**
+
+文件态(上传文件/知识库源文档/`privkeys/<tenant>/` RSA 私钥)不落本地卷,
+走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);console 与 node 两组
+同 bucket 同源,privkeys 无需跨实例同步。bucket 建法:私有读写 ACL(数据含租户
+私钥,禁一切"公有");AK/SK 用 IAM 子用户,只授权本 bucket 读写。两组行云 env 各加:
+
+```bash
+STORAGE_TYPE=jdcloud-oss
+JDCLOUD_OSS_BUCKET_NAME=agent-forge
+JDCLOUD_OSS_REGION=cn-north-1
+JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com  # 显式内网接入点(默认推导的是外网)
+JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
+JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
+```
+
+OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
+(App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
 
 ✅ 完成标准:部署 2~3 分钟后健康检查转绿;实例「终端」里 `ps aux` 能看到
 mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在;日志出现 `[bootstrap] done`。
@@ -251,8 +271,8 @@ AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>  # 必填,空则节点拒绝启动
 ✅ 完成标准:实例终端 `docker images` 可见 `agentforge-runner:local`(runner-import 完成);
 `:8100/health` 200;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
 
-❗ 遗留(部署走通后再做):`/var/lib/docker`、`/data/agent-apps`、`/data/dify-storage`
-三个持久卷;控制面 `privkeys/<tenant>/` 同步到 node `/data/dify-storage/privkeys/<tenant>/`。
+❗ 遗留(部署走通后再做):本地持久卷 `/var/lib/docker`、`/data/agent-apps`(node;挂了卷的分组容器数必须=1)。
+privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面同 bucket 同源,无需同步。
 
 ---
 
