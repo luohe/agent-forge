@@ -29,7 +29,14 @@ class JDCloudOSSStorage(BaseStorage):
             aws_secret_access_key=dify_config.JDCLOUD_OSS_SECRET_KEY,
             endpoint_url=self._resolve_endpoint(dify_config.JDCLOUD_OSS_ENDPOINT, region_name),
             region_name=region_name,
-            config=Config(s3={"addressing_style": dify_config.JDCLOUD_OSS_ADDRESS_STYLE}),
+            config=Config(
+                s3={"addressing_style": dify_config.JDCLOUD_OSS_ADDRESS_STYLE},
+                # 京东云 OSS 未实现 boto3>=1.36 默认启用的弹性校验和
+                # (PutObject 带 x-amz-trailer 头被 NotImplemented 拒绝,2026-11-09 行云实测),
+                # 回退为仅在服务端要求时计算/校验;与 mysql-backup/restore 脚本的 env 项同口径
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
         )
         # Pre-provision the bucket on the JD Cloud console when creation is restricted;
         # a 403 head response means the bucket likely exists but is not inspectable.
@@ -94,7 +101,20 @@ class JDCloudOSSStorage(BaseStorage):
 
     @override
     def delete(self, filename: str):
-        self.client.delete_object(Bucket=self.bucket_name, Key=self.__wrapper_folder_filename(filename))
+        key = self.__wrapper_folder_filename(filename)
+        try:
+            self.client.delete_object(Bucket=self.bucket_name, Key=key)
+        except ClientError as ex:
+            # 共享桶(dada-fe)授权只有读/写,DeleteObject 一律 403(2026-11-09 实测)。
+            # 降级为告警并视为删除成功,保证删文件/重建索引/知识库清理等业务链路不报错;
+            # 孤儿对象全部落在 JDCLOUD_OSS_PATH 前缀内,桶侧补权后按前缀批量清理即可。
+            # ⚠ 临时兜底:桶侧补授 s3:DeleteObject 后应回滚本分支(退出条件见 runbook §7.14)。
+            err = ex.response.get("Error", {})
+            status = ex.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if err.get("Code") == "AccessDenied" or status == 403:
+                logger.warning("jdcloud-oss delete 被拒(AccessDenied),降级跳过: %s", key)
+                return
+            raise
 
     @override
     def generate_presigned_url(

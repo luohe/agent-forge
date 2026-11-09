@@ -179,7 +179,7 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 13 行
 (7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7)。
-仓内同名示例 `docker/agent-forge/.env.example` 与此块同源,改动两处一并改:
+仓内同名示例 `docker/agent-forge/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
 # --- 密钥(§1.3 生成) ---
@@ -190,13 +190,14 @@ PLUGIN_DAEMON_KEY=<值4>
 PLUGIN_DIFY_INNER_API_KEY=<值5>
 WEAVIATE_API_KEY=<值6>
 AGENT_NODE_CONTROL_TOKEN=<值7>
-# --- 对象存储(§4.7;endpoint 必须显式内网接入点,默认推导的是外网) ---
+# --- 对象存储(§4.7;共享桶 dada-fe,全部对象限定 agent-forge/ 前缀) ---
 STORAGE_TYPE=jdcloud-oss
-JDCLOUD_OSS_BUCKET_NAME=agent-forge
+JDCLOUD_OSS_BUCKET_NAME=dada-fe
+JDCLOUD_OSS_PATH=agent-forge
 JDCLOUD_OSS_REGION=cn-north-1
 JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
-JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
-JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
+JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
+JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 ```
 
 机制(loader `docker/agent-forge/load-env-file.sh`,两个角色入口与备份/恢复脚本共用):
@@ -224,9 +225,11 @@ JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
 
 文件态(上传文件/知识库源文档/`privkeys/<tenant>/` RSA 私钥)不落本地卷,
 走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);console 与 node 两组
-同 bucket 同源,privkeys 无需跨实例同步。bucket 建法:私有读写 ACL(数据含租户
-私钥,禁一切"公有");AK/SK 用 IAM 子用户,只授权本 bucket 读写。所需的 6 条
-KV 已并入两组配置文件(§4.3 console、§5.1 node 的内容块里已列出,此处不再单独维护)。
+同 bucket 同源,privkeys 无需跨实例同步。桶用团队共享的 **dada-fe**(不再自建独享桶),
+**纪律:我方一切对象必须落在 `agent-forge/` 前缀下**(由 `JDCLOUD_OSS_PATH=agent-forge`
+拼 key),不得操作桶内其他目录;桶侧 key 只有读/写权限,DeleteObject 403(影响与
+应对见 §7.14)。所需的 7 条 KV 已并入两组配置文件(§4.3 console、§5.1 node 的内容
+块里已列出,此处不再单独维护)。
 
 OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
 (App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
@@ -249,7 +252,7 @@ rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 共用同一个 loader
 `docker/agent-forge/load-env-file.sh`;优先级同样 env KV > 配置文件 > 兜底派生),
-内容贴入以下 17 行。仓内同名示例 `docker/agent-node/.env.example` 与此块同源,改动两处一并改:
+内容贴入以下 17 行。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
@@ -266,13 +269,14 @@ PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
 # --- 控制通道(必填,空则节点拒绝启动;与 §4.3 同一个值7) ---
 AGENT_NODE_CONTROL_TOKEN=<值7>
-# --- 对象存储(§4.7) ---
+# --- 对象存储(§4.7;共享桶 + 前缀同 §4.3) ---
 STORAGE_TYPE=jdcloud-oss
-JDCLOUD_OSS_BUCKET_NAME=agent-forge
+JDCLOUD_OSS_BUCKET_NAME=dada-fe
+JDCLOUD_OSS_PATH=agent-forge
 JDCLOUD_OSS_REGION=cn-north-1
 JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
-JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
-JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
+JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
+JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 ```
 
 (DB_DATABASE 默认即 dify、REDIS_PORT 默认即 6379,不写;DB_TYPE 默认 postgresql、
@@ -328,20 +332,24 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 10. **ssrf_proxy 未内嵌**:本仓库 squid 已是「默认放行」语义,内嵌无意义;要出站代理就平台环境变量配 `SSRF_PROXY_HTTP_URL/HTTPS_URL` 指外部代理。
 11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
+13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → bootstrap 非零且 `autorestart=false` 不再拉起、marker 不落、api 永远不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。
+14. **dada-fe 共享桶纪律与删权限(2026-11-09 实测)**:桶是团队共享,授权 key 全桶有效,**我方一切对象必须限定 `agent-forge/` 前缀**(配置键 `JDCLOUD_OSS_PATH=agent-forge`,备份脚本与存储驱动都按它拼 key),不得读写桶内其他目录。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留前缀内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按前缀批量清孤儿对象,另顺手清调试残留的 `agent-forge/.ak-probe`。
 
 ## 8. 数据备份
 
 **MySQL → 京东云 OSS(2026-11-09 落地,容器内 supervisord 每日自动)**:
 `docker/agent-forge/mysql-backup-oss.sh` mysqldump 全量(dify + dify_plugin)→ gzip →
-bucket 前缀 `mysql-backup/\<UTC时间戳\>.sql.gz`,默认保留最近 7 份自动轮替
-(`MYSQL_BACKUP_KEEP_COUNT` 可 env 覆盖)。凭据与连接吃 loader 已注入的
-DB_*/JDCLOUD_OSS_* 环境变量,**OSS 未配置时脚本空转跳过**。supervisord 首起立即跑一次
-(验证链路即得首份快照),之后每 24h(`MYSQL_BACKUP_INTERVAL_SECONDS` 可调)。
+共享桶 dada-fe 的 `agent-forge/mysql-backup/\<UTC时间戳\>.sql.gz`(前缀由
+`JDCLOUD_OSS_PATH` 拼出),默认保留最近 7 份自动轮替(`MYSQL_BACKUP_KEEP_COUNT`
+可 env 覆盖;**当前桶侧未授 DeleteObject,轮替删除会 403 降级为告警,备份只增不减,
+见 §7.14**)。凭据与连接吃 loader 已注入的 DB_*/JDCLOUD_OSS_* 环境变量,
+**OSS 未配置时脚本空转跳过**。supervisord 首起立即跑一次(验证链路即得首份快照),
+之后每 24h(`MYSQL_BACKUP_INTERVAL_SECONDS` 可调)。
 手动触发(重建/重启前想先保一份;实例「终端」直接执行即可,脚本自 source loader,
 独立 ssh 环境下也拿得到 DB/OSS 凭据):`/app/bin/mysql-backup-oss.sh`。
 
 **首启自动恢复(同批落地)**:bootstrap 首启分支在建完库、migration 之前调
-`mysql-restore-oss.sh` —— OSS `mysql-backup/` 里有备份就拉最新一份灌入
+`mysql-restore-oss.sh` —— OSS `agent-forge/mysql-backup/` 里有备份就拉最新一份灌入
 (dump 携 `alembic_version`,随后的 upgrade-db 负责升到当前 schema),没有就当全新初始化。
 触发条件 = 首启 marker 不存在,即**仅全新实例/未挂卷重建**时执行;挂了 `/app-data`
 持久卷的重启与重建不会触发,**不会把库回滚到上一备份**。失败时 bootstrap 非零、

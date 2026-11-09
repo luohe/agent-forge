@@ -24,6 +24,10 @@ fi
 SOCK="${MYSQL_SOCK:-/var/run/mysqld/mysqld.sock}"
 DBP="${DB_PASSWORD:?DB_PASSWORD must be set (entrypoint 会默认值兜底)}"
 
+# 同 mysql-backup-oss.sh:京东云 OSS 不实现 boto3 弹性校验和 trailer,关掉
+export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
+export AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
+
 DL=$(/app/api/.venv/bin/python3 - <<'PY'
 import os, sys
 import boto3
@@ -36,9 +40,14 @@ s3 = boto3.client(
     aws_access_key_id=os.environ["JDCLOUD_OSS_ACCESS_KEY"],
     aws_secret_access_key=os.environ["JDCLOUD_OSS_SECRET_KEY"],
 )
+
+# 与 mysql-backup-oss.sh 同口径:共享桶下所有对象限定 JDCLOUD_OSS_PATH 前缀
+prefix = os.environ.get("JDCLOUD_OSS_PATH", "").strip("/")
+base = f"{prefix}/mysql-backup" if prefix else "mysql-backup"
+
 keys, token = [], None
 while True:
-    kwargs = {"Bucket": bucket, "Prefix": "mysql-backup/", "MaxKeys": 1000}
+    kwargs = {"Bucket": bucket, "Prefix": f"{base}/", "MaxKeys": 1000}
     if token:
         kwargs["ContinuationToken"] = token
     resp = s3.list_objects_v2(**kwargs)

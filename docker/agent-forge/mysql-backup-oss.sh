@@ -34,14 +34,23 @@ done
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 OUT="/tmp/mysql-backup-${TS}.sql.gz"
 echo "[mysql-backup] dump (${DB_NAMES}) → ${OUT}"
+# --no-tablespaces:应用账号无 PROCESS 权限,mysqldump 默认试 dump tablespaces 会报
+# access denied 噪声(非致命但刷屏);我们按库导出,tablespaces 元数据本就用不到
 mysqldump -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" \
-  --single-transaction --quick --routines --triggers --events \
+  --single-transaction --quick --routines --triggers --events --no-tablespaces \
   --databases ${DB_NAMES} | gzip -1 > "$OUT"
+
+# 京东云 OSS 未实现 aws-chunked trailer 校验和(boto3>=1.36 起默认启用弹性校验和,
+# upload_file 会带 x-amz-trailer 头,被服务端 NotImplemented 拒绝;2026-11-09 行云实测)
+# → 回退为"仅服务端要求时才计算/校验",与 S3 兼容存储对接的通行口径
+export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
+export AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
 
 # boto3 已在 api venv(jdcloud-oss 驱动同源);上传 + 轮替
 /app/api/.venv/bin/python3 - "$OUT" <<'PY'
 import os, sys
 import boto3
+from botocore.exceptions import ClientError
 
 path = sys.argv[1]
 bucket = os.environ["JDCLOUD_OSS_BUCKET_NAME"]
@@ -53,15 +62,19 @@ s3 = boto3.client(
     aws_secret_access_key=os.environ["JDCLOUD_OSS_SECRET_KEY"],
 )
 
+# 共享桶(dada-fe)纪律:我方所有对象必须落在 JDCLOUD_OSS_PATH 前缀下,不得碰桶内其他目录
+prefix = os.environ.get("JDCLOUD_OSS_PATH", "").strip("/")
+base = f"{prefix}/mysql-backup" if prefix else "mysql-backup"
+
 ts = os.path.basename(path).removeprefix("mysql-backup-").removesuffix(".sql.gz")
-key = f"mysql-backup/{ts}.sql.gz"
+key = f"{base}/{ts}.sql.gz"
 s3.upload_file(path, bucket, key)
 print(f"[mysql-backup] 已上传 s3://{bucket}/{key} ({os.path.getsize(path)} bytes)")
 
 keep = int(os.environ.get("MYSQL_BACKUP_KEEP_COUNT", "7"))
 keys, token = [], None
 while True:
-    kwargs = {"Bucket": bucket, "Prefix": "mysql-backup/", "MaxKeys": 1000}
+    kwargs = {"Bucket": bucket, "Prefix": f"{base}/", "MaxKeys": 1000}
     if token:
         kwargs["ContinuationToken"] = token
     resp = s3.list_objects_v2(**kwargs)
@@ -72,8 +85,14 @@ while True:
 keys = sorted(k for k in keys if k.endswith(".sql.gz"))
 stale = keys[:-keep] if len(keys) > keep else []
 for old in stale:
-    s3.delete_object(Bucket=bucket, Key=old)
-    print(f"[mysql-backup] 轮替删除 {old}")
+    try:
+        s3.delete_object(Bucket=bucket, Key=old)
+        print(f"[mysql-backup] 轮替删除 {old}")
+    except ClientError as e:
+        # 共享桶授权可能只有读/写没有删(2026-11-09 dada-fe 实测 DeleteObject 403):
+        # 降级为告警不阻塞每日备份;备份只增不减,需桶侧补授 DeleteObject 或人工清理
+        code = e.response.get("Error", {}).get("Code")
+        print(f"[mysql-backup] 轮替删除 {old} 被拒({code},非致命):备份将只增不减")
 PY
 
 rm -f "$OUT"
