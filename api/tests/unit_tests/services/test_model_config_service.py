@@ -130,10 +130,29 @@ class TestUpdate:
         service.update(TENANT_ID, row.id, ModelConfigUpdatePayload(api_key="sk-2"))
         assert json.loads(row.encrypted_config)["api_key"] == "enc:sk-2"
 
-    def test_extra_headers_replaced_wholesale(self, service: ModelConfigService):
+    def test_extra_headers_merge_per_key(self, service: ModelConfigService):
+        # 编辑表单语义（Phase 4）：payload 只携带"用户改动"的头键；
+        # 未携带的键保留旧值，键值传空串表示删除该键。绝不整体替换——
+        # console 端拿不到既有 secret 明文，整体替换会静默丢弃未改动的头。
+        row = service.create(
+            TENANT_ID,
+            None,
+            _payload(extra_headers={"APP-Code": "Dify2025", "X-Trace": "t-1"}),
+        )
+        service.update(
+            TENANT_ID,
+            row.id,
+            ModelConfigUpdatePayload(extra_headers={"X-Trace": "t-2", "X-Old": ""}),
+        )
+        headers = json.loads(row.encrypted_config)["extra_headers"]
+        assert headers["APP-Code"] == "enc:Dify2025"  # 未携带 → 保留
+        assert headers["X-Trace"] == "enc:t-2"  # 覆盖
+        assert "X-Old" not in headers  # 空串 → 删除
+
+    def test_extra_headers_all_blank_clears_them(self, service: ModelConfigService):
         row = service.create(TENANT_ID, None, _payload(extra_headers={"APP-Code": "Dify2025"}))
-        service.update(TENANT_ID, row.id, ModelConfigUpdatePayload(extra_headers={"X-Other": "v"}))
-        assert "APP-Code" not in json.loads(row.encrypted_config)["extra_headers"]
+        service.update(TENANT_ID, row.id, ModelConfigUpdatePayload(extra_headers={"APP-Code": ""}))
+        assert json.loads(row.encrypted_config)["extra_headers"] == {}
 
     def test_rename_conflict(self, service: ModelConfigService):
         service.create(TENANT_ID, None, _payload())

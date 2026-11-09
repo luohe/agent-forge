@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import type { Model } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ModelConfigEntry } from '@/service/use-model-configs'
 import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form-state'
 import { cn } from '@langgenius/dify-ui/cn'
 import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
@@ -20,7 +20,7 @@ import { AgentTools } from './tools'
 type AgentOrchestratePanelProps = {
   agentId: string
   currentModel?: AgentComposerModel
-  textGenerationModelList: Model[]
+  modelConfigEntries: ModelConfigEntry[]
   isPublishing?: boolean
   className?: string
   readOnly?: boolean
@@ -34,7 +34,7 @@ type AgentOrchestratePanelProps = {
 export function AgentOrchestratePanel({
   agentId,
   currentModel,
-  textGenerationModelList,
+  modelConfigEntries,
   isPublishing,
   className,
   readOnly = false,
@@ -77,7 +77,7 @@ export function AgentOrchestratePanel({
             <AgentOrchestrateAddActionsProvider>
               <AgentModelField
                 currentModel={currentModel}
-                textGenerationModelList={textGenerationModelList}
+                modelConfigEntries={modelConfigEntries}
                 onSelect={onSelectModel}
               />
               <AgentPromptEditor />

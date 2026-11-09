@@ -99,17 +99,12 @@ const IntegrationSectionRenderer = ({
   switch (section) {
     case 'provider':
       return (
-        <>
-          <ModelProviderPage
-            hideSystemModelSelectorProviderSettingsFooter
-            layout={renderScrollableLayout}
-            onOpenMarketplace={onSwitchToMarketplace}
-            searchText={providerSearchText}
-            stickyToolbar
-            onSearchTextChange={onProviderSearchTextChange}
-          />
-          {renderMarketplaceInstallQuery(PluginCategoryEnum.model)}
-        </>
+        <ModelProviderPage
+          layout={renderScrollableLayout}
+          searchText={providerSearchText}
+          stickyToolbar
+          onSearchTextChange={onProviderSearchTextChange}
+        />
       )
     case 'builtin':
       return renderPluginCategoryPage(PluginCategoryEnum.tool)

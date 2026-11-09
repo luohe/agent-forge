@@ -2,6 +2,7 @@ import type {
   AgentKnowledgeDatasetConfig,
   AgentSoulAppFeaturesConfig,
   AgentSoulModelConfig,
+  AgentSoulModelCredentialRef,
   ToolProviderType,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { FileTreeIconType } from '@langgenius/dify-ui/file-tree'
@@ -22,6 +23,8 @@ export type EnvScope = 'secret' | 'plain'
 
 export type AgentComposerModel = DefaultModel & {
   model_settings?: AgentSoulModelConfig['model_settings']
+  // 独立模型配置库引用形态（ADR-4）：新选择器写入 {type:'model_config', id}
+  credential_ref?: AgentSoulModelCredentialRef | null
 }
 
 export type EnvVariable = {

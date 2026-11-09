@@ -140,10 +140,20 @@ class ModelConfigService:
             row.is_active = payload.is_active
         if payload.api_key is not None or payload.extra_headers is not None:
             current = encryption.decrypt_model_config(tenant_id, row.encrypted_config)
+            extra_headers = current.extra_headers
+            if payload.extra_headers is not None:
+                # 按键合并而非整体替换：console 拿不到既有 secret 明文，update payload 只携带
+                # 用户改动的头键。未携带的键保留；键值传空串表示删除该键。
+                extra_headers = dict(current.extra_headers)
+                for key, value in payload.extra_headers.items():
+                    if value == "":
+                        extra_headers.pop(key, None)
+                    else:
+                        extra_headers[key] = value
             row.encrypted_config = encryption.encrypt_model_config(
                 tenant_id,
                 payload.api_key if payload.api_key is not None else current.api_key,
-                payload.extra_headers if payload.extra_headers is not None else current.extra_headers,
+                extra_headers,
             )
         self._session.flush()
         return row

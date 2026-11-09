@@ -639,6 +639,49 @@ describe('agent composer store conversions', () => {
     })
   })
 
+  it('should write the model-config credential reference with a blank plugin_id (ADR-4)', () => {
+    const publishConfig = formStateToAgentSoulConfig({
+      baseConfig: {
+        model: {
+          model: 'claude-sonnet-4',
+          model_provider: 'anthropic',
+          plugin_id: 'langgenius/anthropic',
+        },
+      },
+      formState: defaultAgentSoulConfigFormState,
+      currentModel: {
+        provider: 'openai',
+        model: 'GLM-5.2',
+        credential_ref: { type: 'model_config', id: 'mc-1' },
+      },
+    })
+
+    expect(publishConfig.model).toMatchObject({
+      model: 'GLM-5.2',
+      model_provider: 'openai',
+      plugin_id: '',
+      credential_ref: { type: 'model_config', id: 'mc-1' },
+    })
+  })
+
+  it('should round-trip the model credential reference through the draft form state', () => {
+    const baseConfig = {
+      model: {
+        model: 'GLM-5.2',
+        model_provider: 'openai',
+        plugin_id: '',
+        credential_ref: { type: 'model_config', id: 'mc-1' },
+      },
+    } satisfies AgentSoulConfig
+    const formState = agentSoulConfigToFormState(baseConfig)
+
+    expect(formState.model).toMatchObject({
+      provider: 'openai',
+      model: 'GLM-5.2',
+      credential_ref: { type: 'model_config', id: 'mc-1' },
+    })
+  })
+
   it('should derive model plugin_id from the selected provider when publishing', () => {
     const publishConfig = formStateToAgentSoulConfig({
       baseConfig: {

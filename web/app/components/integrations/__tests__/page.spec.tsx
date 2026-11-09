@@ -191,7 +191,6 @@ vi.mock("@/app/components/header/account-setting/model-provider-page", () => ({
   __esModule: true,
   default: ({
     layout,
-    onOpenMarketplace,
     onSearchTextChange,
     searchText,
   }: {
@@ -199,7 +198,6 @@ vi.mock("@/app/components/header/account-setting/model-provider-page", () => ({
       body: React.ReactNode;
       toolbar: React.ReactNode;
     }) => React.ReactNode;
-    onOpenMarketplace?: () => void;
     onSearchTextChange?: (value: string) => void;
     searchText: string;
   }) => {
@@ -212,17 +210,7 @@ vi.mock("@/app/components/header/account-setting/model-provider-page", () => ({
         />
       </div>
     );
-    const body = (
-      <div data-testid="model-provider-page">
-        <button
-          type="button"
-          aria-label="model provider marketplace"
-          onClick={onOpenMarketplace}
-        >
-          marketplace
-        </button>
-      </div>
-    );
+    const body = <div data-testid="model-provider-page" />;
 
     if (layout) return layout({ body, toolbar });
 
@@ -426,9 +414,10 @@ describe("IntegrationsPage", () => {
     renderIntegrationsPage({ section: "provider" });
 
     expect(screen.getByTestId("model-provider-page")).toBeInTheDocument();
+    // agent-model-config：provider 段不再渲染模型插件市场安装查询
     expect(
-      screen.getByTestId("install-from-marketplace-query"),
-    ).toHaveAttribute("data-install-context-category", "model");
+      screen.queryByTestId("install-from-marketplace-query"),
+    ).not.toBeInTheDocument();
     expect(
       screen
         .getByTestId("model-provider-toolbar")
@@ -572,8 +561,8 @@ describe("IntegrationsPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  // agent-model-config：provider 段已无插件市场入口，不再覆盖 "/plugins/model" 路径。
   it.each([
-    ["provider", "model provider marketplace", "/plugins/model"],
     ["data-source", "data source marketplace", "/plugins/datasource"],
     ["extension", "empty marketplace", "/plugins/extension"],
   ] as const)(
