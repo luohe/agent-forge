@@ -12,7 +12,7 @@ from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model_config import ModelConfig
-from models.provider import ProviderType
+from models.provider import ProviderType, TenantDefaultModel
 
 
 @pytest.fixture
@@ -216,3 +216,60 @@ class TestConfigLibraryDispatch:
         provider_manager.get_provider_model_bundle.assert_not_called()
         assert isinstance(instance.model_type_instance, LargeLanguageModel)
         assert instance.model_name == "GLM-5.2"
+
+    def test_default_model_instance_bypasses_legacy_provider_manager(self, sqlite_session) -> None:
+        """ADR-7 消费侧：tenant_default_models 指向配置库条目时，真实 ProviderManager
+        会在 graphon provider 工厂炸 `Invalid provider: openai`，必须先于旧路径分流。"""
+        self._persist_config(sqlite_session, name="glm-prod", model="GLM-5.2")
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                provider_name="openai",
+                model_name="glm-prod",
+                model_type=ModelType.LLM,
+            )
+        )
+        sqlite_session.commit()
+        provider_manager = MagicMock()
+        provider_manager.get_default_model.side_effect = ValueError("Invalid provider: openai")
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_default_model_instance(self.TENANT, ModelType.LLM)
+
+        provider_manager.get_default_model.assert_not_called()
+        provider_manager.get_provider_model_bundle.assert_not_called()
+        assert isinstance(instance.model_type_instance, LargeLanguageModel)
+        assert instance.model_name == "GLM-5.2"
+        assert instance.credentials["api_key"] == "sk-live"
+
+    def test_default_model_instance_legacy_default_still_uses_provider_manager(self, sqlite_session) -> None:
+        """默认行指向旧插件 provider：配置库不截胡，维持 ProviderManager 旧路径。"""
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                provider_name="langgenius/openai/openai",
+                model_name="gpt-4o",
+                model_type=ModelType.LLM,
+            )
+        )
+        sqlite_session.commit()
+        provider_manager = MagicMock()
+        provider_manager.get_default_model.return_value = SimpleNamespace(
+            provider=SimpleNamespace(provider="langgenius/openai/openai"),
+            model="gpt-4o",
+            model_type=ModelType.LLM,
+        )
+        bundle = MagicMock()
+        bundle.configuration.provider.provider = "langgenius/openai/openai"
+        bundle.configuration.tenant_id = self.TENANT
+        bundle.configuration.model_settings = []
+        bundle.model_type_instance.model_type = ModelType.LLM
+        bundle.configuration.get_current_credentials = MagicMock(return_value={"api_key": "legacy"})
+        provider_manager.get_provider_model_bundle.return_value = bundle
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_default_model_instance(self.TENANT, ModelType.LLM)
+
+        provider_manager.get_default_model.assert_called_once()
+        provider_manager.get_provider_model_bundle.assert_called_once()
+        assert instance.credentials == {"api_key": "legacy"}

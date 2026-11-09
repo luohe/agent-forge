@@ -59,7 +59,8 @@ class HttpNodeRegistrar:
         # not intercept this hop (same stance as NodeHttpTransport).
         self._client = client or httpx.Client(
             trust_env=False,
-            timeout=httpx.Timeout(connect=_CONNECT_TIMEOUT_SECONDS, read=_REQUEST_TIMEOUT_SECONDS),
+            # httpx 要求 default 或四参全显式：default=read，connect 单独收紧。
+            timeout=httpx.Timeout(_REQUEST_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS),
         )
 
     async def register(self, node_id: str, internal_url: str) -> None:

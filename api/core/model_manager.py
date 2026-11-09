@@ -4,6 +4,8 @@ from copy import deepcopy
 from typing import IO, Any, Literal, Optional, ParamSpec, TypeVar, Union, cast, overload, override
 from uuid import UUID
 
+from sqlalchemy import select
+
 from configs import dify_config
 from core.credit_usage import (
     CreditUsageAppType,
@@ -38,7 +40,7 @@ from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
 from graphon.model_runtime.model_providers.base.speech2text_model import Speech2TextModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
-from models.provider import ProviderType
+from models.provider import ProviderType, TenantDefaultModel
 
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
@@ -1001,6 +1003,13 @@ class ModelManager:
         :param model_type: model type
         :return:
         """
+        # 配置库默认模型消费侧分流（ADR-7）：tenant_default_models 指向配置库条目时
+        # provider_name 是 litellm 字符串，旧 ProviderManager 的 graphon 工厂不认识
+        # 会 raise `Invalid provider`，必须在进入旧路径前拦截。
+        config_library_instance = self._get_default_config_library_instance(tenant_id=tenant_id, model_type=model_type)
+        if config_library_instance is not None:
+            return config_library_instance
+
         default_model_entity = self._provider_manager.get_default_model(tenant_id=tenant_id, model_type=model_type)
 
         if not default_model_entity:
@@ -1012,6 +1021,31 @@ class ModelManager:
             model_type=model_type,
             model=default_model_entity.model,
         )
+
+    @staticmethod
+    def _get_default_config_library_instance(*, tenant_id: str, model_type: ModelType) -> ModelInstance | None:
+        """tenant_default_models 行 → 配置库条目 → 纯 ModelInstance；非配置库默认则 None。"""
+        with session_factory.create_session() as session:
+            default_row = session.scalar(
+                select(TenantDefaultModel).where(
+                    TenantDefaultModel.tenant_id == tenant_id,
+                    TenantDefaultModel.model_type == model_type,
+                )
+            )
+            if default_row is None or default_row.provider_name not in SUPPORTED_LITELLM_PROVIDERS:
+                return None
+            # 条目被删/停用 → None，回落旧路径自然降级（与 console 读路径同语义）。
+            row = resolve_model_config_row(
+                session,
+                tenant_id=tenant_id,
+                litellm_provider=default_row.provider_name,
+                model_type=model_type,
+                model=default_row.model_name,
+            )
+            if row is None:
+                return None
+            bundle, credentials = build_model_config_bundle(row=row)
+        return ModelInstance(cast(ProviderModelBundle, bundle), row.model, credentials, None)
 
     def check_model_support_vision(self, tenant_id: str, provider: str, model: str, model_type: ModelType) -> bool:
         """

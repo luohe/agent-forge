@@ -59,7 +59,8 @@ class ConsoleBindingCache:
         self._headers = {"Authorization": f"Bearer {control_token}"}
         self._client = client or httpx.Client(
             trust_env=False,
-            timeout=httpx.Timeout(connect=_CONNECT_TIMEOUT_SECONDS, read=_PULL_TIMEOUT_SECONDS),
+            # httpx 要求 default 或四参全显式：default=read，connect 单独收紧。
+            timeout=httpx.Timeout(_PULL_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS),
             limits=httpx.Limits(
                 max_connections=_MAX_CONCURRENT_PULLS * 2,
                 max_keepalive_connections=_MAX_CONCURRENT_PULLS,

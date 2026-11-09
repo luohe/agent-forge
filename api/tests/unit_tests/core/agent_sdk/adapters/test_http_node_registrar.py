@@ -76,3 +76,9 @@ def test_requires_control_plane_url() -> None:
 
 async def _instant_sleep(_seconds: float) -> None:
     return None
+
+
+def test_default_client_constructs_with_valid_timeout() -> None:
+    """回归：缺省构造曾传 connect/read 双参 httpx.Timeout（无 default）直接 ValueError。"""
+    registrar = HttpNodeRegistrar(control_plane_url="http://console.internal", control_token=TOKEN)
+    registrar._client.close()

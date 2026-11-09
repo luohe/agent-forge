@@ -282,3 +282,10 @@ def test_cache_requires_control_plane_url_and_token() -> None:
         ConsoleBindingCache(control_plane_url="", control_token="token-x")
     with pytest.raises(ValueError, match="CONTROL_TOKEN"):
         ConsoleBindingCache(control_plane_url="http://console.internal", control_token="")
+
+
+def test_default_client_constructs_with_valid_timeout() -> None:
+    """回归：缺省构造曾传 connect/read 双参 httpx.Timeout（无 default）直接 ValueError，
+    节点进程启动即崩。缺省 client 分支必须可构造。"""
+    cache = ConsoleBindingCache(control_plane_url="http://console.internal", control_token="token-x")
+    cache._client.close()
