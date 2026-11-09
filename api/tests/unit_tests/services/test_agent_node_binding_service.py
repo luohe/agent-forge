@@ -179,6 +179,40 @@ def test_resolve_returns_binding_with_plaintext_credential(sqlite_session: Sessi
     assert adapter.seen == [{"tenant_id": TENANT_ID, "values": {"api_key": "encrypted-key"}, "model": MODEL}]
 
 
+def test_resolve_follows_credential_ref_switch_in_applied_snapshot(sqlite_session: Session) -> None:
+    """A save_composer credential switch must surface on the NEXT resolve without
+    any instance churn — the console re-derives the binding from the desired
+    config every call (successor of the retired node-side SQL resolver flow)."""
+    _persist_owner_chain(sqlite_session)
+    _persist_provider_credential(sqlite_session)
+    registry, _ = _registry()
+
+    first = resolve_binding(sqlite_session, registry=registry, **_identity())
+    assert first.credential_ref == CREDENTIAL_ID
+    assert first.credential.api_key == "encrypted-key"
+
+    rotated_id = "00000000-0000-0000-0000-000000000007"
+    rotated = ProviderCredentialRecord(
+        tenant_id=TENANT_ID,
+        provider_name=PROVIDER,
+        credential_name="primary",
+        encrypted_config=json.dumps({"api_key": "rotated-key"}),
+    )
+    rotated.id = rotated_id
+    sqlite_session.add(rotated)
+    rotated_config = _config(credential_id=rotated_id)
+    snapshot = sqlite_session.get(AgentConfigSnapshot, SNAPSHOT_ID)
+    snapshot.config_snapshot = rotated_config
+    instance = sqlite_session.get(AgentAppInstance, INSTANCE_ID)
+    instance.applied_config_fingerprint = config_fingerprint(rotated_config.model_dump(mode="json"))
+    sqlite_session.commit()
+
+    switched = resolve_binding(sqlite_session, registry=registry, **_identity())
+
+    assert switched.credential_ref == rotated_id
+    assert switched.credential.api_key == "rotated-key"
+
+
 @pytest.mark.parametrize(
     ("mutate", "identity_override"),
     [
