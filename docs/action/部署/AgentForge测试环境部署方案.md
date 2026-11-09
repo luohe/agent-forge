@@ -19,11 +19,11 @@
 ```
 ① 平台「基础镜像构建」:agentforge-images 仓 → ddks-alarm-base(低频,✅ 已完成)
         ↓
-② 平台「镜像构建」(APP_IMAGE):docker/console.Dockerfile + ①产物(每次发版)
+② 平台「镜像构建」(APP_IMAGE):docker/agent-forge/Dockerfile + ①产物(每次发版)
         ↓
-③ 行云部署:ddks-alarm 应用 `agent-forge` 分组(已建,零实例) → 补环境变量 → 选②镜像部署(配健康检查/持久卷)
+③ 行云部署:ddks-alarm 应用 `agent-forge` 分组(已建,零实例) → 挂配置文件 → 选②镜像部署(配健康检查/持久卷)
         ↓
-④ App Node 机 systemd 起 docker/agent-node.Dockerfile 镜像,按 App 拉起 docker/agent-runner.Dockerfile 容器
+④ App Node 机 systemd 起 docker/agent-node/Dockerfile 镜像,按 App 拉起 docker/agent-node/agent-runner.Dockerfile 容器
 ```
 
 > **镜像拆分(2026-11-08)**:三角色三镜像,业务隔离(agent-node 每 App 一台机器)+ 减重
@@ -131,7 +131,7 @@ ddks-alarm 应用当前绑的是任务一时配的 `agentforge-images` 仓;构�
 |---|---|
 | 构建方式 | **Dockerfile 构建** |
 | Git 信息 | 部署分支(如 `main`) |
-| Dockerfile路径 | **`docker/console.Dockerfile`**(2026-11-08 镜像拆分后移至 docker/,勿填根路径) |
+| Dockerfile路径 | **`docker/agent-forge/Dockerfile`**(2026-11-09 角色目录收敛后的路径,勿填根路径) |
 | 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
 
 构建期外网资产已全探测(2026-11-08):pypi 官方源 200、claude-code tarball 200、
@@ -175,9 +175,13 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 | URL | `/health`(nginx 直通 api 健康端点) |
 | 启动延迟 | **≥180s**(首启要跑 mysql 初始化+138 表 migration,约 1~3 分钟,见 §7.4) |
 
-**4.3 配置管理 → 环境变量**(现为空白,待填;分组级 KV 编辑;7 个,即步骤 1.3 生成的值;密钥只在这里出现一次)
+**4.3 配置管理 → 配置文件(主入口,2026-11-09 定稿)**
+
+「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 13 行
+(7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7):
 
 ```text
+# --- 密钥(§1.3 生成) ---
 SECRET_KEY=<值1>
 DB_PASSWORD=<值2>
 REDIS_PASSWORD=<值3>
@@ -185,13 +189,25 @@ PLUGIN_DAEMON_KEY=<值4>
 PLUGIN_DIFY_INNER_API_KEY=<值5>
 WEAVIATE_API_KEY=<值6>
 AGENT_NODE_CONTROL_TOKEN=<值7>
+# --- 对象存储(§4.7;endpoint 必须显式内网接入点,默认推导的是外网) ---
+STORAGE_TYPE=jdcloud-oss
+JDCLOUD_OSS_BUCKET_NAME=agent-forge
+JDCLOUD_OSS_REGION=cn-north-1
+JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
+JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
+JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
 ```
 
-其余变量(DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL 等指向 127.0.0.1 的地址)由镜像入口自动兜底,**不要**在平台侧覆盖。
-不配这 7 个也能起(自动生成落盘 `/app-data/.secrets`),但换实例重建后登录态与加密数据会失效(见 §7.5)。
+机制(entrypoint loader,`docker/agent-forge/entrypoint.sh` 顶部):文件只补「环境变量
+页未设置」的键 → 优先级 **env KV > 配置文件 > 自动生成(`.secrets`) > 镜像默认**;
+「环境变量」页留作临时覆盖通道,不要常态双写。地址类变量(DB_HOST=127.0.0.1 等)由镜像
+入口自动兜底,**不要**在文件或 env 页里覆盖。
+书写规则(loader 刻意朴素):纯 `KEY=VALUE`,不加引号、值两侧不留空格、不写行内注释
+(`#` 开头的整行注释与空行已被忽略);密钥按 §1.3 约定纯字母数字,无需转义。
+不配文件也能起(自动生成落盘 `/app-data/.secrets`),但换实例重建后登录态与加密数据会失效(见 §7.5)。
 
-**4.4 配置文件**:supervisord / nginx / mysql 配置已打进镜像(`docker/allinone/*`),默认**无需**平台侧挂配置文件;
-运维钩子(`start_after.sh` 类)如有需要再走「新增配置文件」。
+**4.4 编排配置**:supervisord / nginx / mysql 配置已打进镜像(`docker/agent-forge/*`),默认**无需**平台侧再挂;
+运维钩子(`start_after.sh` 类)如有需要再加配置文件(勿占用 `/etc/agentforge/env` 这个业务配置入口)。
 
 **4.5 存储(强烈建议)**
 
@@ -208,16 +224,8 @@ AGENT_NODE_CONTROL_TOKEN=<值7>
 文件态(上传文件/知识库源文档/`privkeys/<tenant>/` RSA 私钥)不落本地卷,
 走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);console 与 node 两组
 同 bucket 同源,privkeys 无需跨实例同步。bucket 建法:私有读写 ACL(数据含租户
-私钥,禁一切"公有");AK/SK 用 IAM 子用户,只授权本 bucket 读写。两组行云 env 各加:
-
-```bash
-STORAGE_TYPE=jdcloud-oss
-JDCLOUD_OSS_BUCKET_NAME=agent-forge
-JDCLOUD_OSS_REGION=cn-north-1
-JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com  # 显式内网接入点(默认推导的是外网)
-JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
-JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
-```
+私钥,禁一切"公有");AK/SK 用 IAM 子用户,只授权本 bucket 读写。所需的 6 条
+KV 已并入两组配置文件(§4.3 console、§5.1 node 的内容块里已列出,此处不再单独维护)。
 
 OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
 (App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
@@ -231,44 +239,54 @@ mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在
 ## 5. App Node 分组(行云 DinD 形态,2026-11-09 定稿)
 
 行云独立申请的 `agent-node` 分组,无宿主 docker.sock → 镜像内自带 Docker(DinD)。
-Runner 镜像不依赖平台第二个构建任务:`docker/agent-node.Dockerfile` 构建期把 runner
+Runner 镜像不依赖平台第二个构建任务:`docker/agent-node/Dockerfile` 构建期把 runner
 rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 `supervisord → dockerd → runner-import(docker import)→ agent-node` 依次拉起。
+**任务三的 Dockerfile路径 填 `docker/agent-node/Dockerfile`**(2026-11-09 角色目录收敛后)。
 
-### 5.1 环境变量(2026-11-09 收敛回滚:仅保留自愈)
+### 5.1 配置文件(2026-11-09 定稿:配置文件单一入口,与 console 同机制)
 
-全显式,一批 KV 贴入「环境变量」页。**自愈保留**:`AGENT_NODE_INTERNAL_URL` 由
-entrypoint 取容器自身 IP 实时计算 —— 行云重建换 IP 后注册 upsert 自动刷 nodes 表,
-零人工;若 agent-node 分组绑了内网 LB(:8100),则显式配
-`AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 覆盖派生。
-**`AGENT_NODE_ID` 必须显式固定**(entrypoint 的 hostname 兜底只作本地便利):
-`nodes.node_id` 是主键、`agent_app_instances.node_id` 钉死每个 App 的归属节点,
-hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身份 —— 旧身份行
-僵尸 ONLINE,其名下 App 实例不会被失效清理,发消息照调旧地址打空气。
+「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 同款 loader,
+`docker/agent-node/entrypoint.dind.sh` 顶部;优先级同样 env KV > 配置文件 > 兜底派生),
+内容贴入以下 17 行:
 
-```bash
-# --- 节点身份 ---
-AGENT_NODE_ID=node-1      # 显式固定,不吃 hostname 兜底(理由见上)
+```text
+# --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
+AGENT_NODE_ID=node-1
 # --- 控制面回连(控制面也建议绑内网 LB,迁址只改 LB 后端) ---
-DB_TYPE=mysql             # pydantic 默认 postgresql,必须显式
+DB_TYPE=mysql
 DB_HOST=<控制面域名或IP>
-DB_PORT=3306              # 默认 5432,必须显式
-DB_USERNAME=dify          # 默认 postgres,必须显式
+DB_PORT=3306
+DB_USERNAME=dify
 DB_PASSWORD=<值2>
 REDIS_HOST=<控制面域名或IP>
 REDIS_PASSWORD=<值3>
 PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
-# --- 控制通道 ---
-AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>   # 必填,空则节点拒绝启动
+# --- 控制通道(必填,空则节点拒绝启动;与 §4.3 同一个值7) ---
+AGENT_NODE_CONTROL_TOKEN=<值7>
+# --- 对象存储(§4.7) ---
+STORAGE_TYPE=jdcloud-oss
+JDCLOUD_OSS_BUCKET_NAME=agent-forge
+JDCLOUD_OSS_REGION=cn-north-1
+JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
+JDCLOUD_OSS_ACCESS_KEY=<IAM子用户AK>
+JDCLOUD_OSS_SECRET_KEY=<IAM子用户SK>
 ```
 
-(DB_DATABASE 默认即 dify、REDIS_PORT 默认即 6379,不写。)OSS 文件态的 6 条
-(`STORAGE_TYPE`/`JDCLOUD_OSS_*`)见 §4.7,同样加在本分组 env。
+(DB_DATABASE 默认即 dify、REDIS_PORT 默认即 6379,不写;DB_TYPE 默认 postgresql、
+必须显式,已在上文块中。)书写规则同 §4.3。**自愈保留**:`AGENT_NODE_INTERNAL_URL`
+**不进文件**,由 entrypoint 取容器自身 IP 实时计算 —— 行云重建换 IP 后注册 upsert
+自动刷 nodes 表,零人工;若分组绑了内网 LB(:8100),才把
+`AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 写进文件覆盖派生。
+**`AGENT_NODE_ID` 必须显式固定**(entrypoint 的 hostname 兜底只作本地便利):
+`nodes.node_id` 是主键、`agent_app_instances.node_id` 钉死每个 App 的归属节点,
+hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身份 —— 旧身份行
+僵尸 ONLINE,其名下 App 实例不会被失效清理,发消息照调旧地址打空气。
 
 ### 5.2 部署与健康
 
-- 镜像:任务三(`docker/agent-node.Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`
+- 镜像:任务三(`docker/agent-node/Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`
 - 健康检查:`http://127.0.0.1:80/health`(supervisord 独立 liveness stub,容器活即 200,
   不等 agent_node 启动链;业务就绪看 `:8100/health` 节点控制面路由)
 - 平台终端:sshd 已在镜像内(EXPOSE 22)
@@ -301,11 +319,11 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
 3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**构建机 base 镜像 corepack=0.16.0 老版本不认识 `COREPACK_NPM_REGISTRY`(0.20+ 才支持)→ 已彻底绕开 corepack,webbuild 直接 `npm install -g pnpm@11.17.0` 与 package.json packageManager 同版**(第八轮实锤);**pnpm 11 供应链 policy(pnpm-workspace.yaml 的 `minimumReleaseAge`/`trustPolicy`/`resolutionMode=time-based`)cold install 时要读 npm metadata 逐版本 `time` 字段,京东内网源把该字段裁掉报 `TRUST_DOWNGRADE` → freeze 装时已加 `--trust-lockfile` 直接信任仓内已提交的 lockfile**(第九轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。
 4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
-5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到分组环境变量。分组容器数=1 是硬约束,多副本=数据直接分裂。
+5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到配置文件 `/etc/agentforge/env`(§4.3)。分组容器数=1 是硬约束,多副本=数据直接分裂。
 6. **App Node 回连端口裸奔依赖安全组**:3306/6379/5002 必须只放行 App Node 机器;生产不可接受此形态。
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
 8. **共享失败域**:全部进程同容器,容器崩溃=全站不可用;数据层升级只能随镜像整体滚动。测试环境接受,生产需拆分。
-9. **将来回迁 DongDB**:拿 DDL 权限后平台环境变量覆盖 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过),内嵌 mysqld 空转可忽略,应用零改动。
+9. **将来回迁 DongDB**:拿 DDL 权限后把 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过)写进配置文件 `/etc/agentforge/env`,内嵌 mysqld 空转可忽略,应用零改动。
 10. **ssrf_proxy 未内嵌**:本仓库 squid 已是「默认放行」语义,内嵌无意义;要出站代理就平台环境变量配 `SSRF_PROXY_HTTP_URL/HTTPS_URL` 指外部代理。
 11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
@@ -320,9 +338,10 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 | 资产 | 说明 |
 |---|---|
 | `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
-| 本仓 `docker/console.Dockerfile` | 控制面「镜像构建」入口;全家桶+代码薄层;剔除 claude-agent-sdk、不装 claude-code CLI |
-| 本仓 `docker/agent-node.Dockerfile` | App Node 镜像(systemd docker run);瘦镜像,无 web/数据层/SDK |
-| 本仓 `docker/agent-runner.Dockerfile` | App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
-| `docker/allinone/` | 入口/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf |
+| 本仓 `docker/agent-forge/Dockerfile` | 控制面「镜像构建」入口;全家桶+代码薄层;剔除 claude-agent-sdk、不装 claude-code CLI |
+| 本仓 `docker/agent-node/Dockerfile` | App Node 镜像(DinD);瘦镜像,无 web/数据层/SDK;构建期打包 runner rootfs |
+| 本仓 `docker/agent-node/agent-runner.Dockerfile` | App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
+| `docker/agent-forge/` | console 编排资产:entrypoint(含配置文件 loader)/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf(原 `docker/allinone/`) |
+| `docker/agent-node/` | node 编排资产:entrypoint.dind.sh(同款 loader)/dind-supervisord.conf/import-runner.sh/wait-runner.sh/health-server.py + systemd 形态参考文件 |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
 | Harbor `ddks-web-infra` | ddks-alarm-base(基础镜像)、weaviate、dify-plugin-daemon(依赖资产)三处产物 |

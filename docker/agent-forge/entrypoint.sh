@@ -4,15 +4,35 @@
 #   MODE 非空     → 转交 api/docker/entrypoint.sh(agent_node / agent_runner / job / 单进程模式)
 set -e
 
+# --- 统一配置入口:配置文件 loader(两个角色镜像同款,docker/agent-node/entrypoint.dind.sh 同步维护) ---
+# 行云「配置文件」挂 /etc/agentforge/env(纯 KEY=VALUE;compose/本地 dev 无此文件即跳过)。
+# 语义:文件只补「环境变量未设置」的键 → 优先级 平台 env KV > 配置文件 > 下文默认/自动
+# 生成(.secrets)。loader 出口即环境变量:非 Python 进程(mysqld/redis/weaviate/
+# plugin_daemon/web)与 Python(pydantic env 为最高优先级源)平等消费,pydantic 的 .env
+# 槽位不参与此机制。文件解析刻意朴素:不支持引号语义/行内注释,密钥按 §1.3 约定纯字母数字。
+AF_ENV_FILE=/etc/agentforge/env
+if [ -f "$AF_ENV_FILE" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}                        # 容忍 Windows 粘贴的 CRLF
+    case "$line" in ''|\#*) continue ;; esac  # 空行 / 整行注释
+    k=${line%%=*}; v=${line#*=}
+    [ "$k" = "$v" ] && continue               # 无 '=' 的行
+    k=$(printf '%s' "$k" | tr -d '[:space:]') # 键去空白;值原样保留(可能含 @ : / 等)
+    [ -n "$k" ] || continue
+    [ -z "${!k:-}" ] && export "$k=$v"
+  done < "$AF_ENV_FILE"
+  echo "[entrypoint] 已加载配置文件 $AF_ENV_FILE"
+fi
+
 if [[ -n "${MODE:-}" ]]; then
   exec /bin/bash /app/api/docker/entrypoint.sh "$@"
 fi
 
 # --- 控制面全家桶:配置收口 ---
-# 平台部署无 .env 机制;优先级:平台「配置管理」注入的环境变量 > 镜像自动生成并落盘的随机值
-# (/app-data/.secrets,有持久卷时可跨重建保持) > 内置默认值。
-# ⚠ 未显式配置时,换实例重建后自动生成的密钥会变化(登录态/加密数据会失效),
-#   正式使用前请到平台配置管理里把 §4.2 列出的强随机值固定下来。
+# 优先级:平台「环境变量」页 > 配置文件 /etc/agentforge/env(上方 loader) >
+# 镜像自动生成并落盘的随机值(/app-data/.secrets,有持久卷时可跨重建保持) > 内置默认值。
+# ⚠ 配置文件和 env 页都不配时,换实例重建后自动生成的密钥会变化(登录态/加密数据失效),
+#   正式使用前请把 §1.3 生成的强随机值固定进 /etc/agentforge/env。
 
 persist_secret() {
   # persist_secret <ENV_NAME>:为空/未设置时,从 /app-data/.secrets 读或生成(纯字母数字,免 SQL/shell 引号问题)
