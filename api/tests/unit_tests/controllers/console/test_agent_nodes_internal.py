@@ -13,10 +13,17 @@ from unittest.mock import Mock
 import pytest
 from flask import Flask
 
-from controllers.console.agent.agent_nodes import AgentNodeBindingApi, AgentNodeRegisterApi, node_control_token_required
+from controllers.console.agent.agent_nodes import (
+    AgentNodeBindingApi,
+    AgentNodeEmbeddingWarmupApi,
+    AgentNodeRegisterApi,
+    AgentNodeToolCallApi,
+    node_control_token_required,
+)
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.model_proxy.contracts import ProviderCredential
 from services.agent_node_binding_service import BindingUnavailableError, RuntimeBinding
+from services.agent_node_tool_call_service import NodeToolCallError
 
 TOKEN = "control-token-value"
 
@@ -242,3 +249,174 @@ def test_bindings_rejects_missing_token(app: Flask) -> None:
         _, status = api.get(instance_id="inst-1")
 
     assert status == 401
+
+
+# ─────────────── Phase 3.2: tool-calls relay endpoint ───────────────
+
+
+@pytest.fixture
+def tool_call_service(monkeypatch) -> Mock:
+    service = Mock()
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.execute_node_tool_call", service)
+    return service
+
+
+def _tool_call_request(app: Flask, payload=None, headers: dict | None = None):
+    return app.test_request_context(
+        "/agent-nodes/tool-calls",
+        method="POST",
+        json=payload,
+        headers=headers or {},
+    )
+
+
+_TOOL_CALL_PAYLOAD = {
+    "app_id": "app-1",
+    "runtime_role": "preview",
+    "provider_type": "builtin",
+    "provider_id": "provider-a",
+    "tool_name": "tool-a",
+    "tool_parameters": {"q": "hi"},
+    "session_id": "s1",
+    "instance_id": "inst-1",
+    "generation": 3,
+    "actor_type": "account",
+    "actor_id": "user-1",
+    "sets": [],
+}
+
+
+@pytest.mark.usefixtures("_token", "tool_call_service")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {},
+        {**_TOOL_CALL_PAYLOAD, "app_id": ""},
+        {**_TOOL_CALL_PAYLOAD, "runtime_role": "other"},
+        {**_TOOL_CALL_PAYLOAD, "tool_parameters": "not-a-dict"},
+        {**_TOOL_CALL_PAYLOAD, "generation": -1},
+        {**_TOOL_CALL_PAYLOAD, "generation": "seven"},
+        {**_TOOL_CALL_PAYLOAD, "session_id": 42},
+        {**_TOOL_CALL_PAYLOAD, "actor_type": "ghost"},
+        {**_TOOL_CALL_PAYLOAD, "actor_type": "account", "actor_id": None},
+        {**_TOOL_CALL_PAYLOAD, "sets": "not-a-list"},
+    ],
+)
+def test_tool_calls_rejects_invalid_payload(app: Flask, tool_call_service: Mock, payload) -> None:
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 400
+    assert body["error"]["type"] == "invalid_tool_call_request"
+    tool_call_service.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_tool_calls_requires_auth(app: Flask, tool_call_service: Mock) -> None:
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, dict(_TOOL_CALL_PAYLOAD)):
+        _, status = api.post()
+
+    assert status == 401
+    tool_call_service.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_tool_calls_maps_service_error_to_status_and_code(app: Flask, tool_call_service: Mock) -> None:
+    tool_call_service.side_effect = NodeToolCallError("stale_runtime_instance", 409)
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, dict(_TOOL_CALL_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 409
+    assert body["error"]["type"] == "stale_runtime_instance"
+
+
+@pytest.mark.usefixtures("_token")
+def test_tool_calls_returns_result_and_passes_parsed_kwargs(app: Flask, tool_call_service: Mock) -> None:
+    tool_call_service.return_value = {"content": [{"type": "text", "text": "done"}]}
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, dict(_TOOL_CALL_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert body == {"content": [{"type": "text", "text": "done"}]}
+    kwargs = tool_call_service.call_args.kwargs
+    assert kwargs == {
+        "app_id": "app-1",
+        "provider_type": "builtin",
+        "provider_id": "provider-a",
+        "tool_name": "tool-a",
+        "credential_ref_id": None,
+        "tool_parameters": {"q": "hi"},
+        "sets": [],
+        "session_id": "s1",
+        "actor": ("account", "user-1"),
+        "instance_id": "inst-1",
+        "generation": 3,
+    }
+
+
+@pytest.mark.usefixtures("_token")
+def test_tool_calls_defaults_actor_to_none_when_absent(app: Flask, tool_call_service: Mock) -> None:
+    tool_call_service.return_value = {"content": []}
+    payload = {key: value for key, value in _TOOL_CALL_PAYLOAD.items() if key not in {"actor_type", "actor_id"}}
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert tool_call_service.call_args.kwargs["actor"] is None
+
+
+# ─────────────── Phase 3.2: embedding-warmup endpoint ───────────────
+
+
+@pytest.fixture
+def warmup_fn(monkeypatch) -> Mock:
+    fn = Mock()
+    monkeypatch.setattr("core.rag.embedding.query_embedding_warmup.warm_app_user_query_embeddings", fn)
+    return fn
+
+
+def _warmup_request(app: Flask, payload=None, headers: dict | None = None):
+    return app.test_request_context(
+        "/agent-nodes/embedding-warmup",
+        method="POST",
+        json=payload,
+        headers=headers or {},
+    )
+
+
+@pytest.mark.usefixtures("_token")
+@pytest.mark.parametrize("payload", [None, {}, {"app_id": ""}, {"app_id": 42}])
+def test_embedding_warmup_rejects_invalid_payload(app: Flask, warmup_fn: Mock, payload) -> None:
+    api = AgentNodeEmbeddingWarmupApi()
+    with _warmup_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 400
+    assert body["error"]["type"] == "invalid_warmup_request"
+    warmup_fn.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_embedding_warmup_requires_auth(app: Flask, warmup_fn: Mock) -> None:
+    api = AgentNodeEmbeddingWarmupApi()
+    with _warmup_request(app, {"app_id": "app-1"}):
+        _, status = api.post()
+
+    assert status == 401
+    warmup_fn.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_embedding_warmup_success_is_204(app: Flask, warmup_fn: Mock) -> None:
+    api = AgentNodeEmbeddingWarmupApi()
+    with _warmup_request(app, {"app_id": "app-1"}, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 204
+    warmup_fn.assert_called_once_with("app-1")

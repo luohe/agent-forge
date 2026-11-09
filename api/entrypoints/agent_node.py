@@ -40,21 +40,6 @@ _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
-# The Flask app instance created during node startup. Knowledge retrieval runs
-# dify's ``DatasetRetrieval`` stack in a worker thread, which needs a Flask app
-# context (``current_app``) that aiohttp handlers do not provide. We hold it here
-# so the retrieval handler can wrap its thread in ``flask_app.app_context()``.
-_flask_app = None
-
-
-def _set_flask_app(app) -> None:
-    global _flask_app
-    _flask_app = app
-
-
-def _get_flask_app():
-    return _flask_app
-
 
 def sample_resources(apps_root: str) -> dict[str, float | int]:
     """Sample host disk/cpu/mem water-marks for the heartbeat (best-effort)."""
@@ -68,25 +53,6 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
         "cpu_pct": psutil.cpu_percent(interval=None),
         "mem_pct": psutil.virtual_memory().percent,
     }
-
-
-def _initialize_node_extensions() -> None:
-    """Initialize process-global storage, Redis and database adapters required by Node services."""
-    from app_factory import create_flask_app_with_configs
-    from extensions import ext_database, ext_redis, ext_storage
-
-    flask_app = create_flask_app_with_configs()
-    ext_database.init_app(flask_app)
-    ext_redis.init_app(flask_app)
-    ext_storage.init_app(flask_app)
-    # 独立 Node 进程不经 Flask 全量扩展挂载登录；需要单独补齐 SECRET_KEY 兜底：
-    # 若 .env 未显式配置，则生成并持久化（与 API 进程的 ext_set_secretkey 一致的语义）。
-    from configs import dify_config
-    from configs.secret_key import resolve_secret_key
-
-    if not dify_config.SECRET_KEY:
-        dify_config.SECRET_KEY = resolve_secret_key("")
-    _set_flask_app(flask_app)
 
 
 def build_node_app(
@@ -111,6 +77,9 @@ def build_node_app(
     internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
     if not internal_url:
         raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
+
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
     apps_root = getattr(dify_config, "AGENT_NODE_APPS_ROOT", "/data/agent-apps")
     image = getattr(dify_config, "AGENT_APP_IMAGE", "agentforge-app:latest")
@@ -155,6 +124,7 @@ def build_node_app(
 
     import redis
 
+    from core.agent_sdk.adapters.console_tool_call import ConsoleToolCallClient
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
     app = create_node_app(
@@ -171,27 +141,13 @@ def build_node_app(
         apps_root=apps_root,
         workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         container_cleaner=cleaner,
-        flask_app=_get_flask_app(),
+        tool_caller=ConsoleToolCallClient(
+            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+            control_token=control_token,
+        ),
     )
     _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)
     return app
-
-
-def _configure_database_session() -> None:
-    """TEMPORARY (agent-node-db-decouple): the node tool-call surface still reads.
-
-    ``http_surface`` tool execution (ToolManager / login-forward / knowledge
-    retrieval) still touches the control-plane DB through the global
-    ``SessionFactory``; Phase 3 forwards those calls to the console, after which
-    this engine setup — and the Node's DB credentials — go away.
-    """
-    from sqlalchemy import create_engine
-
-    from configs import dify_config
-    from core.db.session_factory import configure_session_factory
-
-    engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
-    configure_session_factory(engine)
 
 
 def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
@@ -312,8 +268,6 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
 
 
 async def _serve_apps(*, control_token: str) -> None:
-    _configure_database_session()
-
     from configs import dify_config
 
     docker_client = create_docker_client()
@@ -355,7 +309,6 @@ def main() -> None:
     control_token = os.environ.get("AGENT_NODE_CONTROL_TOKEN") or dify_config.AGENT_NODE_CONTROL_TOKEN
     if not control_token:
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
-    _initialize_node_extensions()
     asyncio.run(_serve_apps(control_token=control_token))
 
 

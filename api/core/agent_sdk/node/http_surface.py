@@ -10,7 +10,6 @@ import re
 import shutil
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from contextlib import nullcontext
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from typing import Any, Protocol, cast
@@ -18,6 +17,7 @@ from typing import Any, Protocol, cast
 from aiohttp import web
 from aiohttp.multipart import BodyPartReader
 
+from core.agent_sdk.adapters.console_tool_call import ToolCallRelayError
 from core.agent_sdk.application.attachments.contracts import AttachmentScope, ValidatedAttachment
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.application.workspace.contracts import (
@@ -47,7 +47,6 @@ from core.agent_sdk.application.workspace.errors import (
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError
-from core.tools.entities.tool_entities import ToolInvokeMessage
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +65,7 @@ _SESSION_EVENT_RELAYS_KEY = web.AppKey("session_event_relays", object)
 _ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
 _ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
 _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
-_FLASK_APP_KEY = web.AppKey("flask_app", object)
+_TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 _JSON_BODY_SIZE_MULTIPLIER = 6
 _REQUEST_BODY_MARGIN_BYTES = 64 * 1024
@@ -122,6 +121,13 @@ class _RunnerProxyLike(Protocol):
 
 class _ContainerCleaner(Protocol):
     async def remove_labelled(self) -> list[str]: ...
+
+
+class _ToolCallerLike(Protocol):
+    """Phase 3.2 console relay for container tool calls and session-open warmup."""
+
+    async def execute(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+    async def trigger_embedding_warmup(self, app_id: str) -> None: ...
 
 
 class _AttachmentStoreLike(Protocol):
@@ -506,17 +512,6 @@ async def _completion(request: web.Request) -> web.Response:
     return web.json_response({"completed": True})
 
 
-def _resolve_tenant_id_from_app(app_id: str) -> str | None:
-    """Re-derive the owning tenant from the trusted ``apps`` row (never trust payload)."""
-    from sqlalchemy import select
-
-    from core.db.session_factory import session_factory
-    from models import App
-
-    with session_factory.create_session() as session:
-        return session.scalar(select(App.tenant_id).where(App.id == app_id))
-
-
 def _record_session_actor(app: web.Application, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> None:
     """Record the requesting actor for a session from a trusted message/run body.
 
@@ -609,549 +604,64 @@ def _session_actor(app: web.Application, key: RuntimeInstanceKey, session_id: st
     return store.get((key.app_id, key.role.value, session_id))
 
 
-def _tool_result_text(messages: list[Any]) -> dict[str, Any]:
-    """Map a consumed ``ToolInvokeMessage`` sequence to the SDK ``{"content":[...]}`` shape.
-
-    Text/JSON become ``text`` content; blob, file and variable messages degrade to
-    explicit markers so a non-text-rich tool still returns a usable artifact name.
-    """
-    content: list[dict[str, str]] = []
-    for message in messages:
-        if message.type == ToolInvokeMessage.MessageType.TEXT:
-            content.append({"type": "text", "text": message.message.text})
-        elif message.type == ToolInvokeMessage.MessageType.JSON:
-            content.append(
-                {"type": "text", "text": json.dumps(message.message.json_object, ensure_ascii=False, default=str)}
-            )
-        elif message.type == ToolInvokeMessage.MessageType.BLOB:
-            content.append({"type": "text", "text": "blob marker (binary payload returned)"})
-        elif message.type == ToolInvokeMessage.MessageType.BLOB_CHUNK:
-            content.append({"type": "text", "text": f"blob chunk marker (id={message.message.id})"})
-        elif message.type == ToolInvokeMessage.MessageType.FILE:
-            content.append({"type": "text", "text": str(message.message)})
-        elif message.type == ToolInvokeMessage.MessageType.VARIABLE:
-            content.append(
-                {"type": "text", "text": f"{message.message.variable_name}: {message.message.variable_value}"}
-            )
-    if not content:
-        content.append({"type": "text", "text": "(tool returned no textual output)"})
-    return {"content": content}
-
-
-def _delete_login_run_binding(
-    app: web.Application,
-    tenant_id: str,
-    key: RuntimeInstanceKey,
-    *,
-    session_id: str | None,
-) -> None:
-    """Release a run-binding key after a login tool call has settled (D3).
-
-    Ownership binding is re-checked: the session id is only trusted when the
-    recorded actor confirms it, and only its own (tenant, session) key is deleted.
-    Deletion is best-effort — a crash leaves the key to the write-side TTL.
-    """
-    from core.tools.utils.login_forward_store import delete_run_binding
-
-    if not isinstance(session_id, str) or not session_id:
-        return
-    if _session_actor(app, key, session_id) is None:
-        return
-    try:
-        delete_run_binding(tenant_id, session_id)
-    except Exception:
-        logger.warning("login-state run-binding delete failed for session %s", session_id, exc_info=True)
-
-
-def _login_forward_error_text(tool_name: str, exc: Exception, *, tool: Any = None) -> str:
-    """Map a login-state tool failure to the PRD §8 user-facing wording.
-
-    Never returns the raw exception text or a stack trace; sensitive values
-    (userToken / Nonce / 平台盐) are never interpolated.
-
-    ``tool`` 用于区分纯同域直传（``x-login-forward``，无交换）与走交换的工具：
-    前者重试失败时**不存在**"重新交换"这一步，文案不能提交换。
-
-    **因果归因**：出站层在交换失败后再撞上「跳转到名单外 / 401 / 传输失败」时，会把
-    交换失败的异常挂到 ``__cause__``。此时用户真正的问题是**登录凭证换不出来**
-    （ticket 失效 / 用户已登出），而不是"目标地址不在允许名单"或"目标站超时"——
-    文案必须按根因给，否则用户会被引导去排查错误的方向。
-    """
-    from core.tools.errors import ToolSSRFError
-
-    if isinstance(exc, ToolSSRFError):
-        return f"工具 {tool_name} 的目标地址未通过 SSRF 安全检查，已拒绝访问"
-
-    # 先看交换失败这一根因：它比表层的跳转/超时更接近用户能行动的信息。
-    if _caused_by_exchange_failure(exc):
-        return f"工具 {tool_name} 的登录凭证已失效，请从登录入口重新进入本站后再试"
-
-    ctx = getattr(tool, "_login_forward_ctx", None) if tool is not None else None
-    uses_exchange = bool(getattr(ctx, "exchange_url", "")) if ctx is not None else True
-
-    message = str(exc)
-    lowered = message.lower()
-    if "allowlist" in lowered or "允许名单" in message or "不在允许名单" in message:
-        return f"工具 {tool_name} 的目标地址不在允许名单内，已拒绝访问"
-    if "重试" in message or "retries" in lowered or "retry" in lowered or "timed out" in lowered:
-        if uses_exchange:
-            return f"工具 {tool_name} 在重新交换登录态后仍然失败，请稍后再试"
-        return f"工具 {tool_name} 请求目标站点超时，请稍后再试"
-    return f"工具 {tool_name} 没有可用登录态，请从登录入口重新进入本站后再试"
-
-
-def _caused_by_exchange_failure(exc: BaseException) -> bool:
-    """沿 ``__cause__`` 链判断本次失败是否源于登录态交换失败。
-
-    ``ToolSSRFError`` 与 ``ToolInvokeError`` 是平行的 ``ValueError`` 子类（无继承关系），
-    交换阶段的两种失败都要认：Squid 拒绝（SSRF）与状态码/无 capture（Invoke）。
-    两类的消息都带 ``exchange`` 字样，按消息判断即可覆盖。
-    """
-    from core.tools.errors import ToolInvokeError, ToolSSRFError
-
-    cause = exc.__cause__
-    seen = 0
-    while cause is not None and seen < 5:
-        if isinstance(cause, (ToolInvokeError, ToolSSRFError)):
-            message = str(cause).lower()
-            if "exchange" in message or "登录态交换" in str(cause):
-                return True
-        cause = cause.__cause__
-        seen += 1
-    return False
-
-
-def _login_forward_spec(session, tenant_id: str, provider_id: str) -> tuple[list[LoginForwardDeclaration], dict] | None:
-    """Read a Dify API tool provider's OpenAPI schema once, returning (declarations, root).
-
-    Returns ``None`` when the provider is missing, unparseable, or carries no login
-    declaration — the caller treats ``None`` as "not a login tool" (zero behavior
-    change for normal tools). Parsing one schema yields both the declaration list
-    and the root (for ``servers`` allowlist), avoiding a second DB read.
-    """
-    from sqlalchemy import select
-    from yaml import safe_load
-
-    from core.tools.utils.login_forward import parse_login_forward
-    from models.tools import ApiToolProvider
-
-    schema = session.scalar(
-        select(ApiToolProvider.schema).where(
-            ApiToolProvider.tenant_id == tenant_id,
-            ApiToolProvider.id == provider_id,
-        )
-    )
-    if not schema:
-        return None
-    try:
-        root = safe_load(schema)
-    except Exception:
-        return None
-    if not isinstance(root, dict):
-        return None
-    declarations = parse_login_forward(root)
-    if not declarations:
-        return None
-    return declarations, root
-
-
-def _attach_login_forward_context(
-    *,
-    request: web.Request,
-    body: dict[str, Any],
-    tool: Any,
-    session,
-    tenant_id: str,
-    provider_id: str,
-    tool_name: str,
-    key: RuntimeInstanceKey,
-) -> None:
-    """Attach a ``LoginForwardContext`` to an ``ApiTool`` for a login-state tool call.
-
-    Non-login tools return immediately with no mutation (验收第 9 条：未声明工具行为
-    不变). For login tools this:
-
-     1) reads the provider's OpenAPI schema once via :func:`_login_forward_spec`;
-     2) verifies the calling actor from ``body["session_id"]`` + ``_session_actor``
-        (never trusts the callback body; actor was recorded at message/run entry);
-     3) reads the run-binding key for this (tenant, session) to recover the userToken;
-     4) builds the context and attaches it as ``tool._login_forward_ctx``.
-
-    **B2 run 归属（TRD 阶段 3 / 契约 §4.2）**：本回调路径已经过
-    :func:`_authenticate_runner_outbound` middleware 明细：请求 body 必须带
-    ``instance_id`` + ``generation``，middleware 用 :class:`RunnerTokenStore`
-    按 ``(role, instance_id, generation)`` 三元组核对 Bearer Token；不匹配直接
-    409 ``stale_runtime_instance`` 拒绝。因此本函数走到此处时，B2 归属已经成立，
-    不再重复比较 run_binding 内的 instance/generation 字段（写侧也不塞，
-    防止双轨真相）。仅把 codegen 之前的 generation 信息回填到 LoginForwardContext
-    供审计日志使用。
-
-    When the actor cannot be verified, or ``session_id`` is missing/empty, the
-    context is left unattached and no tool mutation happens — the tool body then
-    cannot decrypt/forward, which the outbound guard reports as
-    ``unknown_session_actor`` / ``login_forward_denied`` at request time.
-    """
-    from core.tools.custom_tool.tool import ApiTool
-    from core.tools.utils.login_forward import LoginForwardContext, build_allowlist
-    from core.tools.utils.login_forward_store import (
-        read_run_binding,
-        refresh_login_states,
-        refresh_run_binding,
-    )
-
-    if not isinstance(tool, ApiTool):
-        return
-
-    spec = _login_forward_spec(session, tenant_id, provider_id)
-    if spec is None:
-        return
-    declarations, root = spec
-
-    session_id = body.get("session_id")
-    if not isinstance(session_id, str) or not session_id:
-        return
-
-    actor = _session_actor(request.app, key, session_id)
-    if actor is None:
-        return
-    actor_type, user_id = actor
-
-    binding = read_run_binding(tenant_id, session_id)
-    if not binding or not binding.get("user_token"):
-        return
-
-    logger.info(
-        "login-forward attach ok tenant_id=%s session_id=%s tool=%s token_first4=%s",
-        tenant_id,
-        session_id,
-        tool_name,
-        str(binding["user_token"])[:4],
-    )
-    refresh_run_binding(tenant_id, session_id)
-
-    # 拼接交换完整地址（仅 x-login-exchange 声明时）：``servers[0].url + decl.path``。
-    # 交换地址独立 SSRF 检查（B3），不进业务允许名单。
-    exchange_url = ""
-    exchange_method = "post"
-    exchange_decl = next((d for d in declarations if getattr(d, "source", None) == "x-login-exchange"), None)
-    exchange_path = getattr(exchange_decl, "path", "") if exchange_decl is not None else ""
-    if exchange_path:
-        servers = root.get("servers") or []
-        base = ""
-        if servers and isinstance(servers[0], dict):
-            base = str(servers[0].get("url", "") or "")
-        exchange_url = base.rstrip("/") + "/" + exchange_path.lstrip("/") if base else ""
-        exchange_method = getattr(exchange_decl, "method", "post") or "post"
-
-    runner_instance_id = body.get("instance_id")
-    runner_generation = body.get("generation")
-    forward_decl = next((d for d in declarations if d.source == "x-login-forward"), None)
-
-    # 决策 7 最小加法: run_binding.value.source == "trigger_login_binding" 时把
-    # ``LoginForwardContext.user_id`` 改为 ``trigger:{trigger_id}`` — Redis key 与 AAD
-    # 都随之切换到触发器命名空间。service-api M3 (TRD service-api §7) 追加
-    # ``service_api_login_binding`` 分支 → ``service_api:{app_id}:{session_id}``
-    # (两段都取自 value, 不回查请求)。默认路径 (web 用户 run_binding 无 source) 完全不变。
-    # 防御性兜底: source 检测失败 (无 source / 关键字段缺失 / source 是其他字符串)
-    # → 仍走带 actor user_id 的既有路径, 行为与改造前一致。
-    effective_user_id = user_id
-    offline_namespace = False
-    source = binding.get("source")
-    if source == "trigger_login_binding":
-        trigger_id_value = binding.get("trigger_id")
-        if isinstance(trigger_id_value, str) and trigger_id_value:
-            effective_user_id = f"trigger:{trigger_id_value}"
-            offline_namespace = True
-        else:
-            logger.warning(
-                "login-forward trigger binding missing trigger_id tenant_id=%s session_id=%s; fallback to actor user",
-                tenant_id,
-                session_id,
-            )
-    elif source == "service_api_login_binding":
-        app_id_value = binding.get("app_id")
-        session_id_value = binding.get("session_id")
-        if isinstance(app_id_value, str) and app_id_value and isinstance(session_id_value, str) and session_id_value:
-            effective_user_id = f"service_api:{app_id_value}:{session_id_value}"
-            offline_namespace = True
-        else:
-            logger.warning(
-                "login-forward service_api binding missing app_id/session_id tenant_id=%s session_id=%s; "
-                "fallback to actor user",
-                tenant_id,
-                session_id,
-            )
-
-    # M3: 续 run_binding 时同步续脱机命名空间下全部 login_state 键 (trigger / service_api
-    # 源才续; web 用户路径行为不变)。
-    if offline_namespace:
-        refresh_login_states(tenant_id, effective_user_id)
-
-    tool._login_forward_ctx = LoginForwardContext(
-        tenant_id=tenant_id,
-        user_id=effective_user_id,
-        actor_type=actor_type,
-        session_id=session_id,
-        user_token=binding["user_token"],
-        forward_declaration=forward_decl,
-        exchange_declaration=exchange_decl,
-        allowlist=build_allowlist(root),
-        tool_key=f"{provider_id}\x00{tool_name}",
-        exchange_url=exchange_url,
-        exchange_method=exchange_method,
-        # B2 归属已由 middleware 核对；这里只是回填审计痕迹。
-        runner_instance_id=runner_instance_id if isinstance(runner_instance_id, str) else "",
-        runner_generation=runner_generation if isinstance(runner_generation, int) else 0,
-    )
-
-
 async def _tool_call(request: web.Request) -> web.Response:
-    """Execute one Dify tool on behalf of a container's ``@tool`` handler.
+    """Relay one container tool call to the console (agent-node-db-decouple Phase 3.2).
 
-    The container forwards the descriptor + call args (no ``tenant_id`` — the
-    owning tenant is re-derived from the trusted ``apps`` row here). The tool is
-    resolved via ``get_agent_tool_runtime`` and invoked in a thread so the Node's
-    asyncio loop never blocks on a synchronous Dify tool body.
+    The Node keeps no DB credentials: tenant re-derivation, ``ToolManager``
+    resolution, login-forward context attachment, and knowledge retrieval all
+    execute console-side behind ``POST /console/api/agent-nodes/tool-calls``.
+    The Node only attaches the trusted session actor recorded at message/run
+    entry, forwards the descriptor + call args, and relays the response —
+    console error codes reach the container with their status unchanged, and a
+    relay outage degrades to a bounded ``is_error`` tool result.
     """
-    from core.app.entities.app_invoke_entities import InvokeFrom
-    from core.db.session_factory import session_factory
-    from core.tools.entities.agent_tool_entity import AgentToolEntity
-    from core.tools.entities.tool_entities import ToolProviderType
-    from core.tools.tool_manager import ToolManager
-
     key = _key(request)
-    tenant_id = _resolve_tenant_id_from_app(key.app_id)
-    if tenant_id is None:
-        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
-
     body = await request.json()
     provider_type = body.get("provider_type")
     provider_id = body.get("provider_id")
     tool_name = body.get("tool_name")
-    credential_ref_id = body.get("credential_ref_id")
     tool_parameters = body.get("tool_parameters")
     if not all(isinstance(value, str) and value for value in (provider_type, provider_id, tool_name)) or not isinstance(
         tool_parameters, dict
     ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_tool_call"}), content_type="application/json")
 
-    if provider_type == "DATASET_RETRIEVAL":
-        return await _knowledge_retrieval_call(request, tenant_id, key, body, tool_parameters)
-
-    try:
-        agent_tool = AgentToolEntity(
-            provider_type=ToolProviderType(provider_type),
-            provider_id=provider_id,
-            tool_name=tool_name,
-            tool_parameters={},
-            credential_id=credential_ref_id,
+    client = cast(_ToolCallerLike | None, request.app.get(_TOOL_CALLER_KEY))
+    if client is None:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "tool_call_unavailable"}), content_type="application/json"
         )
-    except ValueError:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_provider_type"}), content_type="application/json")
-
-    def _execute() -> dict[str, Any]:
-        with session_factory.create_session() as session:
-            tool = ToolManager.get_agent_tool_runtime(
-                tenant_id=tenant_id,
-                app_id=key.app_id,
-                agent_tool=agent_tool,
-                user_id=None,
-                invoke_from=InvokeFrom.DEBUGGER,
-            )
-            _attach_login_forward_context(
-                request=request,
-                body=body,
-                tool=tool,
-                session=session,
-                tenant_id=tenant_id,
-                provider_id=provider_id,
-                tool_name=tool_name,
-                key=key,
-            )
-            is_login_tool = getattr(tool, "_login_forward_ctx", None) is not None
-            try:
-                messages: list[Any] = []
-                for message in tool.invoke(
-                    session=session,
-                    user_id="",
-                    tool_parameters=tool_parameters,
-                    app_id=key.app_id,
-                ):
-                    messages.append(message)
-            except Exception as exc:
-                if is_login_tool:
-                    # 诊断用：真实异常只进服务端日志，不返回给模型/用户。
-                    logger.warning(
-                        "login-forward tool failed tool=%s type=%s detail=%s",
-                        tool_name,
-                        type(exc).__name__,
-                        exc,
-                        exc_info=True,
-                    )
-                    return {
-                        "content": [{"type": "text", "text": _login_forward_error_text(tool_name, exc, tool=tool)}],
-                        "is_error": True,
-                    }
-                raise
-        return _tool_result_text(messages)
-
-    try:
-        result = await asyncio.to_thread(_execute)
-    except Exception as exc:
-        logger.warning("dify tool execution failed (%s/%s/%s): %s", provider_type, provider_id, tool_name, exc)
-        return web.json_response(
-            {"content": [{"type": "text", "text": f"tool execution failed: {exc}"}], "is_error": True}
-        )
-    return web.json_response(result)
-
-
-async def _knowledge_retrieval_call(
-    request: web.Request,
-    tenant_id: str,
-    key: RuntimeInstanceKey,
-    body: dict[str, Any],
-    tool_parameters: dict[str, Any],
-) -> web.Response:
-    """Execute a ``DATASET_RETRIEVAL`` tool call via ``InnerKnowledgeRetrievalService``.
-
-    The container forwards the fully-serialized set configs (``sets``) plus the
-    model-chosen ``set_name``/``query``. Here the set config is resolved by name,
-    the request contract is assembled, and the in-process service is invoked in a
-    thread (it may run embedding/reranking calls synchronously).
-
-    The ``caller`` identity is derived from the session's real requesting actor
-    (dify-main semantics: ``user_id`` is the requesting Account.id / EndUser.id,
-    never the app owner). The actor was recorded at message/run entry from the
-    trusted ``actor_type``/``actor_id`` fields forwarded by the container; it is
-    never read from an untrusted tool-call payload.
-    """
-    from services.entities.knowledge_retrieval_inner import (
-        InnerKnowledgeRetrieveCaller,
-        InnerKnowledgeRetrieveMetadataFilteringConfig,
-        InnerKnowledgeRetrieveRequest,
-        InnerKnowledgeRetrieveRetrievalConfig,
-    )
-    from services.knowledge_retrieval_inner_service import InnerKnowledgeRetrievalService
-
-    set_name = tool_parameters.get("set_name")
-    query = tool_parameters.get("query")
-    sets = body.get("sets") if isinstance(body.get("sets"), list) else []
-
-    knowledge_set = next((s for s in sets if isinstance(s, dict) and s.get("name") == set_name), None)
-    if knowledge_set is None or not isinstance(query, str) or not query.strip():
-        logger.warning(
-            "knowledge retrieval 400 unknown_knowledge_set: set_name=%r query=%r set_names=%s",
-            set_name,
-            query,
-            [s.get("name") for s in sets if isinstance(s, dict)],
-        )
-        raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_knowledge_set"}), content_type="application/json")
-
-    dataset_ids = [str(dataset.get("id")) for dataset in knowledge_set.get("datasets", []) if isinstance(dataset, dict)]
-    if not dataset_ids:
-        logger.warning(
-            "knowledge retrieval 400 empty_knowledge_set: set=%r datasets=%s",
-            set_name,
-            knowledge_set.get("datasets"),
-        )
-        raise web.HTTPBadRequest(text=json.dumps({"code": "empty_knowledge_set"}), content_type="application/json")
-
-    serialized_retrieval = knowledge_set.get("retrieval") or {}
 
     session_id = body.get("session_id")
     actor = _session_actor(request.app, key, session_id) if isinstance(session_id, str) else None
-    if actor is None:
-        logger.warning(
-            "knowledge retrieval 400 unknown_session_actor: session_id=%r key=%s/%s",
-            session_id,
-            key.app_id,
-            key.role,
-        )
-        raise web.HTTPBadRequest(text=json.dumps({"code": "unknown_session_actor"}), content_type="application/json")
-    actor_type, user_id = actor
-    from core.app.entities.app_invoke_entities import InvokeFrom
-
-    user_from = "account" if actor_type == "account" else "end-user"
-    invoke_from = InvokeFrom.DEBUGGER if user_from == "account" else InvokeFrom.SERVICE_API
-
-    def _build_request() -> InnerKnowledgeRetrieveRequest:
-        return InnerKnowledgeRetrieveRequest(
-            caller=InnerKnowledgeRetrieveCaller(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                app_id=key.app_id,
-                user_from=user_from,
-                invoke_from=invoke_from,
-            ),
-            dataset_ids=dataset_ids,
-            query=query,
-            retrieval=InnerKnowledgeRetrieveRetrievalConfig.model_validate(serialized_retrieval),
-            metadata_filtering=InnerKnowledgeRetrieveMetadataFilteringConfig.model_validate(
-                knowledge_set.get("metadata_filtering") or {}
-            ),
-        )
-
-    def _execute() -> dict[str, Any]:
-        from core.db.session_factory import session_factory
-
-        retrieval_request = _build_request()
-        flask_app = request.app[_FLASK_APP_KEY]
-        with flask_app.app_context() if flask_app is not None else nullcontext():
-            with session_factory.create_session() as session:
-                response = InnerKnowledgeRetrievalService().retrieve(retrieval_request, session=session)
-        result_text = _knowledge_result_text(set_name, query, response.results)
-        logger.info(
-            "knowledge retrieval set=%s query=%r -> %d result(s)",
-            set_name,
-            query,
-            len(response.results),
-        )
-        return result_text
+    payload: dict[str, Any] = {
+        "app_id": key.app_id,
+        "runtime_role": key.role.value,
+        "provider_type": provider_type,
+        "provider_id": provider_id,
+        "tool_name": tool_name,
+        "credential_ref_id": body.get("credential_ref_id"),
+        "tool_parameters": tool_parameters,
+        "sets": body.get("sets"),
+        "session_id": session_id,
+        "instance_id": body.get("instance_id"),
+        "generation": body.get("generation"),
+    }
+    if actor is not None:
+        payload["actor_type"], payload["actor_id"] = actor
 
     try:
-        result = await asyncio.to_thread(_execute)
-    except Exception as exc:
-        logger.warning("knowledge retrieval failed (%s): %s", set_name, exc)
+        status, relayed = await client.execute(payload)
+    except ToolCallRelayError as error:
+        logger.warning("tool-call relay failed (%s/%s/%s): %s", provider_type, provider_id, tool_name, error)
         return web.json_response(
-            {"content": [{"type": "text", "text": f"knowledge retrieval failed: {exc}"}], "is_error": True}
+            {"content": [{"type": "text", "text": f"tool execution failed: {error}"}], "is_error": True}
         )
-    return web.json_response(result)
-
-
-def _knowledge_result_text(set_name: str, query: str, results: list[Any]) -> dict[str, Any]:
-    """Format workflow ``Source`` items into model-visible text (mirrors dify-main).
-
-    Empty results yield the explicit "no results" marker; otherwise a numbered list
-    of ``Title / Dataset / Document / Score / Content`` per item, truncated to a
-    bounded content length so a large retrieval cannot overflow the observation.
-    """
-    if not results:
-        return {"content": [{"type": "text", "text": "No relevant knowledge base results were found."}]}
-
-    lines = [
-        f"Knowledge retrieval results for set '{set_name}':",
-        f"Query: {query}",
-        "Results:",
-    ]
-    for index, source in enumerate(results, start=1):
-        metadata = getattr(source, "metadata", None)
-        dataset_name = getattr(metadata, "dataset_name", "") if metadata is not None else ""
-        document_name = getattr(metadata, "document_name", "") if metadata is not None else ""
-        score = getattr(metadata, "score", 0.0) if metadata is not None else 0.0
-        title = getattr(source, "title", "") or document_name
-        content = getattr(source, "content", None) or ""
-        if len(content) > 2000:
-            content = content[:2000] + "..."
-        lines.append(f"{index}. Title: {title}")
-        lines.append(f"   Dataset: {dataset_name}")
-        lines.append(f"   Document: {document_name}")
-        lines.append(f"   Score: {score:.4f}")
-        lines.append(f"   Content: {content}")
-
-    text = "\n".join(lines)
-    if len(text) > 12000:
-        text = text[:12000] + "..."
-    return {"content": [{"type": "text", "text": text}]}
+    if status == 200:
+        return web.json_response(relayed)
+    error = relayed.get("error")
+    code = error.get("type") if isinstance(error, dict) else None
+    return web.json_response({"code": code or "tool_call_failed"}, status=status)
 
 
 async def _runs(request: web.Request) -> web.StreamResponse:
@@ -1196,11 +706,14 @@ async def _events(request: web.Request) -> web.StreamResponse:
     )
     try:
         try:
-            # Fixed user_query prompts are embedded here, before the Runner's
-            # eager budget starts, so the retrieval call reads Redis.
-            from core.rag.embedding.query_embedding_warmup import warm_app_user_query_embeddings
-
-            await asyncio.to_thread(warm_app_user_query_embeddings, key.app_id)
+            # Fixed user_query prompts are embedded before the Runner's eager
+            # budget starts, so the retrieval call reads Redis. The warmup runs
+            # console-side (Phase 3.2: the Node holds no DB credentials); the
+            # await preserves the "warmed before stream open" ordering while
+            # staying best-effort — a console outage must not block events.
+            tool_caller = cast(_ToolCallerLike | None, request.app.get(_TOOL_CALLER_KEY))
+            if tool_caller is not None:
+                await tool_caller.trigger_embedding_warmup(key.app_id)
             stream = await _proxy(request.app).open_events(key, session_id)
         except RunnerNotReachableError:
             return _container_gone_response()
@@ -1913,7 +1426,7 @@ def create_node_app(
     attachment_state_store: object | None = None,
     control_token: str,
     runner_tokens: object,
-    flask_app: object | None = None,
+    tool_caller: _ToolCallerLike | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1938,7 +1451,8 @@ def create_node_app(
     app[_APPS_ROOT_KEY] = apps_root
     app[_SESSION_ACTOR_KEY] = {}
     app[_SESSION_EVENT_RELAYS_KEY] = {}
-    app[_FLASK_APP_KEY] = flask_app
+    if tool_caller is not None:
+        app[_TOOL_CALLER_KEY] = tool_caller
 
     app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"

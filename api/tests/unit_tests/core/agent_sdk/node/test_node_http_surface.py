@@ -188,7 +188,7 @@ def _make_app(
     attachment_state_store=None,
     workspace_file_max_bytes=15 * 1024 * 1024,
     runner_tokens=None,
-    flask_app=None,
+    tool_caller=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -212,9 +212,32 @@ def _make_app(
         apps_root=str(tmp_root),
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
-        flask_app=flask_app,
+        tool_caller=tool_caller,
     )
     return app, manager, proxy
+
+
+class FakeToolCaller:
+    """Captures relayed tool-call payloads and warmup triggers (Phase 3.2)."""
+
+    def __init__(self, status: int = 200, body: dict | None = None, *, raises: bool = False) -> None:
+        from core.agent_sdk.adapters.console_tool_call import ToolCallRelayError
+
+        self._status = status
+        self._body = body if body is not None else {"content": [{"type": "text", "text": "ok"}]}
+        self._raises = raises
+        self._error_type = ToolCallRelayError
+        self.calls: list[dict] = []
+        self.warmups: list[str] = []
+
+    async def execute(self, payload: dict):
+        self.calls.append(payload)
+        if self._raises:
+            raise self._error_type("control plane unreachable")
+        return self._status, self._body
+
+    async def trigger_embedding_warmup(self, app_id: str) -> None:
+        self.warmups.append(app_id)
 
 
 def _bind(manager: FakeContainerManager, tmp_root, *, app_id: str = "app-1", role=RuntimeRole.PREVIEW) -> None:
@@ -1981,25 +2004,18 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
-def test_entrypoint_initializes_database_storage_and_redis_extensions(monkeypatch) -> None:
+def test_entrypoint_requires_control_plane_url(monkeypatch) -> None:
+    # Phase 3.2: the Node relays tool calls and model bindings to the console, so
+    # it must know the console base URL before any Docker work starts.
+    import pytest
+
     from entrypoints import agent_node
 
-    app = object()
-    create_app = Mock(return_value=app)
-    database_init = Mock()
-    redis_init = Mock()
-    storage_init = Mock()
-    monkeypatch.setattr("app_factory.create_flask_app_with_configs", create_app)
-    monkeypatch.setattr("extensions.ext_database.init_app", database_init)
-    monkeypatch.setattr("extensions.ext_redis.init_app", redis_init)
-    monkeypatch.setattr("extensions.ext_storage.init_app", storage_init)
-
-    agent_node._initialize_node_extensions()
-
-    create_app.assert_called_once_with()
-    database_init.assert_called_once_with(app)
-    redis_init.assert_called_once_with(app)
-    storage_init.assert_called_once_with(app)
+    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.setenv("AGENT_NODE_INTERNAL_URL", "http://10.0.0.1:8100")
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_PLANE_URL", "", raising=False)
+    with pytest.raises(SystemExit):
+        agent_node.build_node_app(runner_token="runner-secret", control_token="control-secret")
 
 
 def test_entrypoint_sample_resources_shape(tmp_path) -> None:
@@ -2119,49 +2135,16 @@ def test_set_model_forwards_to_proxy(tmp_path) -> None:
     asyncio.run(scenario())
 
 
-def test_knowledge_retrieval_runs_within_flask_app_context(tmp_path, monkeypatch) -> None:
-    """DATASET_RETRIEVAL must wrap its worker thread in a Flask app context.
+def _tool_call_scenario(tmp_path, tool_caller, request_json: dict, *, record_actor: bool = False):
+    """Drive ``internal/tool-call`` against the node surface with a stub caller."""
 
-    dify's ``DatasetRetrieval`` stack calls ``current_app._get_current_object()``,
-    which has no context in the aiohttp handler thread. The node holds the Flask
-    app created at startup and wraps ``_execute`` in ``flask_app.app_context()``;
-    this test injects a real ``Flask`` instance and asserts the retrieval service
-    is invoked while ``current_app`` is resolvable.
-    """
-    from flask import Flask, current_app
-
-    from core.agent_sdk.node import http_surface
-
-    flask_app = Flask(__name__)
-
-    def _assert_app_context(*args, **kwargs):
-        # Proves we are inside ``flask_app.app_context()``, not a bare worker thread.
-        assert current_app._get_current_object() is flask_app
-        assert kwargs.get("session") is not None
-        # The recorded actor tuple is ``(actor_type, actor_id)``; the handler must
-        # unpack it into ``user_from``/``user_id`` without swapping the two values.
-        caller = args[1].caller
-        assert caller.user_id == "user-1"
-        assert caller.user_from == "account"
-        return Mock(results=[])
-
-    monkeypatch.setattr(
-        "services.knowledge_retrieval_inner_service.InnerKnowledgeRetrievalService.retrieve",
-        _assert_app_context,
-    )
-    monkeypatch.setattr(
-        http_surface,
-        "_resolve_tenant_id_from_app",
-        lambda app_id: "tenant-1",
-    )
-
-    async def scenario() -> None:
-        app, manager, _ = _make_app(tmp_path, flask_app=flask_app)
+    async def scenario() -> tuple[int, dict]:
+        app, manager, _ = _make_app(tmp_path, tool_caller=tool_caller)
         _bind(manager, tmp_path)
-        # Record the session actor so the retrieval resolves its caller (else
-        # ``unknown_session_actor``). Actor is only ever written by the control
-        # plane's message/run entry, never trusted from the tool-call payload.
-        app[http_surface._SESSION_ACTOR_KEY][("app-1", "preview", "s1")] = ("account", "user-1")
+        if record_actor:
+            # Actor is only ever written by the control plane's message/run entry,
+            # never trusted from the tool-call payload.
+            app[http_surface._SESSION_ACTOR_KEY][("app-1", "preview", "s1")] = ("account", "user-1")
 
         runner_tokens = RunnerTokenStore()
         token = runner_tokens.issue(_key(), "instance-1", 3)
@@ -2176,32 +2159,141 @@ def test_knowledge_retrieval_runs_within_flask_app_context(tmp_path, monkeypatch
         )
         await client.start_server()
         try:
-            response = await client.post(
-                "/nodes/apps/app-1/roles/preview/internal/tool-call",
-                json={
-                    "instance_id": "instance-1",
-                    "generation": 3,
-                    "session_id": "s1",
-                    "provider_type": "DATASET_RETRIEVAL",
-                    "provider_id": "dataset-search",
-                    "tool_name": "knowledge_retrieval",
-                    "tool_parameters": {"set_name": "set-1", "query": "hi"},
-                    "sets": [
-                        {
-                            "name": "set-1",
-                            "datasets": [{"id": "ds-1"}],
-                            "retrieval": {
-                                "mode": "single",
-                                "model": {"provider": "vendor-a", "name": "embed-1", "mode": "embedding"},
-                            },
-                        }
-                    ],
-                },
-            )
+            response = await client.post("/nodes/apps/app-1/roles/preview/internal/tool-call", json=request_json)
+            return response.status, await response.json()
+        finally:
+            await client.close()
+
+    return asyncio.run(scenario())
+
+
+_TOOL_CALL_BODY = {
+    "instance_id": "instance-1",
+    "generation": 3,
+    "session_id": "s1",
+    "provider_type": "builtin",
+    "provider_id": "provider-a",
+    "tool_name": "tool-a",
+    "tool_parameters": {"q": "hi"},
+}
+
+
+def test_tool_call_relays_to_console_with_session_actor(tmp_path) -> None:
+    """Phase 3.2: the node forwards the call + recorded actor; response passes through."""
+    caller = FakeToolCaller(body={"content": [{"type": "text", "text": "done"}]})
+
+    status, body = _tool_call_scenario(tmp_path, caller, {**_TOOL_CALL_BODY, "sets": []}, record_actor=True)
+
+    assert status == 200
+    assert body == {"content": [{"type": "text", "text": "done"}]}
+    (payload,) = caller.calls
+    assert payload["app_id"] == "app-1"
+    assert payload["runtime_role"] == "preview"
+    assert payload["provider_type"] == "builtin"
+    assert payload["provider_id"] == "provider-a"
+    assert payload["tool_name"] == "tool-a"
+    assert payload["tool_parameters"] == {"q": "hi"}
+    assert payload["session_id"] == "s1"
+    assert payload["instance_id"] == "instance-1"
+    assert payload["generation"] == 3
+    assert (payload["actor_type"], payload["actor_id"]) == ("account", "user-1")
+
+
+def test_tool_call_omits_actor_when_session_actor_unknown(tmp_path) -> None:
+    caller = FakeToolCaller()
+
+    status, body = _tool_call_scenario(tmp_path, caller, dict(_TOOL_CALL_BODY))
+
+    assert status == 200
+    (payload,) = caller.calls
+    assert "actor_type" not in payload
+    assert "actor_id" not in payload
+    assert body["content"][0]["text"] == "ok"
+
+
+def test_tool_call_relays_console_error_code_and_status(tmp_path) -> None:
+    caller = FakeToolCaller(status=400, body={"type": "error", "error": {"type": "unknown_session_actor"}})
+
+    status, body = _tool_call_scenario(tmp_path, caller, dict(_TOOL_CALL_BODY))
+
+    assert status == 400
+    assert body == {"code": "unknown_session_actor"}
+
+
+def test_tool_call_degrades_to_is_error_when_console_unreachable(tmp_path) -> None:
+    caller = FakeToolCaller(raises=True)
+
+    status, body = _tool_call_scenario(tmp_path, caller, dict(_TOOL_CALL_BODY))
+
+    assert status == 200
+    assert body["is_error"] is True
+    assert "tool execution failed" in body["content"][0]["text"]
+    assert "control plane unreachable" in body["content"][0]["text"]
+
+
+def test_tool_call_rejects_invalid_payload_before_relay(tmp_path) -> None:
+    caller = FakeToolCaller()
+
+    status, body = _tool_call_scenario(tmp_path, caller, {**_TOOL_CALL_BODY, "tool_parameters": "not-a-dict"})
+
+    assert status == 400
+    assert body == {"code": "invalid_tool_call"}
+    assert caller.calls == []
+
+
+def test_tool_call_is_unavailable_without_relay_client(tmp_path) -> None:
+    status, body = _tool_call_scenario(tmp_path, None, dict(_TOOL_CALL_BODY))
+
+    assert status == 503
+    assert body == {"code": "tool_call_unavailable"}
+
+
+def test_events_triggers_console_embedding_warmup_before_stream(tmp_path) -> None:
+    """Session open still warms user_query embeddings, now via the console relay."""
+    from collections.abc import AsyncIterator
+
+    caller = FakeToolCaller()
+
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        app, manager, _ = _make_app(tmp_path, proxy=proxy, tool_caller=caller)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
             assert response.status == 200
-            body = await response.json()
-            assert "content" in body
-            assert body.get("is_error") is None
+            async for _ in _chunks(response.content):
+                pass
+        finally:
+            await client.close()
+
+    async def _chunks(content) -> AsyncIterator[bytes]:
+        async for chunk in content.iter_any():
+            yield chunk
+
+    asyncio.run(scenario())
+    assert caller.warmups == ["app-1"]
+
+
+def test_events_still_streams_when_warmup_client_absent(tmp_path) -> None:
+    async def scenario() -> None:
+        proxy = FakeRunnerProxy()
+        app, manager, _ = _make_app(tmp_path, proxy=proxy)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/events")
+            assert response.status == 200
         finally:
             await client.close()
 
