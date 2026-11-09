@@ -244,8 +244,8 @@ AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>  # 必填,空则节点拒绝启动
 ### 5.2 部署与健康
 
 - 镜像:任务三(`docker/agent-node.Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`
-- 健康检查:`http://127.0.0.1:80/health`(镜像 `AGENT_NODE_HEALTH_PORT=80` 额外起的极简 liveness 面;
-  `:8100/health` 控制面健康路由也同样存在)
+- 健康检查:`http://127.0.0.1:80/health`(supervisord 独立 liveness stub,容器活即 200,
+  不等 agent_node 启动链;业务就绪看 `:8100/health` 节点控制面路由)
 - 平台终端:sshd 已在镜像内(EXPOSE 22)
 
 ✅ 完成标准:实例终端 `docker images` 可见 `agentforge-runner:local`(runner-import 完成);

@@ -103,7 +103,6 @@ ENV EDITION=SELF_HOSTED \
     MODE=agent_node \
     PATH=/usr/local/node/bin:$PATH \
     AGENT_APP_IMAGE=agentforge-runner:local \
-    AGENT_NODE_HEALTH_PORT=80 \
     DB_TYPE=mysql \
     DB_PORT=3306 \
     DB_DATABASE=dify \
@@ -158,6 +157,7 @@ COPY docker/agent-node/dind-supervisord.conf /etc/supervisor/conf.d/dind.conf
 COPY docker/agent-node/entrypoint.dind.sh  /app/bin/entrypoint.dind.sh
 COPY docker/agent-node/import-runner.sh    /app/bin/import-runner.sh
 COPY docker/agent-node/wait-runner.sh      /app/bin/wait-runner.sh
+COPY docker/agent-node/health-server.py    /app/bin/health-server.py
 RUN chmod +x /app/bin/*.sh
 
 # 运行期目录骨架
