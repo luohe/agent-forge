@@ -178,7 +178,8 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 **4.3 配置管理 → 配置文件(主入口,2026-11-09 定稿)**
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 13 行
-(7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7):
+(7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7)。
+仓内同名示例 `docker/agent-forge/.env.example` 与此块同源,改动两处一并改:
 
 ```text
 # --- 密钥(§1.3 生成) ---
@@ -248,7 +249,7 @@ rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 同款 loader,
 `docker/agent-node/entrypoint.dind.sh` 顶部;优先级同样 env KV > 配置文件 > 兜底派生),
-内容贴入以下 17 行:
+内容贴入以下 17 行。仓内同名示例 `docker/agent-node/.env.example` 与此块同源,改动两处一并改:
 
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
