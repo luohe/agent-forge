@@ -77,9 +77,13 @@ RUN chown -R dify:dify /app/api && chmod +x /app/api/docker/entrypoint.sh \
 
 # rootfs 打包:排除 buildkit 运行时挂载的 proc/sys/dev/tmp 内容(目录本体保留,
 # docker import 重建目录不存在容器会缺 /tmp);
-# 输出先落 /tmp(已被排除,不归档),tar 完再 mv 回根 —— 直接落 / 会触发 GNU tar
-# “file changed as we read it”(输出在被打包的树里边打边变,退出码 1)
+# 输出先落 /tmp(已被排除,不归档),tar 完再 mv 回根;
+# --warning=no-file-changed:BuildKit RUN 沙箱里 /etc/hosts、/etc/resolv.conf 是平台
+# 动态挂载,长时间打包中 / 的目录 mtime 会被 BuildKit 自己动到,GNU tar 默认把
+# “file changed as we read it” 当致命(exit 1);此时无他进程写 fs,快照内容一致,
+# 变的是目录元数据,降级为 warning 安全
 RUN cd / && tar \
+      --warning=no-file-changed \
       --exclude='./proc/*' --exclude='./sys/*' --exclude='./dev/*' --exclude='./tmp/*' \
       -czf /tmp/runner-rootfs.tar.gz . \
  && mv /tmp/runner-rootfs.tar.gz /runner-rootfs.tar.gz
