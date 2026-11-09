@@ -15,4 +15,3 @@ class AgentModelProxyConfig(BaseSettings):
     AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: PositiveInt = Field(default=1024 * 1024)
     AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: PositiveInt = Field(default=30)
     AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: PositiveInt = Field(default=1200)
-    AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY: PositiveInt = Field(default=16)

@@ -45,6 +45,31 @@ def test_compose_agent_node_carries_no_db_or_storage_env() -> None:
         assert not any("/app/api/storage" in str(volume) for volume in service.get("volumes", [])), name
 
 
+def test_compose_redis_defaults_match_console_redis_env() -> None:
+    """agent_node 与 console 共享同一 Redis keyspace（心跳/成员/反向索引/login-forward），
+    compose 中 agent_node 的 REDIS_* 默认值必须与 envs/databases/redis.env 一致，
+    否则 Node 进程与 console 进程键前缀分裂（CR M-1）。"""
+    redis_env = {}
+    for line in (DOCKER_ROOT / "envs" / "databases" / "redis.env").read_text().splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            key, _, value = stripped.partition("=")
+            redis_env[key] = value
+    shared_keys = (
+        "REDIS_HOST",
+        "REDIS_PORT",
+        "REDIS_USERNAME",
+        "REDIS_PASSWORD",
+        "REDIS_USE_SSL",
+        "REDIS_DB",
+        "REDIS_KEY_PREFIX",
+    )
+    for name in COMPOSE_FILES:
+        environment = _agent_node_service(DOCKER_ROOT / name)["environment"]
+        for key in shared_keys:
+            assert str(environment[key]) == "${" + key + ":-" + redis_env[key] + "}", f"{name}: {key}"
+
+
 def test_systemd_passes_no_db_or_storage_env_and_no_key_storage_mount() -> None:
     service = (DOCKER_ROOT / "agent-node" / "agent-node.service").read_text()
     assert all(f"-e {variable}" in service for variable in CONTROL_PLANE_VARIABLES)

@@ -135,6 +135,17 @@ def test_register_rejects_invalid_payload(app: Flask, payload) -> None:
 
 
 @pytest.mark.usefixtures("_token")
+def test_register_requires_auth(app: Flask, register_service: Mock) -> None:
+    # Call the fully-decorated view (unwrap() would strip the auth layer too).
+    api = AgentNodeRegisterApi()
+    with _register_request(app, {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100"}):
+        _, status = api.post()
+
+    assert status == 401
+    register_service.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
 def test_register_success_calls_service_and_returns_204(app: Flask, register_service: Mock) -> None:
     api = AgentNodeRegisterApi()
     with _register_request(
