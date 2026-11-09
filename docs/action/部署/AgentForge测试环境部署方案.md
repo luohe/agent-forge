@@ -224,12 +224,19 @@ hostname;`AGENT_NODE_INTERNAL_URL` 取容器自身 IP。行云上只需配以下
 值即步骤 1.3 生成的那批,行云如支持 KV 批量粘贴可一次贴入):
 
 ```bash
-CONSOLE_HOST=<控制面实例内网IP>            # 派生 DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL
+CONSOLE_HOST=<控制面内网域名或VIP>          # 强烈建议绑内网 LB 后填域名,别填裸 IP(重建即失联)
+AGENT_NODE_ID=node-1                      # 固定身份,别吃 hostname 兜底(重建实例名变会产生孤儿 node 行)
 DB_PASSWORD=<值2>
 REDIS_PASSWORD=<值3>
 PLUGIN_DAEMON_KEY=<值4>
 AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>  # 必填,空则节点拒绝启动
 ```
+
+**地址稳定化(2026-11-09 决策)**:裸 IP 在行云重建即变,两处都走内网 LB/内部域名——
+① 控制面分组绑内网 LB(3306/6379/5002/80),`CONSOLE_HOST` 填域名;
+② agent-node 分组绑内网 LB(:8100),再补一条 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100`
+覆盖容器 IP 自动派生(派生是 `${VAR:-}` 兜底,行云 env 优先;不绑 LB 时留空即可,自报
+注册是 upsert,重建后新 IP 会自愈刷进 nodes 表)。
 
 需要覆盖任何默认值时(如将来回迁 DongDB 改 `DB_HOST`),行云配同名变量即可,
 优先级高于镜像内默认与派生。
