@@ -17,8 +17,9 @@ node-side ``PgNodeRegistrar``:
 from __future__ import annotations
 
 import logging
+from typing import Protocol
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,10 +37,18 @@ _LIVE_CONTAINER_STATUSES = (
 )
 
 
-def register_node(session: Session, *, node_id: str, internal_url: str) -> None:
+class NodeInstanceIndex(Protocol):
+    """Reverse index ``node_id → live instances`` (ADR-3); Redis-backed in prod."""
+
+    def members(self, node_id: str) -> set[str]: ...
+
+    def discard_many(self, node_id: str, instance_ids: list[str]) -> None: ...
+
+
+def register_node(session: Session, *, node_id: str, internal_url: str, index: NodeInstanceIndex | None = None) -> None:
     """Upsert the node as ONLINE and invalidate its stale live instances (one transaction)."""
     _upsert_online(session, node_id=node_id, internal_url=internal_url)
-    _invalidate_stale_instances(session, node_id=node_id)
+    _invalidate_stale_instances(session, node_id=node_id, index=index)
 
 
 def deregister_node(session: Session, *, node_id: str) -> None:
@@ -71,12 +80,25 @@ def _upsert_online(session: Session, *, node_id: str, internal_url: str) -> None
             session.flush()
 
 
-def _invalidate_stale_instances(session: Session, *, node_id: str) -> int:
+def _invalidate_stale_instances(session: Session, *, node_id: str, index: NodeInstanceIndex | None = None) -> int:
     """Mark this node's provisioned instances UNAVAILABLE after a node restart.
 
+    Reverse-index first (ADR-3): when the index is readable, only its members are
+    candidates — no ``node_id`` table scan. An index read error falls back to the
+    DB scan (the index is a mirror, never the authority). A healthy but empty
+    index means the node has no live instances; sweeping nothing is correct.
     Generation is left untouched — the rebuild bumps it. Returns the affected
     row count for observability.
     """
+    member_ids: set[str] | None = None
+    if index is not None:
+        try:
+            member_ids = index.members(node_id)
+        except Exception:
+            logger.warning("node %s instance index unreadable; falling back to DB scan", node_id, exc_info=True)
+            member_ids = None
+    if index is not None and member_ids is not None:
+        return _sweep_indexed_members(session, node_id=node_id, index=index, member_ids=member_ids)
     result = session.execute(
         update(AgentAppInstance)
         .where(
@@ -89,3 +111,27 @@ def _invalidate_stale_instances(session: Session, *, node_id: str) -> int:
     if count:
         logger.info("node %s register: marked %d stale instance(s) unavailable", node_id, count)
     return count
+
+
+def _sweep_indexed_members(session: Session, *, node_id: str, index: NodeInstanceIndex, member_ids: set[str]) -> int:
+    if not member_ids:
+        return 0
+    # Index membership is a hint; the row's own node/status is still checked so a
+    # stale index entry can never poison another node's instance.
+    stale_ids = list(
+        session.scalars(
+            select(AgentAppInstance.id).where(
+                AgentAppInstance.id.in_(member_ids),
+                AgentAppInstance.node_id == node_id,
+                AgentAppInstance.status.in_(_LIVE_CONTAINER_STATUSES),
+            )
+        )
+    )
+    if not stale_ids:
+        return 0
+    session.execute(
+        update(AgentAppInstance).where(AgentAppInstance.id.in_(stale_ids)).values(status=AppInstanceStatus.UNAVAILABLE)
+    )
+    logger.info("node %s register: marked %d stale instance(s) unavailable (indexed)", node_id, len(stale_ids))
+    index.discard_many(node_id, stale_ids)
+    return len(stale_ids)

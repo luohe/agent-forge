@@ -26,7 +26,9 @@ from flask_restx import Resource
 
 from configs import dify_config
 from controllers.console import console_ns
+from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.db.session_factory import session_factory
+from extensions.ext_redis import redis_client
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
 from services.agent_node_registration_service import register_node
 
@@ -156,6 +158,11 @@ class AgentNodeRegisterApi(Resource):
         except ValueError as error:
             return _error_response(str(error), 400)
         with session_factory.create_session() as session:
-            register_node(session, node_id=node_id, internal_url=internal_url)
+            register_node(
+                session,
+                node_id=node_id,
+                internal_url=internal_url,
+                index=RedisNodeInstanceIndex(redis_client),
+            )
             session.commit()
         return ("", 204)

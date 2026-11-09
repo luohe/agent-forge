@@ -116,3 +116,87 @@ def test_register_invalidates_stale_instances_on_this_node() -> None:
     assert by_app["app-stopped"] == AppInstanceStatus.UNAVAILABLE
     assert by_app["app-init"] == AppInstanceStatus.INITIALIZING
     assert by_app["app-other-node"] == AppInstanceStatus.READY
+
+
+class _StubIndex:
+    """In-memory stand-in for the Redis reverse index (ADR-3)."""
+
+    def __init__(self, members: dict[str, set[str]] | None = None, *, broken: bool = False) -> None:
+        self._members = members or {}
+        self._broken = broken
+        self.discarded: list[tuple[str, list[str]]] = []
+
+    def members(self, node_id: str) -> set[str]:
+        if self._broken:
+            raise ConnectionError("redis down")
+        return set(self._members.get(node_id, set()))
+
+    def discard_many(self, node_id: str, instance_ids: list[str]) -> None:
+        self.discarded.append((node_id, list(instance_ids)))
+        self._members.setdefault(node_id, set()).difference_update(instance_ids)
+
+
+def _live_instance_ids(sf) -> dict[str, str]:
+    with sf() as session:
+        return {i.app_id: i.id for i in session.query(AgentAppInstance).all()}
+
+
+def test_register_sweeps_only_indexed_members_and_discards_them() -> None:
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-indexed", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    _add_instance(sf, app_id="app-unindexed", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    ids = _live_instance_ids(sf)
+    index = _StubIndex({"node-a": {ids["app-indexed"]}})
+
+    with sf() as session:
+        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        session.commit()
+
+    with sf() as session:
+        by_app = {i.app_id: i.status for i in session.query(AgentAppInstance).all()}
+    assert by_app["app-indexed"] == AppInstanceStatus.UNAVAILABLE
+    assert by_app["app-unindexed"] == AppInstanceStatus.RUNNING
+    assert index.discarded == [("node-a", [ids["app-indexed"]])]
+    assert index.members("node-a") == set()
+
+
+def test_register_ignores_index_members_owned_by_other_nodes() -> None:
+    # A stale/bogus index entry must never poison another node's instance row.
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-other-node", node_id="node-b", status=AppInstanceStatus.RUNNING)
+    ids = _live_instance_ids(sf)
+    index = _StubIndex({"node-a": {ids["app-other-node"]}})
+
+    with sf() as session:
+        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        session.commit()
+
+    with sf() as session:
+        assert session.query(AgentAppInstance).one().status == AppInstanceStatus.RUNNING
+    assert index.discarded == []
+
+
+def test_register_empty_index_sweeps_nothing() -> None:
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    index = _StubIndex()  # healthy but empty: node has no live instances
+
+    with sf() as session:
+        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        session.commit()
+
+    with sf() as session:
+        assert session.query(AgentAppInstance).one().status == AppInstanceStatus.RUNNING
+
+
+def test_register_index_read_failure_falls_back_to_db_scan() -> None:
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    index = _StubIndex(broken=True)
+
+    with sf() as session:
+        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        session.commit()
+
+    with sf() as session:
+        assert session.query(AgentAppInstance).one().status == AppInstanceStatus.UNAVAILABLE

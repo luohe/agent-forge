@@ -1019,3 +1019,107 @@ def test_ensure_running_writes_back_applied_config_from_node_ensure(session_fact
 
     assert resolved is not None
     assert resolved.applied_config_fingerprint == "c" * 64
+
+
+# --- reverse index write-through hooks (agent-node-db-decouple ADR-3) -------
+
+
+class _StubIndex:
+    def __init__(self, *, broken: bool = False) -> None:
+        self.added: list[tuple[str, str]] = []
+        self.discarded: list[tuple[str, str]] = []
+        self._broken = broken
+
+    def add(self, node_id: str, instance_id: str) -> None:
+        if self._broken:
+            raise ConnectionError("redis down")
+        self.added.append((node_id, instance_id))
+
+    def discard(self, node_id: str, instance_id: str) -> None:
+        if self._broken:
+            raise ConnectionError("redis down")
+        self.discarded.append((node_id, instance_id))
+
+
+def test_transition_adds_live_and_discards_departed_members(session_factory) -> None:
+    app_id = "d1000000-0000-0000-0000-000000000001"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+    index = _StubIndex()
+    service = AgentAppInstanceService(
+        session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime(), node_index=index
+    )
+    instance = service.get_instance(app_id)
+    assert instance is not None
+
+    assert service.transition(app_id, AppInstanceStatus.RUNNING, instance_id=instance.instance_id, generation=0)
+    assert index.added == [("node-a", instance.instance_id)]
+    assert index.discarded == []
+
+    assert service.transition(app_id, AppInstanceStatus.UNAVAILABLE, instance_id=instance.instance_id, generation=0)
+    assert index.discarded == [("node-a", instance.instance_id)]
+
+
+def test_transition_with_stale_generation_never_touches_index(session_factory) -> None:
+    app_id = "d1000000-0000-0000-0000-000000000002"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.RUNNING, generation=5)
+    index = _StubIndex()
+    service = AgentAppInstanceService(
+        session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime(), node_index=index
+    )
+    instance = service.get_instance(app_id)
+    assert instance is not None
+
+    assert not service.transition(app_id, AppInstanceStatus.UNAVAILABLE, instance_id=instance.instance_id, generation=4)
+    assert index.added == []
+    assert index.discarded == []
+
+
+def test_generation_claim_discards_membership(session_factory) -> None:
+    app_id = "d1000000-0000-0000-0000-000000000003"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=2)
+    index = _StubIndex()
+    service = AgentAppInstanceService(
+        session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime(), node_index=index
+    )
+    instance = service.get_instance(app_id)
+    assert instance is not None
+
+    claimed = service.claim_generation(
+        app_id,
+        instance_id=instance.instance_id,
+        expected_generation=2,
+        allowed_from={AppInstanceStatus.READY},
+    )
+
+    assert claimed == 3
+    assert index.discarded == [("node-a", instance.instance_id)]
+
+
+def test_cleanup_discards_membership(session_factory) -> None:
+    app_id = "d1000000-0000-0000-0000-000000000004"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.UNAVAILABLE)
+    index = _StubIndex()
+    service = AgentAppInstanceService(
+        session_factory=session_factory, redis_state=_FakeRedis(), runtime=_FakeRuntime(), node_index=index
+    )
+
+    assert service.delete_instance(app_id=app_id)
+
+    assert len(index.discarded) == 1
+    assert index.discarded[0][0] == "node-a"
+
+
+def test_index_failure_never_breaks_the_lifecycle(session_factory) -> None:
+    app_id = "d1000000-0000-0000-0000-000000000005"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_index=_StubIndex(broken=True),
+    )
+    instance = service.get_instance(app_id)
+    assert instance is not None
+
+    assert service.transition(app_id, AppInstanceStatus.RUNNING, instance_id=instance.instance_id, generation=0)
+    assert service.get_instance(app_id).status == AppInstanceStatus.RUNNING

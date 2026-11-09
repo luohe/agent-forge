@@ -141,7 +141,9 @@ def test_register_success_calls_service_and_returns_204(app: Flask, register_ser
     assert body == ""
     assert register_service.call_count == 1
     kwargs = register_service.call_args.kwargs
-    assert kwargs == {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100"}
+    assert kwargs["node_id"] == "node-a"
+    assert kwargs["internal_url"] == "http://10.0.0.1:8100"
+    assert kwargs["index"] is not None  # ADR-3 reverse index drives the restart sweep
 
 
 def _binding_request(app: Flask, query_string=None, headers: dict | None = None):

@@ -10,6 +10,7 @@ import httpx
 
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from core.agent_sdk.application.attachments.errors import (
     AttachmentConflict,
@@ -128,6 +129,7 @@ def _build_instances() -> AgentRuntimeInstanceAdapter:
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
         app_resolver=lambda tenant_id, agent_id: _resolve_app_id(tenant_id, agent_id),
+        node_index=RedisNodeInstanceIndex(redis_client),
     )
     return AgentRuntimeInstanceAdapter(service=service, provision=_queue_provision, rebuild=_queue_rebuild)
 
