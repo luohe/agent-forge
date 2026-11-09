@@ -89,6 +89,13 @@ COPY packages /workspace/packages
 # patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
 COPY patches /workspace/patches
 WORKDIR /workspace
+# devEngines.runtime(onFail=download)触发 pnpm 拉 node 二进制时改走京东内网
+# 镜像:仓根 engines 要求 ^22.22.1 而基础镜像 node 偏旧,pnpm 默认拉 nodejs.org,
+# 构建机对其连通性抽奖(2026-11-09 两度实测 ETIMEDOUT "fetch failed");
+# npm.m.jd.com/mirrors/node 目录结构实测与 nodejs.org/download/release 同构
+# (v<ver>/node-*.tar.gz + SHASUMS256.txt 均 200),写入容器内 .npmrc,不影响仓内
+# 配置与本地开发,engines 门禁语义完整保留。
+RUN printf 'node-mirror:release=%s\n' "https://npm.m.jd.com/mirrors/node/" >> /workspace/.npmrc
 # pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试。
 # --trust-lockfile:仓内 pnpm-workspace.yaml 配了 minimumReleaseAge/trustPolicy/
 # resolutionMode=time-based 等一系列供应链 policy;cold install 时 pnpm 会对 lockfile
