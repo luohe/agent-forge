@@ -139,6 +139,7 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       /etc/apt/sources.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends openssh-server \
+      musl \
  && mkdir -p /run/sshd \
  && sed -i \
       -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
@@ -152,6 +153,9 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
 # 侧容器内(docker/agent-runner.Dockerfile),控制面 zero import claude_agent_sdk。
 
 # weaviate 单二进制(官方镜像 entrypoint 即 /bin/weaviate)
+# 官方镜像是 alpine/musl 系,binary 动态链 musl loader;本镜像是 ubuntu,
+# 缺 /lib/ld-musl-x86_64.so.1 时 exec 报迷惑性 “No such file or directory”
+# ——production apt 块里已装 musl 兜底(2026-11-09 行云实例实测)
 COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
 
 # plugin_daemon 全套 /app(main + commandline;镜像 CMD: commandline migrate && exec /app/main)
