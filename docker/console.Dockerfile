@@ -156,14 +156,10 @@ COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
 
 # plugin_daemon 全套 /app(main + commandline;镜像 CMD: commandline migrate && exec /app/main)
 COPY --from=plugindaemon /app /app/plugin_daemon
-# 构建期预置 uv 托管 Python:运行期插件环境初始化不再依赖外网(daemon 读 UV_PATH=/usr/local/bin/uv,uv 由基础镜像提供)。
-# 外网 github release 的 cpython tarball(30MB)与并行阶段争带宽时偶发断流
-# (第十轮实锤:stream error received: unspecific protocol error;本仓库唯一
-# 残留的 github.com 主域依赖,第十二轮整域 connect timeout),shell 五重兜底
-RUN ok=0; for i in 1 2 3 4 5; do \
-      uv python install 3.12 \
-        && { ok=1; break; } || { echo "uv python install 3.12 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
-    done; [ "$ok" = 1 ]
+# 插件虚拟环境用基础镜像自带的系统 Python 3.12(ubuntu22-python3.12 平台镜像内置),
+# 不再 uv python install 托管 Python:托管包唯一来源是 astral-sh/python-build-standalone
+# 的 GitHub Releases(构建机整域不可达、第十/十二轮实锤),曾是构建期最后一个外网依赖。
+# uv 走系统解释器 + 禁任何下载的开关,见 docker/allinone/start-plugin-daemon.sh 的 UV_PYTHON_*。
 
 # 与 compose 形态一致的 uid 约定(agent runtime/claude subprocess 按 1001 写 /app-data)
 ARG dify_uid=1001
