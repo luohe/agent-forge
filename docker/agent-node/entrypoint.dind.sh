@@ -6,11 +6,13 @@ set -e
 export MODE="${MODE:-agent_node}"
 export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-runner:local}"
 
-# --- 自愈保留:node 身份 + 自报地址自派生 ---
+# --- 自愈保留:node 自报地址自派生;身份必须 env 固定 ---
 # 行云重建实例换 IP 是常态;AGENT_NODE_INTERNAL_URL 写死会导致 nodes 表被刷成死地址、
-# 控制面调空气。这里容器启动时实时算(register 是 upsert,刷表即恢复),除非行云
-# 绑了内网 LB 域名、想写死,才在 env 显式覆盖。AGENT_NODE_ID 同理取 hostname 兜底
-# (行云实例名不变则身份不变,保证节点行归属、失效清理都对得上)。
+# 控制面调空气。容器启动时实时算(register 是 upsert,刷表即恢复),除非行云绑了
+# 内网 LB 域名、想写死,才在 env 显式覆盖。
+# AGENT_NODE_ID 是 nodes 表主键、且被 agent_app_instances.node_id 钉死;下行 hostname
+# 兜底仅供本地便利(行云实例名带序号,重建换名即换身份:旧行僵尸 ONLINE、旧身份名下
+# App 实例不会被失效清理)。行云部署必须在 env 固定 AGENT_NODE_ID,不吃兜底。
 # 行云「环境变量」已配的同名变量一律优先(${VAR:-...} 兜底语义)
 export AGENT_NODE_ID="${AGENT_NODE_ID:-$(hostname)}"
 if [ -z "${AGENT_NODE_INTERNAL_URL:-}" ]; then

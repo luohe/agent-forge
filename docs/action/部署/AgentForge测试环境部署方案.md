@@ -237,12 +237,18 @@ rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 
 ### 5.1 环境变量(2026-11-09 收敛回滚:仅保留自愈)
 
-全显式,一批 KV 贴入「环境变量」页。**自愈保留**:`AGENT_NODE_ID`(取 hostname)与
-`AGENT_NODE_INTERNAL_URL`(取容器自身 IP)由 entrypoint 实时计算 —— 行云重建换 IP 后
-注册 upsert 自动刷 nodes 表,零人工;若 agent-node 分组绑了内网 LB(:8100),
-则显式配 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 覆盖派生。
+全显式,一批 KV 贴入「环境变量」页。**自愈保留**:`AGENT_NODE_INTERNAL_URL` 由
+entrypoint 取容器自身 IP 实时计算 —— 行云重建换 IP 后注册 upsert 自动刷 nodes 表,
+零人工;若 agent-node 分组绑了内网 LB(:8100),则显式配
+`AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 覆盖派生。
+**`AGENT_NODE_ID` 必须显式固定**(entrypoint 的 hostname 兜底只作本地便利):
+`nodes.node_id` 是主键、`agent_app_instances.node_id` 钉死每个 App 的归属节点,
+hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身份 —— 旧身份行
+僵尸 ONLINE,其名下 App 实例不会被失效清理,发消息照调旧地址打空气。
 
 ```bash
+# --- 节点身份 ---
+AGENT_NODE_ID=node-1      # 显式固定,不吃 hostname 兜底(理由见上)
 # --- 控制面回连(控制面也建议绑内网 LB,迁址只改 LB 后端) ---
 DB_TYPE=mysql             # pydantic 默认 postgresql,必须显式
 DB_HOST=<控制面域名或IP>
