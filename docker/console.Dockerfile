@@ -175,21 +175,18 @@ ENV VIRTUAL_ENV=/app/api/.venv
 COPY --from=pydeps --chown=dify:dify ${VIRTUAL_ENV} ${VIRTUAL_ENV}
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
-# nltk 数据 + tiktoken 预下载(构建期完成,免运行期外网;知识库切分在控制面 worker)
-# raw.githubusercontent.com / Azure blob 均为外网,冷启动断流偶发,同样三重兜底
-RUN mkdir -p /usr/local/share/nltk_data \
- && ok=0; for i in 1 2 3; do \
-      NLTK_DATA=/usr/local/share/nltk_data python -c "import nltk; nltk.download('punkt'); nltk.download('averaged_perceptron_tagger'); nltk.download('stopwords')" \
-        && { ok=1; break; } || { echo "nltk download 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
-    done; [ "$ok" = 1 ] \
- && chmod -R 755 /usr/local/share/nltk_data
-ENV NLTK_DATA=/usr/local/share/nltk_data
-
-ENV TIKTOKEN_CACHE_DIR=/app/api/.tiktoken_cache
-RUN ok=0; for i in 1 2 3; do \
-      python -c "import tiktoken; tiktoken.encoding_for_model('gpt2')" \
-        && { ok=1; break; } || { echo "tiktoken 预下载 第${i}次失败,${i}0s 后重试"; sleep ${i}0; }; \
-    done; [ "$ok" = 1 ] \
+# nltk 数据 + tiktoken BPE:vendored 压缩包直接解进镜像,构建零外网
+# (原来 raw.githubusercontent.com / Azure blob 下载慢且偶发断流,三重兜底
+# 照样刷屏;现与 flask-restx 同策略,来源/再生见 docker/allinone/vendor/README.md)
+ENV NLTK_DATA=/usr/local/share/nltk_data \
+    TIKTOKEN_CACHE_DIR=/app/api/.tiktoken_cache
+COPY docker/allinone/vendor/nltk-data.tar.gz      /tmp/nltk-data.tar.gz
+COPY docker/allinone/vendor/tiktoken-cache.tar.gz /tmp/tiktoken-cache.tar.gz
+RUN mkdir -p ${NLTK_DATA} ${TIKTOKEN_CACHE_DIR} \
+ && tar -xzf /tmp/nltk-data.tar.gz      -C ${NLTK_DATA} \
+ && tar -xzf /tmp/tiktoken-cache.tar.gz -C ${TIKTOKEN_CACHE_DIR} \
+ && rm -f /tmp/nltk-data.tar.gz /tmp/tiktoken-cache.tar.gz \
+ && chmod -R 755 ${NLTK_DATA} \
  && chown -R dify:dify ${TIKTOKEN_CACHE_DIR}
 
 # api 源码
