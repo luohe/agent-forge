@@ -20,7 +20,7 @@ console 镜像构建期要用的语料/BPE 数据,打成 tar.gz 进仓,构建时
 不带 nltk_data 外衣):
 
 ```bash
-cd docker/allinone
+cd docker/agent-forge
 mkdir -p /tmp/nltk_dl /tmp/tt_dl
 NLTK_DATA=/tmp/nltk_dl ../../api/.venv/bin/python -c "
 import nltk, os

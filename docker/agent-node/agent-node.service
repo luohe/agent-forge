@@ -7,8 +7,8 @@
 #
 # Install:
 #   1. Put both images on the host:
-#      - AGENT_NODE_IMAGE: docker/agent-node.Dockerfile 产物(本 service 常驻进程)
-#      - AGENT_APP_IMAGE:  docker/agent-runner.Dockerfile 产物(每 App 一个容器,含 claude-code CLI)
+#      - AGENT_NODE_IMAGE: docker/agent-node/Dockerfile 产物(本 service 常驻进程)
+#      - AGENT_APP_IMAGE:  docker/agent-node/agent-runner.Dockerfile 产物(每 App 一个容器,含 claude-code CLI)
 #   2. Copy this unit to /etc/systemd/system/agent-node.service and create
 #      /etc/agent-node/agent-node.env from docker/agent-node/agent-node.env.example.
 #   3. systemctl daemon-reload && systemctl enable --now agent-node

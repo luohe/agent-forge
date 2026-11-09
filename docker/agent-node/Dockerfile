@@ -1,7 +1,7 @@
 # ==================================================================
 # AgentForge App Node 镜像(DinD · 行云部署形态)
 #
-## 镜像角色拆分见 docker/console.Dockerfile 头注。本角色:
+## 镜像角色拆分见 docker/agent-forge/Dockerfile 头注。本角色:
 #   - 进程:dockerd(DinD 内层)+ api/docker/entrypoint.sh MODE=agent_node
 #     (python -m entrypoints.agent_node)+ sshd(行云终端通道)
 #   - 职责:管理本机 App 容器(Runner)、代理 Runner SSE、向控制面 Redis/PG 心跳
@@ -20,7 +20,7 @@
 
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS nodevenv
 
-# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/console.Dockerfile 头注)
+# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/agent-forge/Dockerfile 头注)
 ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 
 WORKDIR /app/api
@@ -36,7 +36,7 @@ RUN ok=0; for i in 1 2 3; do \
     done; [ "$ok" = 1 ]
 
 
-# ---------- runner rootfs:与 docker/agent-runner.Dockerfile 保持同构 ----------
+# ---------- runner rootfs:与 docker/agent-node/agent-runner.Dockerfile 保持同构 ----------
 # 该 stage 的产物表现为 /runner-rootfs.tar.gz(完整 ubuntu + venv + claude-code + api);
 # 运行期由 docker/agent-node/import-runner.sh docker import 成 AGENT_APP_IMAGE。
 # ⚠ 内容与 agent-runner.Dockerfile 保持一致(将来修改两边各改就能,或共用脚本化 stage)
@@ -48,7 +48,7 @@ WORKDIR /app/api
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
 COPY api/vendor ./vendor
-# runner 只装 [dependency-groups].runner 五个包,见 docker/agent-runner.Dockerfile 头注
+# runner 只装 [dependency-groups].runner 五个包,见 docker/agent-node/agent-runner.Dockerfile 头注
 RUN ok=0; for i in 1 2 3; do \
       uv sync --frozen --no-dev --no-editable --only-group runner \
         ${UV_INDEX_URL:+--default-index "${UV_INDEX_URL}"} \

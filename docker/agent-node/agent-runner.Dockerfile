@@ -1,10 +1,10 @@
 # ==================================================================
 # AgentForge App Runner 镜像(每 App 一个容器,跑 Claude Agent SDK runtime)
 #
-# 镜像角色拆分见 docker/console.Dockerfile 头注。本角色:
+# 镜像角色拆分见 docker/agent-forge/Dockerfile 头注。本角色:
 #   - 进程:api/docker/entrypoint.sh 的 MODE=agent_runner 分支
 #     (python -m entrypoints.agent_runner,aiohttp :8080)
-#   - 由 App Node(docker/agent-node.Dockerfile)的 Node Agent 按需拉起
+#   - 由 App Node(docker/agent-node/Dockerfile)的 Node Agent 按需拉起
 #   - 需要:venv 全量(**含 claude-agent-sdk**,直接起 SDK 子进程)+ claude-code CLI
 #     (SDK spawn + hooks 直调 PATH)+ uv(node binary 由基础镜像提供,SDK 内嵌 CLI)
 #   - 不需要:web、内嵌数据层、supervisord/nginx、nltk/tiktoken(知识库在控制面)
@@ -14,7 +14,7 @@
 
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
 
-# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/console.Dockerfile 头注)
+# pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/agent-forge/Dockerfile 头注)
 ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
 
 WORKDIR /app/api

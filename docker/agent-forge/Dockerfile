@@ -1,10 +1,10 @@
 # ==================================================================
-# AgentForge 控制面镜像(行云「镜像构建」主任务,Dockerfile路径=docker/console.Dockerfile)
+# AgentForge 控制面镜像(行云「镜像构建」主任务,Dockerfile路径=docker/agent-forge/Dockerfile)
 #
 # 镜像体系(2026-11-08 拆分,三角色三镜像):
-#   docker/console.Dockerfile      本文件:控制面全家桶(行云单实例,内嵌数据层)
-#   docker/agent-node.Dockerfile   App Node(systemd 起的 docker run,管理 App 容器)
-#   docker/agent-runner.Dockerfile App 容器(每 App 一个,跑 Claude Agent SDK runtime)
+#   docker/agent-forge/Dockerfile      本文件:控制面全家桶(行云单实例,内嵌数据层)
+#   docker/agent-node/Dockerfile   App Node(systemd 起的 docker run,管理 App 容器)
+#   docker/agent-node/agent-runner.Dockerfile App 容器(每 App 一个,跑 Claude Agent SDK runtime)
 #
 # 基础镜像 = agentforge-images 仓根 Dockerfile 经平台「基础镜像构建」的产物
 # (mysql-server/redis-server/supervisor/工具链;weaviate、plugin_daemon 在本文件
@@ -122,7 +122,7 @@ ENV FLASK_APP=app.py \
 
 # 平台(JDOS 行云)的「终端/目录/日志」经容器内 sshd 执行 Linux 命令,
 # 自定义镜像未装 sshd 时终端连不上(ConnectException: 拒绝连接 / Not authenticated)。
-# 安装并由 supervisord 拉起;host key 由 entrypoint 首启生成(幂等,见 docker/allinone/entrypoint.sh)
+# 安装并由 supervisord 拉起;host key 由 entrypoint 首启生成(幂等,见 docker/agent-forge/entrypoint.sh)
 # apt 源:ddks-alarm-base 固化的 archive.ubuntu.com 构建机不通(第十二轮实锤),
 # 切京东内网镜像 mirrors.jd.com/ubuntu(pypi 同域,构建机已验证可达),list/deb822 双格式都换
 RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
@@ -150,7 +150,7 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
 
 # ---- 业务专属重资产(置代码 COPY 之前:基础镜像不变时这些层一直吃缓存) ----
 # 注:控制面不装 claude-code CLI——Preview/Publish 的 Claude 进程都在 agent-node
-# 侧容器内(docker/agent-runner.Dockerfile),控制面 zero import claude_agent_sdk。
+# 侧容器内(docker/agent-node/agent-runner.Dockerfile),控制面 zero import claude_agent_sdk。
 
 # weaviate 单二进制(官方镜像 entrypoint 即 /bin/weaviate)
 # 官方镜像是 alpine/musl 系,binary 动态链 musl loader;本镜像是 ubuntu,
@@ -163,7 +163,7 @@ COPY --from=plugindaemon /app /app/plugin_daemon
 # 插件虚拟环境用基础镜像自带的系统 Python 3.12(ubuntu22-python3.12 平台镜像内置),
 # 不再 uv python install 托管 Python:托管包唯一来源是 astral-sh/python-build-standalone
 # 的 GitHub Releases(构建机整域不可达、第十/十二轮实锤),曾是构建期最后一个外网依赖。
-# uv 走系统解释器 + 禁任何下载的开关,见 docker/allinone/start-plugin-daemon.sh 的 UV_PYTHON_*。
+# uv 走系统解释器 + 禁任何下载的开关,见 docker/agent-forge/start-plugin-daemon.sh 的 UV_PYTHON_*。
 
 # 与 compose 形态一致的 uid 约定(agent runtime/claude subprocess 按 1001 写 /app-data)
 ARG dify_uid=1001
@@ -177,11 +177,11 @@ ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # nltk 数据 + tiktoken BPE:vendored 压缩包直接解进镜像,构建零外网
 # (原来 raw.githubusercontent.com / Azure blob 下载慢且偶发断流,三重兜底
-# 照样刷屏;现与 flask-restx 同策略,来源/再生见 docker/allinone/vendor/README.md)
+# 照样刷屏;现与 flask-restx 同策略,来源/再生见 docker/agent-forge/vendor/README.md)
 ENV NLTK_DATA=/usr/local/share/nltk_data \
     TIKTOKEN_CACHE_DIR=/app/api/.tiktoken_cache
-COPY docker/allinone/vendor/nltk-data.tar.gz      /tmp/nltk-data.tar.gz
-COPY docker/allinone/vendor/tiktoken-cache.tar.gz /tmp/tiktoken-cache.tar.gz
+COPY docker/agent-forge/vendor/nltk-data.tar.gz      /tmp/nltk-data.tar.gz
+COPY docker/agent-forge/vendor/tiktoken-cache.tar.gz /tmp/tiktoken-cache.tar.gz
 RUN mkdir -p ${NLTK_DATA} ${TIKTOKEN_CACHE_DIR} \
  && tar -xzf /tmp/nltk-data.tar.gz      -C ${NLTK_DATA} \
  && tar -xzf /tmp/tiktoken-cache.tar.gz -C ${TIKTOKEN_CACHE_DIR} \
@@ -201,17 +201,17 @@ COPY --from=webbuild --chown=dify:dify /workspace/web/dist/standalone  /app/targ
 COPY web/docker/entrypoint.sh                                          /app/bin/web-entrypoint.sh
 
 # 编排配置与启动脚本
-COPY docker/allinone/supervisord.conf       /etc/supervisor/conf.d/dify.conf
-COPY docker/allinone/nginx.conf.template    /app/nginx.conf.template
-COPY docker/allinone/proxy.inc              /app/proxy.inc
-COPY docker/allinone/mysql.cnf              /etc/mysql/mysql.conf.d/zz-agentforge.cnf
-COPY docker/allinone/entrypoint.sh          /app/bin/entrypoint.sh
-COPY docker/allinone/mysql-init.sh          /app/bin/mysql-init.sh
-COPY docker/allinone/bootstrap.sh           /app/bin/bootstrap.sh
-COPY docker/allinone/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
-COPY docker/allinone/start-redis.sh         /app/bin/start-redis.sh
-COPY docker/allinone/start-weaviate.sh      /app/bin/start-weaviate.sh
-COPY docker/allinone/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
+COPY docker/agent-forge/supervisord.conf       /etc/supervisor/conf.d/dify.conf
+COPY docker/agent-forge/nginx.conf.template    /app/nginx.conf.template
+COPY docker/agent-forge/proxy.inc              /app/proxy.inc
+COPY docker/agent-forge/mysql.cnf              /etc/mysql/mysql.conf.d/zz-agentforge.cnf
+COPY docker/agent-forge/entrypoint.sh          /app/bin/entrypoint.sh
+COPY docker/agent-forge/mysql-init.sh          /app/bin/mysql-init.sh
+COPY docker/agent-forge/bootstrap.sh           /app/bin/bootstrap.sh
+COPY docker/agent-forge/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
+COPY docker/agent-forge/start-redis.sh         /app/bin/start-redis.sh
+COPY docker/agent-forge/start-weaviate.sh      /app/bin/start-weaviate.sh
+COPY docker/agent-forge/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
 RUN chmod +x /app/bin/*.sh /app/api/docker/entrypoint.sh
 
 # 运行期可写目录骨架(storage + 内嵌数据层数据目录 + agent runtime 工作目录)
