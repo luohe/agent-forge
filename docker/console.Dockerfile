@@ -123,7 +123,21 @@ ENV FLASK_APP=app.py \
 # 平台(JDOS 行云)的「终端/目录/日志」经容器内 sshd 执行 Linux 命令,
 # 自定义镜像未装 sshd 时终端连不上(ConnectException: 拒绝连接 / Not authenticated)。
 # 安装并由 supervisord 拉起;host key 由 entrypoint 首启生成(幂等,见 docker/allinone/entrypoint.sh)
-RUN apt-get update \
+# apt 源:ddks-alarm-base 固化的 archive.ubuntu.com 构建机不通(第十二轮实锤),
+# 切京东内网镜像 mirrors.jd.com/ubuntu(pypi 同域,构建机已验证可达),list/deb822 双格式都换
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
  && apt-get install -y --no-install-recommends openssh-server \
  && mkdir -p /run/sshd \
  && sed -i \
