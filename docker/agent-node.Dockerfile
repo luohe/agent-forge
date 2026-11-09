@@ -76,11 +76,13 @@ RUN chown -R dify:dify /app/api && chmod +x /app/api/docker/entrypoint.sh \
  && chown -R dify:dify /app/api/storage /app-data
 
 # rootfs 打包:排除 buildkit 运行时挂载的 proc/sys/dev/tmp 内容(目录本体保留,
-# docker import 重建目录不存在容器会缺 /tmp);排除输出防另循环
+# docker import 重建目录不存在容器会缺 /tmp);
+# 输出先落 /tmp(已被排除,不归档),tar 完再 mv 回根 —— 直接落 / 会触发 GNU tar
+# “file changed as we read it”(输出在被打包的树里边打边变,退出码 1)
 RUN cd / && tar \
       --exclude='./proc/*' --exclude='./sys/*' --exclude='./dev/*' --exclude='./tmp/*' \
-      --exclude='./runner-rootfs.tar.gz' \
-      -czf /runner-rootfs.tar.gz .
+      -czf /tmp/runner-rootfs.tar.gz . \
+ && mv /tmp/runner-rootfs.tar.gz /runner-rootfs.tar.gz
 
 
 # ---------- production:node 容器本体(dind + supervisor + sshd) ----------
