@@ -178,12 +178,12 @@ def build_node_app(
 
 
 def _configure_database_session() -> None:
-    """TEMPORARY (agent-node-db-decouple): legacy DB consumers still in the process.
+    """TEMPORARY (agent-node-db-decouple): the node tool-call surface still reads.
 
-    The model-proxy SQL resolvers and the node tool-call surface still read the
-    control-plane DB through the global ``SessionFactory``; they are removed by
-    the binding lazy-pull (Phase 2) and tool-call forwarding (Phase 3), after
-    which this engine setup — and the Node's DB credentials — go away.
+    ``http_surface`` tool execution (ToolManager / login-forward / knowledge
+    retrieval) still touches the control-plane DB through the global
+    ``SessionFactory``; Phase 3 forwards those calls to the console, after which
+    this engine setup — and the Node's DB credentials — go away.
     """
     from sqlalchemy import create_engine
 
@@ -256,35 +256,42 @@ def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_tokens:
 
 
 def build_model_proxy_app(*, docker_client=None) -> web.Application:
-    """Build the Node-local runtime-facing listener using the existing Node DB connection."""
+    """Build the Node-local runtime-facing listener backed by console-delivered bindings.
+
+    The model/credential authority comes from the console binding lazy-pull +
+    in-memory cache (ADR-2); the hot path performs zero DB queries, and the Node
+    never holds tenant RSA private keys.
+    """
     from configs import dify_config
+    from core.agent_sdk.node.model_proxy.adapters.console_binding import (
+        ConsoleBindingCache,
+        ConsoleCredentialRepository,
+        ConsoleRuntimeModelResolver,
+    )
     from core.agent_sdk.node.model_proxy.adapters.docker_identity import DockerContainerIdentityResolver
     from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMessagesAdapter
-    from core.agent_sdk.node.model_proxy.adapters.sql_credentials import SqlCredentialRepository
-    from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
     from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import create_ssrf_litellm_handler
     from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
-    from core.db.session_factory import SessionFactory
 
     node_id = dify_config.AGENT_NODE_ID
     if not node_id:
         raise SystemExit("AGENT_NODE_ID is required for the Node model proxy")
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node model proxy")
     resolver = DockerContainerIdentityResolver(
         client=docker_client or create_docker_client(),
         network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
         node_id=node_id,
     )
+    binding_cache = ConsoleBindingCache(
+        control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+        control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+    )
     http_handler = create_ssrf_litellm_handler()
     app = create_model_proxy_app(
         identity_resolver=resolver,
-        model_resolver=CurrentRuntimeModelResolver(
-            session_factory=SessionFactory.create_session,
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
-        ),
-        credential_repository=SqlCredentialRepository(
-            session_factory=SessionFactory.create_session,
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
-        ),
+        model_resolver=ConsoleRuntimeModelResolver(binding_cache),
+        credential_repository=ConsoleCredentialRepository(binding_cache),
         adapter=LiteLLMMessagesAdapter(
             first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
             http_handler=http_handler,

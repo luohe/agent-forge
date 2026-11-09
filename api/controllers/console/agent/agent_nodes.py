@@ -27,6 +27,7 @@ from flask_restx import Resource
 from configs import dify_config
 from controllers.console import console_ns
 from core.db.session_factory import session_factory
+from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
 from services.agent_node_registration_service import register_node
 
 ERROR_TYPE_FIELD = "type"
@@ -65,6 +66,79 @@ class NodeRegisterPayloadValidator:
         if not isinstance(internal_url, str) or not internal_url.strip() or len(internal_url) > 255:
             raise ValueError("invalid_register_request")
         return node_id.strip(), internal_url.strip()
+
+
+def _generation_arg(value: Any) -> int:
+    try:
+        generation = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("invalid_binding_request") from None
+    if generation < 0:
+        raise ValueError("invalid_binding_request")
+    return generation
+
+
+@console_ns.route("/agent-nodes/bindings/<string:instance_id>")
+class AgentNodeBindingApi(Resource):
+    @console_ns.doc("get_agent_node_binding")
+    @console_ns.doc(
+        description=(
+            "Runtime binding lazy-pull for the Node model proxy (internal, CONTROL_TOKEN Bearer). "
+            "Point queries only; 404 when the owner chain is not current."
+        )
+    )
+    @console_ns.response(200, "Current runtime binding (model + decrypted credential + fingerprint)")
+    @console_ns.response(400, "Invalid binding request")
+    @console_ns.response(401, "Invalid control token")
+    @console_ns.response(404, "Owner chain is not current")
+    @node_control_token_required
+    def get(self, instance_id: str):
+        """Resolve the current (instance_id, generation) binding via PK point queries."""
+        args = request.args
+        try:
+            node_id = args["node_id"]
+            app_id = args["app_id"]
+            runtime_role = args["runtime_role"]
+            generation = _generation_arg(args.get("generation"))
+        except (KeyError, ValueError):
+            return _error_response("invalid_binding_request", 400)
+        if any(not value or len(value) > 255 for value in (node_id, app_id, runtime_role, instance_id)):
+            return _error_response("invalid_binding_request", 400)
+
+        with session_factory.create_session() as session:
+            try:
+                binding = resolve_binding(
+                    session,
+                    instance_id=instance_id,
+                    node_id=node_id,
+                    app_id=app_id,
+                    runtime_role=runtime_role,
+                    generation=generation,
+                )
+            except BindingUnavailableError:
+                return _error_response("runtime_model_unavailable", 404)
+        return (
+            {
+                "generation": binding.generation,
+                "runtime_role": binding.runtime_role.value,
+                "tenant_id": binding.tenant_id,
+                "app_id": binding.app_id,
+                "agent_id": binding.agent_id,
+                "instance_id": binding.instance_id,
+                "snapshot_id": binding.snapshot_id,
+                "snapshot_fingerprint": binding.snapshot_fingerprint,
+                "provider": binding.provider,
+                "model": binding.model,
+                "credential_type": binding.credential_type,
+                "credential_ref": binding.credential_ref,
+                "credential": {
+                    "api_key": binding.credential.api_key,
+                    "litellm_provider": binding.credential.litellm_provider,
+                    "api_base": binding.credential.api_base,
+                },
+            },
+            200,
+        )
 
 
 @console_ns.route("/agent-nodes/register")
