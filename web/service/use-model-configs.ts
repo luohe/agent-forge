@@ -156,3 +156,73 @@ export const useValidateModelConfig = () => {
     mutationFn: (configId: string) => post<{ result: string }>(`${BASE_URL}/${configId}/validate`),
   })
 }
+
+// ---------------------------------------------------------------------------
+// Aihubmix 旧配置导入（契约 §8，兼容期工具）
+// ---------------------------------------------------------------------------
+
+export type AihubmixImportSource = {
+  credential_kind: 'provider' | 'provider_model'
+  credential_id: string
+  credential_name: string
+  provider_name: string
+  model: string | null
+  model_type: string | null
+  api_url?: string | null
+}
+
+export type AihubmixImportTarget = {
+  name: string
+  model_type: string
+  litellm_provider: string
+  model: string
+  api_base: string
+  has_api_key: boolean
+  extra_header_keys: string[]
+}
+
+export type AihubmixImportPreviewItem = {
+  source: AihubmixImportSource
+  target: AihubmixImportTarget
+  action: 'create' | 'reuse'
+  existing_id: string | null
+}
+
+export type AihubmixImportSkippedItem = {
+  source: AihubmixImportSource
+  reason: 'no_associated_model' | 'missing_api_key' | 'endpoint_unsafe' | 'invalid_credential_payload' | string
+}
+
+export type AihubmixImportPreview = {
+  items: AihubmixImportPreviewItem[]
+  skipped: AihubmixImportSkippedItem[]
+}
+
+export type AihubmixImportResult = {
+  imported: number
+  reused: number
+  items: ModelConfigEntry[]
+}
+
+export const aihubmixImportPreviewKey = [NAME_SPACE, 'import', 'aihubmix', 'preview']
+
+/** 导入预览（契约 §8 GET）：横幅计数与预览 Drawer 共用同一查询。 */
+export const useAihubmixImportPreview = (enabled = true) => {
+  return useQuery<AihubmixImportPreview>({
+    enabled,
+    queryKey: aihubmixImportPreviewKey,
+    queryFn: () => get<AihubmixImportPreview>(`${BASE_URL}/import/aihubmix/preview`),
+  })
+}
+
+/** 导入确认（契约 §8 POST）：后端四元组幂等，重发不会重复创建。 */
+export const useConfirmAihubmixImport = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<AihubmixImportResult>(`${BASE_URL}/import/aihubmix`, { body: { confirm: true } }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: listKeyPrefix })
+      queryClient.invalidateQueries({ queryKey: aihubmixImportPreviewKey })
+    },
+  })
+}
