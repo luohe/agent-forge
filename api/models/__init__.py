@@ -86,6 +86,7 @@ from .model import (
     UploadFile,
     WebAppAccessControl,
 )
+from .model_config import ModelConfig
 from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
 from .offline_login_binding import (
     CaptureSource,
@@ -198,6 +199,7 @@ __all__ = [
     "IconType",
     "InvitationCode",
     "LoadBalancingModelConfig",
+    "ModelConfig",
     "Node",
     "NodeStatus",
     "OAuthAccessToken",
