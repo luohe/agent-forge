@@ -11,6 +11,10 @@ export AUTHENTICATION_APIKEY_USERS="${WEAVIATE_AUTHENTICATION_APIKEY_USERS:-agen
 export AUTHORIZATION_ADMINLIST_ENABLED="${WEAVIATE_AUTHORIZATION_ADMINLIST_ENABLED:-true}"
 export AUTHORIZATION_ADMINLIST_USERS="${WEAVIATE_AUTHORIZATION_ADMINLIST_USERS:-agentforge@local}"
 export DEFAULT_VECTORIZER_MODULE="${WEAVIATE_DEFAULT_VECTORIZER_MODULE:-none}"
-export CLUSTER_HOSTNAME="${WEAVIATE_CLUSTER_HOSTNAME:-node1}"
+# 行云容器 IP 在 11.x 段(非 RFC1918 私网段),weaviate memberlist 自动探测
+# 不到 "private IP" 直接 FATAL(2026-11-09 行云实测);默认显式给容器自身 IP
+# 作 advertise 地址,取不到时退 127.0.0.1(单节点内嵌形态够用)
+_self_ip="$(hostname -i 2>/dev/null | awk '{print $1}')"
+export CLUSTER_HOSTNAME="${WEAVIATE_CLUSTER_HOSTNAME:-${_self_ip:-127.0.0.1}}"
 export DISABLE_TELEMETRY="${WEAVIATE_DISABLE_TELEMETRY:-false}"
 exec weaviate --host 0.0.0.0 --port "${WEAVIATE_PORT:-8080}" --scheme http

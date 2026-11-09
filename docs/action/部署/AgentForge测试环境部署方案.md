@@ -334,6 +334,7 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
 13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → bootstrap 非零且 `autorestart=false` 不再拉起、marker 不落、api 永远不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。
 14. **dada-fe 共享桶纪律与删权限(2026-11-09 实测)**:桶是团队共享,授权 key 全桶有效,**我方一切对象必须限定 `agent-forge/` 前缀**(配置键 `JDCLOUD_OSS_PATH=agent-forge`,备份脚本与存储驱动都按它拼 key),不得读写桶内其他目录。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留前缀内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按前缀批量清孤儿对象,另顺手清调试残留的 `agent-forge/.ak-probe`。
+15. **weaviate memberlist 无私网 IP(2026-11-09 实测)**:行云容器 IP 若在 11.x 段(非 RFC1918 私网段),weaviate 自动探测 advertise 地址报 `No private IP address found`,三次重试后 FATAL、向量库整个起不来(但 `/health` 不会因此变红,知识库写入/检索才暴雷)。`start-weaviate.sh` 已改为默认取容器自身 IP(`hostname -i`)显式作 `CLUSTER_HOSTNAME`,取不到退 `127.0.0.1`;仍可经 `WEAVIATE_CLUSTER_HOSTNAME` env 覆盖。是否发作取决于重建后 pod 分到的网段,属部署运气,勿以一次启动成功论安危。
 
 ## 8. 数据备份
 
