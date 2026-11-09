@@ -28,12 +28,14 @@ from core.agent_sdk.node.model_proxy.errors import ProviderUnsupportedError
 from core.agent_sdk.node.model_proxy.provider_capabilities import canonical_provider
 from core.helper import encrypter
 from core.helper.ssrf_proxy import validate_outbound_url
+from core.model_config import encryption
 from core.tools.errors import ToolSSRFError
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
+from models.model_config import ModelConfig
 from models.provider import ProviderCredential as ProviderCredentialRecord
 from models.provider import ProviderModelCredential
 
@@ -177,6 +179,12 @@ def _decrypt_credential(
     registry: ProviderCredentialAdapterRegistry,
 ) -> ProviderCredential:
     """Exact tenant/provider/ref lookup + console-side decrypt (Node sheds the RSA key)."""
+    if credential_type == "model_config":
+        # agent-model-config ADR-2/4：配置库直接分支——PK 点查 model_configs（含
+        # tenant/is_active/llm/model/provider 一致性复检），不经插件凭据注册表。
+        return _decrypt_model_config_credential(
+            session, tenant_id=tenant_id, provider=provider, model=model, credential_ref=credential_ref
+        )
     try:
         provider_adapter = registry.get(provider)
     except ProviderUnsupportedError:
@@ -213,6 +221,52 @@ def _decrypt_credential(
     except Exception as error:
         raise BindingUnavailableError("credential payload cannot be decrypted") from error
 
+    if credential.api_base is not None:
+        try:
+            validate_outbound_url(credential.api_base)
+        except ToolSSRFError as error:
+            raise BindingUnavailableError("custom model endpoint is unsafe") from error
+    return credential
+
+
+def _decrypt_model_config_credential(
+    session: Session,
+    *,
+    tenant_id: str,
+    provider: str,
+    model: str,
+    credential_ref: str,
+) -> ProviderCredential:
+    """配置库直接分支（ADR-2/4）：model_configs 行 → 明文 ProviderCredential。
+
+    复检链：tenant 归属 + is_active + model_type=llm + 条目 model/litellm_provider
+    与快照固化值一致。任一项不满足一律 BindingUnavailableError（Node fail-closed
+    语义不变：禁用条目 → binding 404 → runtime_model_unavailable）。
+    """
+    row = session.scalar(
+        select(ModelConfig).where(
+            ModelConfig.id == credential_ref,
+            ModelConfig.tenant_id == tenant_id,
+        )
+    )
+    if (
+        row is None
+        or not row.is_active
+        or row.model_type != ModelType.LLM.value
+        or row.model != model
+        or row.litellm_provider != provider
+    ):
+        raise BindingUnavailableError("credential reference does not exist for tenant/provider")
+    try:
+        secrets = encryption.decrypt_model_config(tenant_id, row.encrypted_config)
+    except Exception as error:
+        raise BindingUnavailableError("credential payload cannot be decrypted") from error
+    credential = ProviderCredential(
+        api_key=secrets.api_key,
+        litellm_provider=row.litellm_provider,
+        api_base=row.api_base,
+        extra_headers=secrets.extra_headers or None,
+    )
     if credential.api_base is not None:
         try:
             validate_outbound_url(credential.api_base)

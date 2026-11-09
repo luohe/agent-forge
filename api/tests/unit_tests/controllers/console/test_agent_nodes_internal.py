@@ -240,6 +240,8 @@ def test_bindings_returns_full_binding_payload(app: Flask, binding_service: Mock
         "api_key": "sk-live",
         "litellm_provider": "anthropic",
         "api_base": "https://gw.example",
+        # agent-model-config ADR-3：新字段 non-breaking，旧凭据路径恒 null，Node 按 None 处理。
+        "extra_headers": None,
     }
     kwargs = binding_service.call_args.kwargs
     assert kwargs == {

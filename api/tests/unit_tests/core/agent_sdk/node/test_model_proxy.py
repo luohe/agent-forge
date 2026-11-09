@@ -214,12 +214,13 @@ def test_litellm_adapter_overrides_route_and_streams_standard_sse() -> None:
     assert observed["custom_llm_provider"] == "anthropic"
     assert observed["api_key"] == "secret"
     assert observed["max_tokens"] == 10
-    assert observed["extra_headers"] == {"APP-Code": "Dify2025"}
+    # ADR-3：APP-Code 不再硬编码注入；无凭据 extra_headers 时不产生该 kwargs。
+    assert "extra_headers" not in observed
     assert observed["drop_params"] is True
     assert observed["num_retries"] == 0
 
 
-def test_litellm_adapter_keeps_anthropic_beta_beside_app_code() -> None:
+def test_litellm_adapter_merges_credential_extra_headers_with_request_headers() -> None:
     observed: dict[str, object] = {}
 
     async def call(**kwargs):
@@ -230,7 +231,7 @@ def test_litellm_adapter_keeps_anthropic_beta_beside_app_code() -> None:
         adapter = LiteLLMMessagesAdapter(call=call)
         response = await adapter.messages(
             runtime=_runtime(),
-            credential=ProviderCredential("secret"),
+            credential=ProviderCredential("secret", extra_headers={"APP-Code": "Dify2025"}),
             payload={
                 "max_tokens": 1,
                 "messages": [],
@@ -240,10 +241,31 @@ def test_litellm_adapter_keeps_anthropic_beta_beside_app_code() -> None:
         await response.close()
 
     asyncio.run(run())
+    # ADR-3：凭据 extra_headers（如网关 APP-Code）与请求头合并，键冲突凭据优先。
     assert observed["extra_headers"] == {
         "anthropic-beta": "interleaved-thinking-2025-05-14",
         "APP-Code": "Dify2025",
     }
+
+
+def test_litellm_adapter_credential_headers_win_on_collision() -> None:
+    observed: dict[str, object] = {}
+
+    async def call(**kwargs):
+        observed.update(kwargs)
+        return {"type": "message", "id": "msg"}
+
+    async def run():
+        adapter = LiteLLMMessagesAdapter(call=call)
+        response = await adapter.messages(
+            runtime=_runtime(),
+            credential=ProviderCredential("secret", extra_headers={"X-Gw": "credential"}),
+            payload={"max_tokens": 1, "messages": [], "extra_headers": {"X-Gw": "payload"}},
+        )
+        await response.close()
+
+    asyncio.run(run())
+    assert observed["extra_headers"] == {"X-Gw": "credential"}
 
 
 def test_litellm_adapter_leaves_token_limit_for_litellm_and_drops_unsupported_params() -> None:

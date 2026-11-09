@@ -1,4 +1,4 @@
-"""Adapt Aihubmix credentials onto LiteLLM."""
+"""Adapt stored model credentials onto LiteLLM."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from typing import Any, Protocol
 
 from core.agent_sdk.node.model_proxy.contracts import ProviderCredential
 from core.agent_sdk.node.model_proxy.errors import CredentialUnavailableError, ProviderUnsupportedError
-from core.agent_sdk.node.model_proxy.provider_capabilities import BUILTIN_AIHUBMIX_PROVIDER, provider_capability
+from core.agent_sdk.node.model_proxy.provider_capabilities import (
+    BUILTIN_AIHUBMIX_PROVIDER,
+    SUPPORTED_LITELLM_PROVIDER_SET,
+    provider_capability,
+)
 
 _DEFAULT_API_URL = "https://aihubmix.com"
 
@@ -74,6 +78,8 @@ def aihubmix_target(model: str, host: str) -> tuple[str, str]:
 
 @dataclass(frozen=True, slots=True)
 class AihubmixCredentialAdapter:
+    """Aihubmix 兼容项（ADR-3）：aihubmix_target 的最后一轮翻译，注册表化的仅存特例。"""
+
     aliases: frozenset[str]
 
     def adapt(
@@ -84,6 +90,52 @@ class AihubmixCredentialAdapter:
             _secret(tenant_id, values, "api_key", decrypt),
             litellm_provider,
             api_base,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class GenericLitellmCredentialAdapter:
+    """通用 litellm provider 凭据翻译（ADR-3 注册表化），每个 provider 一个实例。
+
+    凭据 values 形态（与配置库 encrypted_config 同构的逐字段加密习惯）：
+    ``{"api_key": <密文>, "api_base": <密文, 可选>, "extra_headers": {k: <密文>}}``。
+    provider 字符串原样作为 litellm custom_llm_provider，不再做任何协议推断——
+    新建配置一律落 model_configs 表、走 binding 的 model_config 直接分支（不经注册表）；
+    本 adapter 只服务旧凭据表上按 litellm provider 直存的兼容条目。
+    """
+
+    litellm_provider: str
+
+    @property
+    def aliases(self) -> frozenset[str]:
+        return frozenset({self.litellm_provider})
+
+    def adapt(
+        self, tenant_id: str, values: dict[str, Any], decrypt: SecretDecryptor, *, model: str
+    ) -> ProviderCredential:
+        api_base: str | None = None
+        raw_api_base = values.get("api_base")
+        if isinstance(raw_api_base, str) and raw_api_base.strip():
+            try:
+                api_base = decrypt(tenant_id, raw_api_base).strip() or None
+            except Exception as error:
+                raise CredentialUnavailableError("api_base cannot be decrypted") from error
+        extra_headers: dict[str, str] | None = None
+        raw_headers = values.get("extra_headers")
+        if isinstance(raw_headers, Mapping) and raw_headers:
+            try:
+                extra_headers = {
+                    key: decrypt(tenant_id, value)
+                    for key, value in raw_headers.items()
+                    if isinstance(key, str) and isinstance(value, str) and value
+                }
+            except Exception as error:
+                raise CredentialUnavailableError("extra_headers cannot be decrypted") from error
+        return ProviderCredential(
+            _secret(tenant_id, values, "api_key", decrypt),
+            self.litellm_provider,
+            api_base,
+            extra_headers,
         )
 
 
@@ -114,4 +166,7 @@ def _aliases(provider: str) -> frozenset[str]:
 
 
 def default_provider_adapters() -> tuple[ProviderCredentialAdapter, ...]:
-    return (AihubmixCredentialAdapter(_aliases(BUILTIN_AIHUBMIX_PROVIDER)),)
+    return (
+        AihubmixCredentialAdapter(_aliases(BUILTIN_AIHUBMIX_PROVIDER)),
+        *(GenericLitellmCredentialAdapter(provider) for provider in sorted(SUPPORTED_LITELLM_PROVIDER_SET)),
+    )

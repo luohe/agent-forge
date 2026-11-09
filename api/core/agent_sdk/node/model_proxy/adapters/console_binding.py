@@ -181,7 +181,17 @@ def _parse_credential(raw: Any) -> ProviderCredential:
         raise RuntimeModelUnavailableError("control plane returned an invalid credential")
     if api_base is not None and not isinstance(api_base, str):
         raise RuntimeModelUnavailableError("control plane returned an invalid credential")
-    return ProviderCredential(api_key=api_key, litellm_provider=litellm_provider, api_base=api_base)
+    raw_headers = raw.get("extra_headers")
+    extra_headers: dict[str, str] | None = None
+    if raw_headers is not None:
+        if not isinstance(raw_headers, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in raw_headers.items()
+        ):
+            raise RuntimeModelUnavailableError("control plane returned an invalid credential")
+        extra_headers = dict(raw_headers)
+    return ProviderCredential(
+        api_key=api_key, litellm_provider=litellm_provider, api_base=api_base, extra_headers=extra_headers
+    )
 
 
 def _parse_model(payload: dict[str, Any]) -> RuntimeModel:

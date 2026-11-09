@@ -143,6 +143,9 @@ class AgentNodeBindingApi(Resource):
                     "api_key": binding.credential.api_key,
                     "litellm_provider": binding.credential.litellm_provider,
                     "api_base": binding.credential.api_base,
+                    # agent-model-config ADR-3：non-breaking 新增。旧路径凭据恒为 null，
+                    # Node 侧 _parse_credential 对缺省/null 均按 None 处理。
+                    "extra_headers": binding.credential.extra_headers,
                 },
             },
             200,

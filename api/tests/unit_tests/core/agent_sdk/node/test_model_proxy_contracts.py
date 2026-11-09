@@ -70,13 +70,26 @@ def test_messages_request_forwards_image_and_document_blocks() -> None:
     assert blocks[2]["title"] == "spec.pdf"
 
 
-def test_litellm_registry_accepts_only_aihubmix() -> None:
+def test_litellm_registry_accepts_aihubmix_and_litellm_whitelist() -> None:
     registry = ProviderCredentialAdapterRegistry()
     assert registry.get(BUILTIN_AIHUBMIX_PROVIDER) is registry.get("aihubmix")
     assert uses_litellm(BUILTIN_AIHUBMIX_PROVIDER) is True
     assert uses_litellm("aihubmix") is True
     assert uses_litellm("langgenius/anthropic/anthropic") is False
     assert provider_capability("anthropic") is None
+    # agent-model-config ADR-3：配置库泛型 provider（litellm 字符串）同样经 LiteLLM 出站。
+    assert uses_litellm("anthropic") is True
+    assert uses_litellm("openai") is True
+    assert uses_litellm("gemini") is True
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "gemini"])
+def test_provider_registry_accepts_litellm_whitelist_providers(provider) -> None:
+    from core.agent_sdk.node.model_proxy.adapters.provider_credentials import GenericLitellmCredentialAdapter
+
+    adapter = ProviderCredentialAdapterRegistry().get(provider)
+    assert isinstance(adapter, GenericLitellmCredentialAdapter)
+    assert adapter.litellm_provider == provider
 
 
 @pytest.mark.parametrize(
@@ -84,14 +97,11 @@ def test_litellm_registry_accepts_only_aihubmix() -> None:
     [
         "langgenius/anthropic/anthropic",
         "langgenius/openai/openai",
-        "anthropic",
-        "openai",
         "azure",
-        "gemini",
         "unknown-provider",
     ],
 )
-def test_provider_registry_rejects_non_aihubmix_providers(provider) -> None:
+def test_provider_registry_rejects_unknown_providers(provider) -> None:
     with pytest.raises(ProviderUnsupportedError):
         ProviderCredentialAdapterRegistry().get(provider)
 
@@ -151,6 +161,36 @@ def test_aihubmix_custom_url_and_missing_url_fallback() -> None:
 
     with pytest.raises(CredentialUnavailableError):
         adapter.adapt("tenant", {"api_url": "https://gateway.example"}, lambda _tenant, value: value, model="GLM-5.2")
+
+
+def test_generic_litellm_adapter_decrypts_and_keeps_provider_identity() -> None:
+    from core.agent_sdk.node.model_proxy.adapters.provider_credentials import GenericLitellmCredentialAdapter
+
+    adapter = ProviderCredentialAdapterRegistry().get("gemini")
+    assert isinstance(adapter, GenericLitellmCredentialAdapter)
+    credential = adapter.adapt(
+        "tenant",
+        {
+            "api_key": "e:key",
+            "api_base": "e:https://gw.example/v1",
+            "extra_headers": {"APP-Code": "e:Dify2025", "X-Blank": ""},
+        },
+        lambda _tenant, value: value.removeprefix("e:"),
+        model="gemini-2.5-pro",
+    )
+    assert credential.api_key == "key"
+    assert credential.litellm_provider == "gemini"
+    assert credential.api_base == "https://gw.example/v1"
+    assert credential.extra_headers == {"APP-Code": "Dify2025"}
+
+
+def test_generic_litellm_adapter_minimal_shape() -> None:
+    adapter = ProviderCredentialAdapterRegistry().get("deepseek")
+    credential = adapter.adapt("tenant", {"api_key": "e:k"}, lambda _t, v: "plain", model="deepseek-chat")
+    assert credential.api_key == "plain"
+    assert credential.litellm_provider == "deepseek"
+    assert credential.api_base is None
+    assert credential.extra_headers is None
 
 
 @pytest.mark.parametrize(

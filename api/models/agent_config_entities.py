@@ -769,9 +769,14 @@ class AgentSoulModelCredentialRef(BaseModel):
 
 
 class AgentSoulModelConfig(BaseModel):
-    """Stable model selection for Agent runtime without storing secret values."""
+    """Stable model selection for Agent runtime without storing secret values.
 
-    plugin_id: str = Field(min_length=1, max_length=255)
+    agent-model-config ADR-4：``plugin_id`` 放宽为 Optional——配置库条目的
+    ``model_provider`` 是 litellm 字符串（非三段插件 id），无 plugin 归属可记；
+    老形态（plugin 三段 id provider）保存时仍由 roster service 反填。
+    """
+
+    plugin_id: str | None = Field(default=None, max_length=255)
     model_provider: str = Field(min_length=1, max_length=255)
     model: str = Field(min_length=1, max_length=255)
     credential_ref: AgentSoulModelCredentialRef | None = None

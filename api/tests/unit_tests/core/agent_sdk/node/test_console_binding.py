@@ -123,6 +123,46 @@ def test_credential_is_served_from_the_warm_cache_only() -> None:
     assert credential.api_key == "sk-live"
     assert credential.litellm_provider == "anthropic"
     assert credential.api_base == "https://gateway.example"
+    # 旧 payload（无 extra_headers 字段）按 None 处理——non-breaking。
+    assert credential.extra_headers is None
+
+
+def test_binding_credential_extra_headers_are_parsed() -> None:
+    cache, _ = _cache(
+        lambda _request: httpx.Response(
+            200,
+            json=_binding_payload(
+                credential={
+                    "api_key": "sk-live",
+                    "litellm_provider": "openai",
+                    "api_base": "https://gw.example/v1",
+                    "extra_headers": {"APP-Code": "Dify2025"},
+                }
+            ),
+        )
+    )
+    runtime = asyncio.run(ConsoleRuntimeModelResolver(cache).resolve(IDENTITY))
+    credential = asyncio.run(ConsoleCredentialRepository(cache).resolve(runtime))
+
+    assert credential.extra_headers == {"APP-Code": "Dify2025"}
+
+
+def test_binding_rejects_malformed_extra_headers() -> None:
+    cache, _ = _cache(
+        lambda _request: httpx.Response(
+            200,
+            json=_binding_payload(
+                credential={
+                    "api_key": "sk-live",
+                    "litellm_provider": "openai",
+                    "api_base": None,
+                    "extra_headers": ["not-a-dict"],
+                }
+            ),
+        )
+    )
+    with pytest.raises(RuntimeModelUnavailableError):
+        asyncio.run(ConsoleRuntimeModelResolver(cache).resolve(IDENTITY))
 
 
 @pytest.mark.parametrize("status", [404, 409, 500])

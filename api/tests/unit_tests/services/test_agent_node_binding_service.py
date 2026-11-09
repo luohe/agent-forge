@@ -18,12 +18,15 @@ from core.agent_sdk.application.session_runtime.config_fingerprint import config
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.model_proxy.adapters.provider_credentials import ProviderCredentialAdapterRegistry
 from core.agent_sdk.node.model_proxy.contracts import ProviderCredential
+from core.model_config import encryption as model_config_encryption
+from core.model_config.encryption import ModelConfigSecrets
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, AgentSoulModelCredentialRef
 from models.enums import AppStatus
 from models.model import App, AppMode
+from models.model_config import ModelConfig
 from models.provider import ProviderCredential as ProviderCredentialRecord
 from models.provider import ProviderModelCredential
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
@@ -83,8 +86,11 @@ def _config(
     )
 
 
-def _persist_owner_chain(session: Session, *, role: RuntimeRole = RuntimeRole.PREVIEW) -> None:
-    config = _config()
+def _persist_owner_chain(
+    session: Session, *, role: RuntimeRole = RuntimeRole.PREVIEW, config: AgentSoulConfig | None = None
+) -> None:
+    if config is None:
+        config = _config()
     session.add(
         App(
             id=APP_ID,
@@ -385,3 +391,148 @@ def test_resolve_keeps_published_model_when_draft_flag_is_dirty(sqlite_session: 
 
     assert binding.snapshot_id == SNAPSHOT_ID
     assert binding.credential_ref == CREDENTIAL_ID
+
+
+# ---------------------------------------------------------------------------
+# agent-model-config ADR-2/4：credential_ref.type="model_config" 配置库直接分支
+# ---------------------------------------------------------------------------
+
+
+MODEL_CONFIG_ID = "00000000-0000-0000-0000-000000000007"
+LITELLM_PROVIDER = "openai"
+CONFIG_MODEL = "GLM-5.2"
+OTHER_TENANT = "00000000-0000-0000-0000-000000000099"
+
+
+@pytest.fixture
+def _stub_model_config_crypto(monkeypatch: pytest.MonkeyPatch) -> None:
+    def decrypt(_tenant_id: str, blob: str) -> ModelConfigSecrets:
+        raw = json.loads(blob)
+        return ModelConfigSecrets(
+            api_key=raw["api_key"].removeprefix("enc:"),
+            extra_headers={k: v.removeprefix("enc:") for k, v in (raw.get("extra_headers") or {}).items()},
+        )
+
+    monkeypatch.setattr(model_config_encryption, "decrypt_model_config", decrypt)
+
+
+def _model_config_soul() -> AgentSoulConfig:
+    return AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id=None,
+            model_provider=LITELLM_PROVIDER,
+            model=CONFIG_MODEL,
+            credential_ref=AgentSoulModelCredentialRef(
+                type="model_config", id=MODEL_CONFIG_ID, provider=LITELLM_PROVIDER
+            ),
+        )
+    )
+
+
+def _persist_model_config(
+    session: Session,
+    *,
+    tenant_id: str = TENANT_ID,
+    model_type: str = ModelType.LLM.value,
+    litellm_provider: str = LITELLM_PROVIDER,
+    model: str = CONFIG_MODEL,
+    api_base: str | None = "https://gateway.example/v1",
+    is_active: bool = True,
+) -> ModelConfig:
+    row = ModelConfig(
+        tenant_id=tenant_id,
+        name="glm-prod",
+        model_type=model_type,
+        litellm_provider=litellm_provider,
+        model=model,
+        encrypted_config=json.dumps({"api_key": "enc:live-key", "extra_headers": {"APP-Code": "enc:Dify2025"}}),
+        api_base=api_base,
+        is_active=is_active,
+    )
+    row.id = MODEL_CONFIG_ID
+    session.add(row)
+    session.commit()
+    return row
+
+
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_branch_decrypts_and_keeps_identity(sqlite_session: Session) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+    row = _persist_model_config(sqlite_session)
+
+    binding = resolve_binding(sqlite_session, **_identity())
+
+    assert binding.credential_type == "model_config"
+    assert binding.credential_ref == MODEL_CONFIG_ID
+    assert binding.provider == LITELLM_PROVIDER
+    assert binding.model == CONFIG_MODEL
+    assert binding.credential == ProviderCredential(
+        api_key="live-key",
+        litellm_provider=row.litellm_provider,
+        api_base="https://gateway.example/v1",
+        extra_headers={"APP-Code": "Dify2025"},
+    )
+
+
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_branch_allows_missing_api_base(sqlite_session: Session) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+    _persist_model_config(sqlite_session, api_base=None)
+
+    binding = resolve_binding(sqlite_session, **_identity())
+
+    assert binding.credential.api_base is None
+    assert binding.credential.api_key == "live-key"
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        {"is_active": False},
+        {"model_type": ModelType.TEXT_EMBEDDING.value},
+        {"model": "other-model"},
+        {"litellm_provider": "anthropic"},
+        {"tenant_id": OTHER_TENANT},
+    ],
+)
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_rejects_inconsistent_or_unusable_rows(
+    sqlite_session: Session, mutate: dict[str, Any]
+) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+    _persist_model_config(sqlite_session, **mutate)
+
+    with pytest.raises(BindingUnavailableError, match="credential reference does not exist"):
+        resolve_binding(sqlite_session, **_identity())
+
+
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_rejects_missing_row(sqlite_session: Session) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+
+    with pytest.raises(BindingUnavailableError, match="credential reference does not exist"):
+        resolve_binding(sqlite_session, **_identity())
+
+
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_rejects_undecryptable_payload(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+    _persist_model_config(sqlite_session)
+
+    def explode(_tenant_id: str, _blob: str) -> ModelConfigSecrets:
+        raise ValueError("rsa failure")
+
+    monkeypatch.setattr(model_config_encryption, "decrypt_model_config", explode)
+    with pytest.raises(BindingUnavailableError, match="cannot be decrypted"):
+        resolve_binding(sqlite_session, **_identity())
+
+
+@pytest.mark.usefixtures("_stub_model_config_crypto")
+def test_resolve_model_config_rejects_unsafe_api_base(sqlite_session: Session) -> None:
+    _persist_owner_chain(sqlite_session, config=_model_config_soul())
+    _persist_model_config(sqlite_session, api_base="http://10.0.0.7:11434/v1")
+
+    with pytest.raises(BindingUnavailableError, match="unsafe"):
+        resolve_binding(sqlite_session, **_identity())

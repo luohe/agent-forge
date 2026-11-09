@@ -20,12 +20,17 @@ from core.agent_sdk.node.model_proxy.errors import (
     UnsafeEndpointError,
 )
 
-_AIHUBMIX_APP_CODE = "Dify2025"
 
+def _apply_credential_extra_headers(kwargs: dict[str, Any], credential: ProviderCredential) -> None:
+    """Merge per-config extra headers (e.g. gateway auth codes) into the request.
 
-def _apply_aihubmix_request_kwargs(kwargs: dict[str, Any]) -> None:
+    Request-level headers merge first; credential headers win on key collision —
+    they belong to the resolved credential, not to the caller's payload.
+    """
+    if not credential.extra_headers:
+        return
     headers = dict(kwargs.get("extra_headers") or {})
-    headers["APP-Code"] = _AIHUBMIX_APP_CODE
+    headers.update(credential.extra_headers)
     kwargs["extra_headers"] = headers
 
 
@@ -160,7 +165,7 @@ class LiteLLMMessagesAdapter:
         kwargs["drop_params"] = True
         kwargs["num_retries"] = 0
         self._bind_outbound_client(kwargs, provider=credential.litellm_provider)
-        _apply_aihubmix_request_kwargs(kwargs)
+        _apply_credential_extra_headers(kwargs, credential)
         call = self._call
         if call is None:
             import litellm

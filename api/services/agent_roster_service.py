@@ -8,15 +8,15 @@ is bound by the full tenant owner chain; callers never pass an app id in.
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from libs.datetime_utils import naive_utc_now
-
 from core.agent_sdk.node.model_proxy.provider_capabilities import (
     CredentialScope,
     canonical_plugin_id,
     canonical_provider,
     provider_capability,
 )
+from core.model_config.entities import SUPPORTED_LITELLM_PROVIDERS
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs.datetime_utils import naive_utc_now
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -28,6 +28,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelCredentialRef
 from models.model import App, AppMode
+from models.model_config import ModelConfig
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential
 from services.agent_runtime_resolver import load_shared_draft
 
@@ -131,10 +132,14 @@ def _canonicalize_model_identity(config: AgentSoulConfig) -> None:
     if model is None:
         return
     provider = canonical_provider(model.model_provider)
-    try:
-        plugin_id = canonical_plugin_id(provider)
-    except ValueError as error:
-        raise UnsupportedRuntimeConfigError(str(error)) from error
+    if provider in SUPPORTED_LITELLM_PROVIDERS:
+        # 配置库泛型形态（ADR-4）：litellm 字符串无插件归属，plugin_id 置 None。
+        plugin_id = None
+    else:
+        try:
+            plugin_id = canonical_plugin_id(provider)
+        except ValueError as error:
+            raise UnsupportedRuntimeConfigError(str(error)) from error
     model.model_provider = provider
     model.plugin_id = plugin_id
     if model.credential_ref is not None:
@@ -173,11 +178,36 @@ def _current_credential_pointer(
 
 
 def _freeze_current_credential_ref(*, session: Session, tenant_id: str, config: AgentSoulConfig) -> None:
-    """Resolve an omitted ref from the current model pointer, then the provider pointer."""
+    """Resolve an omitted ref from the current model pointer, then the provider pointer.
+
+    配置库泛型形态（ADR-4）优先：litellm provider 且配置库内 (provider, model) 唯一
+    活跃 LLM 条目命中 → 固化 type=model_config；多解报错；零命中回落旧插件凭据指针。
+    """
     model = config.model
     if model is None or "credential_ref" in model.model_fields_set:
         return
     provider = model.model_provider.strip()
+    if provider in SUPPORTED_LITELLM_PROVIDERS:
+        matches = list(
+            session.scalars(
+                select(ModelConfig.id).where(
+                    ModelConfig.tenant_id == tenant_id,
+                    ModelConfig.litellm_provider == provider,
+                    ModelConfig.model == model.model,
+                    ModelConfig.model_type == ModelType.LLM.value,
+                    ModelConfig.is_active.is_(True),
+                )
+            )
+        )
+        if len(matches) == 1:
+            model.credential_ref = AgentSoulModelCredentialRef(
+                type="model_config", id=str(matches[0]), provider=provider
+            )
+            return
+        if len(matches) > 1:
+            raise ModelCredentialUnavailableError(
+                "multiple active model configs match the provider/model; set credential_ref explicitly"
+            )
     for scope in (CredentialScope.MODEL, CredentialScope.PROVIDER):
         pointer = _current_credential_pointer(
             session=session, tenant_id=tenant_id, provider=provider, model=model.model, scope=scope
@@ -199,6 +229,24 @@ def _validate_credential_ref(*, session: Session, tenant_id: str, config: AgentS
     if provider != model.model_provider.strip():
         raise ModelCredentialUnavailableError("model credential_ref provider must match model_provider")
     provider_names = _provider_storage_names(provider)
+    if ref.type == "model_config":
+        # agent-model-config ADR-4：显式引用配置库条目——存在 + 归本租户 + 活跃 +
+        # LLM 条目 + 条目 model/provider 与模型选择一致（binding resolve 同源复检）。
+        row = session.scalar(
+            select(ModelConfig).where(
+                ModelConfig.id == ref.id,
+                ModelConfig.tenant_id == tenant_id,
+            )
+        )
+        if (
+            row is None
+            or not row.is_active
+            or row.model_type != ModelType.LLM.value
+            or row.model != model.model
+            or row.litellm_provider != provider
+        ):
+            raise ModelCredentialUnavailableError("model credential_ref is not valid for tenant/provider/model")
+        return
     if ref.type in _PROVIDER_CREDENTIAL_TYPES:
         exists = session.scalar(
             select(ProviderCredential.id).where(
