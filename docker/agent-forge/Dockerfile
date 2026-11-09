@@ -222,6 +222,10 @@ COPY docker/agent-forge/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
 COPY docker/agent-forge/mysql-backup-oss.sh   /app/bin/mysql-backup-oss.sh
 COPY docker/agent-forge/mysql-restore-oss.sh  /app/bin/mysql-restore-oss.sh
 COPY docker/agent-forge/load-env-file.sh      /app/bin/load-env-file.sh
+COPY docker/agent-forge/start-squid.sh         /app/bin/start-squid.sh
+# squid 配置模板(与独立 ssrf_proxy 容器共用同一份,见 docker/ssrf_proxy/)
+COPY docker/ssrf_proxy/squid.conf.template        /etc/squid/squid.conf.template
+COPY docker/ssrf_proxy/squid-common.conf.template /etc/squid/dify_common.conf.template
 RUN chmod +x /app/bin/*.sh /app/api/docker/entrypoint.sh
 
 # 运行期可写目录骨架(storage + 内嵌数据层数据目录 + agent runtime 工作目录)

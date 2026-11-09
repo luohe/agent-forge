@@ -32,7 +32,7 @@
 
 | 角色 | 位置 | 跑什么 |
 |---|---|---|
-| 控制面 | 行云部署实例(分组容器数=1) | 全内嵌单容器:nginx(80)+api+web+worker+beat+mysqld+redis+weaviate+plugin_daemon |
+| 控制面 | 行云部署实例(分组容器数=1) | 全内嵌单容器:nginx(80)+api+web+worker+beat+mysqld+redis+weaviate+plugin_daemon+squid(SSRF 出站代理,127.0.0.1:3128) |
 | App Node | 独立机器 8C/16G ≥100G | systemd agent-node + 每 App 一个容器(同镜像,回连控制面实例内网 IP 的 3306/6379/5002) |
 
 ---
@@ -329,7 +329,7 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
 8. **共享失败域**:全部进程同容器,容器崩溃=全站不可用;数据层升级只能随镜像整体滚动。测试环境接受,生产需拆分。
 9. **将来回迁 DongDB**:拿 DDL 权限后把 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过)写进配置文件 `/etc/agentforge/env`,内嵌 mysqld 空转可忽略,应用零改动。
-10. **ssrf_proxy 未内嵌**:本仓库 squid 已是「默认放行」语义,内嵌无意义;要出站代理就平台环境变量配 `SSRF_PROXY_HTTP_URL/HTTPS_URL` 指外部代理。
+10. **squid 已内嵌(SSRF 出站代理)**:容器内 supervisord 拉起 squid,监听 `127.0.0.1:3128`,api/worker/beat 出站统一经此;入口已兜底 `SSRF_PROXY_HTTP_URL/HTTPS_URL=http://127.0.0.1:3128`,无需平台侧配置(除非要指向外部代理或让 App Node 跨机复用,此时设 `SSRF_HTTP_PORT=0.0.0.0:3128` 并放行 3128)。squid 为「默认放行」语义,不做二次 SSRF 拦截。
 11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
 13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → bootstrap 非零且 `autorestart=false` 不再拉起、marker 不落、api 永远不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。

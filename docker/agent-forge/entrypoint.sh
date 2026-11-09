@@ -88,6 +88,11 @@ export PYTHON_ENV_INIT_TIMEOUT=${PYTHON_ENV_INIT_TIMEOUT:-120}
 export PLUGIN_MAX_EXECUTION_TIMEOUT=${PLUGIN_MAX_EXECUTION_TIMEOUT:-600}
 export DB_SSL_MODE=${DB_SSL_MODE:-disable}
 
+# SSRF 出站代理:内嵌 squid 监听 127.0.0.1:3128,api/worker/beat 出站统一经此代理
+# (应用层门禁 is_ssrf_proxy_configured() 要求两个协议 URL 都配齐;平台注入显式值时以平台为准)
+export SSRF_PROXY_HTTP_URL=${SSRF_PROXY_HTTP_URL:-http://127.0.0.1:3128}
+export SSRF_PROXY_HTTPS_URL=${SSRF_PROXY_HTTPS_URL:-http://127.0.0.1:3128}
+
 # 存储与迁移:migration 由 bootstrap 程序统一执行,业务进程不再触发
 export STORAGE_TYPE=${STORAGE_TYPE:-opendal}
 export OPENDAL_SCHEME=${OPENDAL_SCHEME:-fs}
