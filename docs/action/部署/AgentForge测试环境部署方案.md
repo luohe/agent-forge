@@ -208,40 +208,43 @@ mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在
 
 ---
 
-## 5. App Node 机(可延后,要用 agent runtime 时装)
+## 5. App Node 分组(行云 DinD 形态,2026-11-09 定稿)
+
+行云独立申请的 `agent-node` 分组,无宿主 docker.sock → 镜像内自带 Docker(DinD)。
+Runner 镜像不依赖平台第二个构建任务:`docker/agent-node.Dockerfile` 构建期把 runner
+rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
+`supervisord → dockerd → runner-import(docker import)→ agent-node` 依次拉起。
+
+### 5.1 环境变量(收敛后只需 5 个)
+
+非敏感默认值已全部打进镜像(`Dockerfile ENV` + `entrypoint.dind.sh` 派生):
+`DB_TYPE/DB_PORT/DB_DATABASE/DB_USERNAME/REDIS_PORT/AGENT_APP_IMAGE` 是镜像 ENV;
+`DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL` 由 `CONSOLE_HOST` 派生;`AGENT_NODE_ID` 取
+hostname;`AGENT_NODE_INTERNAL_URL` 取容器自身 IP。行云上只需配以下 5 个(4 密钥 + 1 IP,
+值即步骤 1.3 生成的那批,行云如支持 KV 批量粘贴可一次贴入):
 
 ```bash
-sudo cp docker/agent-node/agent-node.service /etc/systemd/system/
-sudo mkdir -p /etc/agent-node /data/agent-apps /data/dify-storage
-sudo chown -R 1001:1001 /data/agent-apps /data/dify-storage
-# 镜像拆分后两类镜像:agent-node(本机常驻)+ agent-runner(App 容器,由 AGENT_APP_IMAGE 指定)
-docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm-node:<制品tag>    # agent-node.Dockerfile 产物
-docker pull hub.is.jd.com/ddks-web-infra/ddks-alarm-runner:<制品tag>  # agent-runner.Dockerfile 产物
-
-# /etc/agent-node/agent-node.env:
-AGENT_NODE_ID=node-1
-AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>   # 必填,空则节点拒绝启动
-AGENT_NODE_INTERNAL_URL=http://<本机内网IP>:8100
-AGENT_APP_IMAGE=hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务二制品tag>
-DB_TYPE=mysql
-DB_HOST=<控制面实例内网IP>      # 实例内嵌 mysqld,已 0.0.0.0 监听
-DB_PORT=3306
-DB_USERNAME=dify
+CONSOLE_HOST=<控制面实例内网IP>            # 派生 DB_HOST/REDIS_HOST/PLUGIN_DAEMON_URL
 DB_PASSWORD=<值2>
-DB_DATABASE=dify
-REDIS_HOST=<控制面实例内网IP>
-REDIS_PORT=6379
 REDIS_PASSWORD=<值3>
-PLUGIN_DAEMON_URL=http://<控制面实例内网IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
-
-sudo systemctl daemon-reload && sudo systemctl enable --now agent-node
+AGENT_NODE_CONTROL_TOKEN=<值7,同步骤 4.3>  # 必填,空则节点拒绝启动
 ```
 
-❗ App Node 机若也缺 JD 企业根 CA,`docker pull` 会 x509——装根 CA,或用 crane
-(`crane pull --insecure <镜像> out.tar && docker load -i out.tar`)搬运。
+需要覆盖任何默认值时(如将来回迁 DongDB 改 `DB_HOST`),行云配同名变量即可,
+优先级高于镜像内默认与派生。
 
-✅ 完成标准:`systemctl status agent-node` active;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
+### 5.2 部署与健康
+
+- 镜像:任务三(`docker/agent-node.Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`
+- 健康检查:TCP/HTTP `:8100/health`
+- 平台终端:sshd 已在镜像内(EXPOSE 22)
+
+✅ 完成标准:实例终端 `docker images` 可见 `agentforge-runner:local`(runner-import 完成);
+`:8100/health` 200;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
+
+❗ 遗留(部署走通后再做):`/var/lib/docker`、`/data/agent-apps`、`/data/dify-storage`
+三个持久卷;控制面 `privkeys/<tenant>/` 同步到 node `/data/dify-storage/privkeys/<tenant>/`。
 
 ---
 

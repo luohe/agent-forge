@@ -102,7 +102,12 @@ ENV EDITION=SELF_HOSTED \
     PYTHONIOENCODING=utf-8 \
     MODE=agent_node \
     PATH=/usr/local/node/bin:$PATH \
-    AGENT_APP_IMAGE=agentforge-runner:local
+    AGENT_APP_IMAGE=agentforge-runner:local \
+    DB_TYPE=mysql \
+    DB_PORT=3306 \
+    DB_DATABASE=dify \
+    DB_USERNAME=dify \
+    REDIS_PORT=6379
 
 # apt 源换 mirrors.jd.com 同 console 同口径;装 dockerd(docker.io 自带 docker CLI)+ openssh-server
 RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \

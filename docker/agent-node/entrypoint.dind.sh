@@ -6,6 +6,20 @@ set -e
 export MODE="${MODE:-agent_node}"
 export AGENT_APP_IMAGE="${AGENT_APP_IMAGE:-agentforge-runner:local}"
 
+# --- 配置收敛:行云侧只需填 CONSOLE_HOST(控制面实例内网 IP)+ 4 个密钥 ---
+# 下面全部 ${VAR:-...} 兜底,行云上已配的同名变量一律优先
+export CONSOLE_HOST="${CONSOLE_HOST:-}"
+if [ -n "$CONSOLE_HOST" ]; then
+  export DB_HOST="${DB_HOST:-$CONSOLE_HOST}"
+  export REDIS_HOST="${REDIS_HOST:-$CONSOLE_HOST}"
+  export PLUGIN_DAEMON_URL="${PLUGIN_DAEMON_URL:-http://$CONSOLE_HOST:5002}"
+fi
+export AGENT_NODE_ID="${AGENT_NODE_ID:-$(hostname)}"
+if [ -z "${AGENT_NODE_INTERNAL_URL:-}" ]; then
+  host_ip=$(hostname -i 2>/dev/null | awk '{print $1}')
+  [ -n "$host_ip" ] && export AGENT_NODE_INTERNAL_URL="http://${host_ip}:8100"
+fi
+
 mkdir -p /run/sshd \
          /var/lib/docker \
          "${AGENT_NODE_APPS_ROOT:-/data/agent-apps}" \
