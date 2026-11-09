@@ -286,6 +286,22 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
     return app
 
 
+def _build_health_app() -> web.Application:
+    """Minimal liveness surface for platform probes (行云健康检查走 :80/health)。
+
+    与 :8100 控制面的 /health 同进程同事件循环,语义等同;单独开端口是为了
+    不暴露控制面路由。默认不启用,由 AGENT_NODE_HEALTH_PORT 打开(DinD 镜像设 80,
+    本地开发非 root 绑 80 会失败所以默认关闭)。
+    """
+
+    async def _ok(_request: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
+    app = web.Application()
+    app.router.add_get("/health", _ok)
+    return app
+
+
 async def _serve_apps(*, control_token: str) -> None:
     from configs import dify_config
 
@@ -305,15 +321,21 @@ async def _serve_apps(*, control_token: str) -> None:
             identity_forget=identity_forget,
         )
     )
+    health_runner = web.AppRunner(_build_health_app()) if dify_config.AGENT_NODE_HEALTH_PORT else None
     try:
         await control_runner.setup()
         bind_host = dify_config.AGENT_NODE_MODEL_PROXY_BIND_HOST or gateway_ip
         await proxy_runner.setup()
         await web.TCPSite(proxy_runner, bind_host, dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT).start()
         await web.TCPSite(control_runner, dify_config.AGENT_NODE_BIND_HOST, dify_config.AGENT_NODE_BIND_PORT).start()
+        if health_runner is not None:
+            await health_runner.setup()
+            await web.TCPSite(health_runner, "0.0.0.0", dify_config.AGENT_NODE_HEALTH_PORT).start()
         await asyncio.Event().wait()
     finally:
         try:
+            if health_runner is not None:
+                await health_runner.cleanup()
             await proxy_runner.cleanup()
         finally:
             await control_runner.cleanup()

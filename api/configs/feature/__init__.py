@@ -1418,6 +1418,10 @@ class AgentNodeConfig(BaseSettings):
         description="Port the Node Agent HTTP surface listens on",
         default=8100,
     )
+    AGENT_NODE_HEALTH_PORT: PositiveInt | None = Field(
+        description="Optional extra port serving only GET /health for platform liveness probes (行云 :80)",
+        default=None,
+    )
     AGENT_NODE_APPS_ROOT: str = Field(
         description="Host root for App data directories: {root}/{app_id}/{workspace,claude}",
         default="/data/agent-apps",

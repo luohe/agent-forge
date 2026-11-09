@@ -103,6 +103,7 @@ ENV EDITION=SELF_HOSTED \
     MODE=agent_node \
     PATH=/usr/local/node/bin:$PATH \
     AGENT_APP_IMAGE=agentforge-runner:local \
+    AGENT_NODE_HEALTH_PORT=80 \
     DB_TYPE=mysql \
     DB_PORT=3306 \
     DB_DATABASE=dify \
@@ -169,5 +170,5 @@ RUN mkdir -p /app/api/storage /data/agent-apps /data/dify-storage /var/lib/docke
  && chmod 777 /data/dify-storage /data/agent-apps \
  && chown -R dify:dify /app/api/storage
 
-EXPOSE 22 8100 8110
+EXPOSE 22 80 8100 8110
 ENTRYPOINT ["/bin/bash", "/app/bin/entrypoint.dind.sh"]
