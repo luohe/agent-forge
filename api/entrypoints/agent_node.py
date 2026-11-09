@@ -177,30 +177,48 @@ def build_node_app(
     return app
 
 
-def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
-    """Register this node online and beat its water-mark for the whole app lifetime.
+def _configure_database_session() -> None:
+    """TEMPORARY (agent-node-db-decouple): legacy DB consumers still in the process.
 
-    Without this the ``nodes`` table stays empty and the control plane's
-    ``PgNodeScheduler`` can never pick this node (the missing Task 8/9 wiring).
-    The sync engine is configured here so the registrar's ``asyncio.to_thread``
-    write has a session factory.
+    The model-proxy SQL resolvers and the node tool-call surface still read the
+    control-plane DB through the global ``SessionFactory``; they are removed by
+    the binding lazy-pull (Phase 2) and tool-call forwarding (Phase 3), after
+    which this engine setup — and the Node's DB credentials — go away.
     """
-    import redis.asyncio as aioredis
     from sqlalchemy import create_engine
 
     from configs import dify_config
-    from core.agent_sdk.adapters.pg_node_registrar import PgNodeRegistrar
-    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
-    from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
-    from core.db.session_factory import SessionFactory, configure_session_factory
+    from core.db.session_factory import configure_session_factory
 
     engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
     configure_session_factory(engine)
 
+
+def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
+    """Register this node online via the console API and beat its water-mark.
+
+    Without registration the ``nodes`` table stays empty and the control plane's
+    scheduler can never pick this node. Registration is one authenticated HTTP
+    call; the console owns every ``nodes`` write (ADR-1), so no DB engine is
+    created here.
+    """
+    import redis.asyncio as aioredis
+
+    from configs import dify_config
+    from core.agent_sdk.adapters.http_node_registrar import HttpNodeRegistrar
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
+
     heartbeat = Heartbeat(
         identity=NodeIdentity(node_id=node_id, internal_url=internal_url),
         redis_state=RedisRuntimeState(aioredis.from_url(_redis_url(dify_config))),
-        registrar=PgNodeRegistrar(session_factory=SessionFactory.create_session),
+        registrar=HttpNodeRegistrar(
+            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+            control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+        ),
         resource_sampler=lambda: sample_resources(apps_root),
     )
 
@@ -287,6 +305,8 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
 
 
 async def _serve_apps(*, control_token: str) -> None:
+    _configure_database_session()
+
     from configs import dify_config
 
     docker_client = create_docker_client()
