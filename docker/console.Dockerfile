@@ -120,6 +120,19 @@ ENV FLASK_APP=app.py \
     PYTHONIOENCODING=utf-8 \
     PATH=/usr/local/node/bin:$PATH
 
+# 平台(JDOS 行云)的「终端/目录/日志」经容器内 sshd 执行 Linux 命令,
+# 自定义镜像未装 sshd 时终端连不上(ConnectException: 拒绝连接 / Not authenticated)。
+# 安装并由 supervisord 拉起;host key 由 entrypoint 首启生成(幂等,见 docker/allinone/entrypoint.sh)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssh-server \
+ && mkdir -p /run/sshd \
+ && sed -i \
+      -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
+      -e 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' \
+      -e 's/^#\?PubkeyAuthentication.*/PubkeyAuthentication yes/' \
+      /etc/ssh/sshd_config \
+ && rm -rf /var/lib/apt/lists/*
+
 # ---- 业务专属重资产(置代码 COPY 之前:基础镜像不变时这些层一直吃缓存) ----
 # 注:控制面不装 claude-code CLI——Preview/Publish 的 Claude 进程都在 agent-node
 # 侧容器内(docker/agent-runner.Dockerfile),控制面 zero import claude_agent_sdk。
@@ -200,5 +213,6 @@ ARG COMMIT_SHA
 ENV COMMIT_SHA=${COMMIT_SHA}
 
 # 80=平台对外入口;3306/6379/5002 供另一台机上的 App Node 回连(平台需放行)
-EXPOSE 80 3306 6379 5002 5003
+# 22=平台管理面 ssh 通道(终端/目录/日志),平台内部直连,无需对外放行
+EXPOSE 22 80 3306 6379 5002 5003
 ENTRYPOINT ["/bin/bash", "/app/bin/entrypoint.sh"]

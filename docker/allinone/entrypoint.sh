@@ -95,4 +95,7 @@ export NGINX_CLIENT_MAX_BODY_SIZE=${NGINX_CLIENT_MAX_BODY_SIZE:-100M}
 envsubst '${NGINX_PORT} ${NGINX_CLIENT_MAX_BODY_SIZE} ${PLUGIN_DAEMON_UPSTREAM}' \
   < /app/nginx.conf.template > /app/nginx.conf
 
+# 平台终端通道:生成缺失的 sshd host key(幂等,已存在则跳过),供 supervisord 的 sshd 使用
+ssh-keygen -A >/dev/null 2>&1 || true
+
 exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/dify.conf
