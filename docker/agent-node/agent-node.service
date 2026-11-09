@@ -53,7 +53,6 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES \
   -e AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS \
   -e AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS \
-  -e AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY \
   -e SSRF_PROXY_ALL_URL \
   -e SSRF_PROXY_HTTP_URL \
   -e SSRF_PROXY_HTTPS_URL \
@@ -64,13 +63,6 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e REDIS_PORT \
   -e REDIS_PASSWORD \
   -e REDIS_DB \
-  -e DB_TYPE \
-  -e DB_HOST \
-  -e DB_PORT \
-  -e DB_USERNAME \
-  -e DB_PASSWORD \
-  -e DB_DATABASE \
-  -e DB_EXTRAS \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v ${AGENT_NODE_APPS_ROOT}:${AGENT_NODE_APPS_ROOT} \
   ${AGENT_NODE_IMAGE}
