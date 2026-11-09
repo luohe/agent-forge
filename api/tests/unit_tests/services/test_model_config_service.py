@@ -7,6 +7,7 @@ DB 走 sqlite_session 真 ORM，覆盖 CRUD/冲突/SSRF/删除防护三类引用
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.orm import Session
@@ -193,3 +194,39 @@ class TestSetActiveAndDeleteProtection:
         sqlite_session.flush()
         service.delete(TENANT_ID, row.id)
         assert sqlite_session.get(ModelConfig, row.id) is None
+
+
+class TestProbeContract:
+    """契约 §6：probe 直连 LiteLLM runtime 探测，litellm 出站全 mock。"""
+
+    def test_probe_llm_invokes_minimal_ping(self, service: ModelConfigService, monkeypatch: pytest.MonkeyPatch):
+        row = service.create(TENANT_ID, None, _payload())
+        captured: dict = {}
+
+        def fake_completion(**kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message={"content": "", "role": "assistant"}, finish_reason="stop")],
+                usage=None,
+                system_fingerprint=None,
+            )
+
+        import litellm
+
+        monkeypatch.setattr(litellm, "completion", fake_completion)
+        service.probe(TENANT_ID, row.id)
+
+        assert captured["model"] == "gpt-4o"
+        assert captured["custom_llm_provider"] == "openai"
+        assert captured["api_key"] == "sk-1"
+        assert captured["max_tokens"] == 1
+        assert captured["messages"] == [{"role": "user", "content": "ping"}]
+
+    def test_probe_missing_config_raises_not_found(self, service: ModelConfigService):
+        with pytest.raises(ModelConfigNotFoundError):
+            service.probe(TENANT_ID, "00000000-0000-0000-0000-000000000099")
+
+    def test_probe_tts_rejected_as_unprobable(self, service: ModelConfigService):
+        row = service.create(TENANT_ID, None, _payload(model_type=ModelType.TTS.value, name="tts-1", model="tts-voice"))
+        with pytest.raises(ValueError, match="does not support endpoint probing"):
+            service.probe(TENANT_ID, row.id)

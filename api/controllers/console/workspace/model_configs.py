@@ -35,8 +35,10 @@ from controllers.console.wraps import (
 )
 from core.db.session_factory import session_factory
 from core.model_config.entities import ModelConfigCreatePayload, ModelConfigUpdatePayload
+from core.tools.errors import ToolSSRFError
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.errors.invoke import InvokeError
 from libs.exception import BaseHTTPException
 from libs.login import login_required
 from models import Account
@@ -76,6 +78,12 @@ class ModelEndpointUnsafe(BaseHTTPException):
     error_code = "model_endpoint_unsafe"
     description = "The api_base endpoint failed SSRF validation."
     code = 422
+
+
+class ModelProviderUnavailable(BaseHTTPException):
+    error_code = "model_provider_unavailable"
+    description = "The upstream model provider call failed."
+    code = 502
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +332,35 @@ class ModelConfigApi(Resource):
                 }, 409
             service.delete(tenant_id, config_id)
             session.commit()
+        return SimpleResultResponse(result="success").model_dump(mode="json"), 200
+
+
+@console_ns.route("/workspaces/current/model-configs/<string:config_id>/validate", endpoint="model-config-validate")
+class ModelConfigValidateApi(Resource):
+    @console_ns.response(200, "Model config validated successfully", console_ns.models[SimpleResultResponse.__name__])
+    @setup_required
+    @login_required
+    @is_admin_or_owner_required
+    @_RBAC_MODEL_CONFIG
+    @account_initialization_required
+    @with_current_tenant_id
+    def post(self, tenant_id: str, config_id: str):
+        """契约 §6：用当前存储凭据做最小真实探测。结果不落库。
+
+        400 invalid_model_config / 422 model_endpoint_unsafe / 502 model_provider_unavailable
+        （message 透传 InvokeError 摘要）/ 404 model_config_not_found。
+        """
+        with session_factory.create_session() as session:
+            try:
+                ModelConfigService(session).probe(tenant_id, config_id)
+            except svc.ModelConfigNotFoundError as error:
+                raise ModelConfigNotFound(f"Model config not found: {error}") from error
+            except ToolSSRFError as error:
+                raise ModelEndpointUnsafe(str(error)) from error
+            except InvokeError as error:
+                raise ModelProviderUnavailable(str(error)) from error
+            except ValueError as error:
+                raise InvalidModelConfig(str(error) or "The model config is not valid.") from error
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 

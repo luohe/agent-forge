@@ -1,3 +1,5 @@
+import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +10,9 @@ from core.entities.provider_entities import ModelLoadBalancingConfiguration
 from core.model_manager import LBModelManager, ModelManager
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from models.model_config import ModelConfig
+from models.provider import ProviderType
 
 
 @pytest.fixture
@@ -94,3 +99,120 @@ def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LB
 
         config = lb_model_manager.fetch_next()
         assert config == config3
+
+
+class TestConfigLibraryDispatch:
+    """3.2 入口分流（ADR-5/7）：配置库命中 → 纯 ModelInstance；未命中 → 旧 ProviderManager 路径。"""
+
+    TENANT = "00000000-0000-0000-0000-0000000000a1"
+
+    @pytest.fixture(autouse=True)
+    def _stub_decrypt(self, monkeypatch: pytest.MonkeyPatch):
+        from core.model_config import encryption
+
+        monkeypatch.setattr(
+            encryption,
+            "decrypt_model_config",
+            lambda tenant_id, blob: encryption.ModelConfigSecrets(
+                api_key=json.loads(blob)["api_key"].removeprefix("enc:"),
+                extra_headers={k: v.removeprefix("enc:") for k, v in json.loads(blob).get("extra_headers", {}).items()},
+            ),
+        )
+
+    def _persist_config(
+        self,
+        sqlite_session,
+        *,
+        name: str = "glm-prod",
+        model: str = "GLM-5.2",
+        litellm_provider: str = "openai",
+        model_type: str = "llm",
+    ):
+        row = ModelConfig(
+            tenant_id=self.TENANT,
+            name=name,
+            model_type=model_type,
+            litellm_provider=litellm_provider,
+            model=model,
+            api_base=None,
+            encrypted_config=json.dumps({"api_key": "enc:sk-live", "extra_headers": {}}),
+            is_active=True,
+            default_model_parameters=None,
+            model_info=None,
+        )
+        sqlite_session.add(row)
+        sqlite_session.commit()
+        return row
+
+    def test_hit_builds_config_bundle_instance(self, sqlite_session) -> None:
+        self._persist_config(sqlite_session)
+        provider_manager = MagicMock()
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_model_instance(self.TENANT, "openai", ModelType.LLM, "GLM-5.2")
+
+        provider_manager.get_provider_model_bundle.assert_not_called()
+        assert isinstance(instance.model_type_instance, LargeLanguageModel)
+        assert instance.model_type_instance.provider == "openai"
+        assert instance.model_name == "GLM-5.2"
+        assert instance.credentials["api_key"] == "sk-live"
+        assert instance.provider_model_bundle.configuration.using_provider_type is ProviderType.CUSTOM
+        assert instance.load_balancing_manager is None
+
+    def test_name_exact_match_resolves(self, sqlite_session) -> None:
+        self._persist_config(sqlite_session, name="alias-prod", model="GLM-5.2")
+        provider_manager = MagicMock()
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_model_instance(self.TENANT, "openai", ModelType.LLM, "alias-prod")
+
+        assert instance.model_name == "GLM-5.2"
+
+    def test_miss_falls_back_to_provider_manager(self, sqlite_session) -> None:
+        provider_manager = MagicMock()
+        bundle = MagicMock()
+        bundle.configuration.provider.provider = "legacy-plugin"
+        bundle.configuration.tenant_id = self.TENANT
+        bundle.configuration.model_settings = []
+        bundle.model_type_instance.model_type = ModelType.LLM
+        bundle.configuration.get_current_credentials = MagicMock(return_value={"api_key": "legacy"})
+        provider_manager.get_provider_model_bundle.return_value = bundle
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_model_instance(self.TENANT, "legacy-plugin", ModelType.LLM, "gpt-4")
+
+        provider_manager.get_provider_model_bundle.assert_called_once()
+        assert instance.credentials == {"api_key": "legacy"}
+
+    def test_ambiguous_multi_match_falls_back(self, sqlite_session) -> None:
+        self._persist_config(sqlite_session, name="one", model="GLM-5.2")
+        self._persist_config(sqlite_session, name="two", model="GLM-5.2")
+        provider_manager = MagicMock()
+        bundle = MagicMock()
+        bundle.configuration.provider.provider = "openai"
+        bundle.configuration.tenant_id = self.TENANT
+        bundle.configuration.model_settings = []
+        bundle.model_type_instance.model_type = ModelType.LLM
+        bundle.configuration.get_current_credentials = MagicMock(return_value={"api_key": "legacy"})
+        provider_manager.get_provider_model_bundle.return_value = bundle
+        manager = ModelManager(provider_manager)
+
+        manager.get_model_instance(self.TENANT, "openai", ModelType.LLM, "GLM-5.2")
+
+        provider_manager.get_provider_model_bundle.assert_called_once()
+
+    def test_default_model_redirects_through_config_library(self, sqlite_session) -> None:
+        self._persist_config(sqlite_session, name="glm-prod", model="GLM-5.2")
+        provider_manager = MagicMock()
+        provider_manager.get_default_model.return_value = SimpleNamespace(
+            provider=SimpleNamespace(provider="openai"),
+            model="glm-prod",
+            model_type=ModelType.LLM,
+        )
+        manager = ModelManager(provider_manager)
+
+        instance = manager.get_default_model_instance(self.TENANT, ModelType.LLM)
+
+        provider_manager.get_provider_model_bundle.assert_not_called()
+        assert isinstance(instance.model_type_instance, LargeLanguageModel)
+        assert instance.model_name == "GLM-5.2"

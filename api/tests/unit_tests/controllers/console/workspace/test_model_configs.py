@@ -17,7 +17,10 @@ from controllers.console.workspace.model_configs import (
     ModelConfigDisableApi,
     ModelConfigEnableApi,
     ModelConfigListApi,
+    ModelConfigValidateApi,
 )
+from core.tools.errors import ToolSSRFError
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from services.model_config_service import (
     ModelConfigNameConflictError,
     ModelConfigNotFoundError,
@@ -282,3 +285,63 @@ class TestEnableDisableApi:
                 method(api, "tenant-1", "cfg-1")
         assert excinfo.value.code == 404
         assert excinfo.value.error_code == "model_config_not_found"
+
+
+class TestValidateApi:
+    """契约 §6：探测端点错误矩阵（200/400/422/502/404）。"""
+
+    def _method(self, app: Flask):
+        api = ModelConfigValidateApi()
+        return api, unwrap(api.post)
+
+    def test_validate_success_returns_200(self, app: Flask, service_mock: MagicMock):
+        api, method = self._method(app)
+        svc = service_mock.return_value
+
+        with app.test_request_context("/"):
+            result, status = method(api, "tenant-1", "cfg-1")
+
+        assert status == 200
+        assert result["result"] == "success"
+        svc.probe.assert_called_once_with("tenant-1", "cfg-1")
+
+    def test_validate_missing_raises_404(self, app: Flask, service_mock: MagicMock):
+        api, method = self._method(app)
+        service_mock.return_value.probe.side_effect = ModelConfigNotFoundError("cfg-x")
+
+        with app.test_request_context("/"):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-x")
+        assert excinfo.value.code == 404
+        assert excinfo.value.error_code == "model_config_not_found"
+
+    def test_validate_unprobable_type_raises_400(self, app: Flask, service_mock: MagicMock):
+        api, method = self._method(app)
+        service_mock.return_value.probe.side_effect = ValueError("model type tts does not support endpoint probing")
+
+        with app.test_request_context("/"):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-1")
+        assert excinfo.value.code == 400
+        assert excinfo.value.error_code == "invalid_model_config"
+
+    def test_validate_ssrf_rejected_raises_422(self, app: Flask, service_mock: MagicMock):
+        api, method = self._method(app)
+        service_mock.return_value.probe.side_effect = ToolSSRFError("Outbound URL contains a non-public IP address")
+
+        with app.test_request_context("/"):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-1")
+        assert excinfo.value.code == 422
+        assert excinfo.value.error_code == "model_endpoint_unsafe"
+
+    def test_validate_upstream_failure_raises_502(self, app: Flask, service_mock: MagicMock):
+        api, method = self._method(app)
+        service_mock.return_value.probe.side_effect = InvokeAuthorizationError("Incorrect API key provided")
+
+        with app.test_request_context("/"):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-1")
+        assert excinfo.value.code == 502
+        assert excinfo.value.error_code == "model_provider_unavailable"
+        assert "Incorrect API key provided" in excinfo.value.description

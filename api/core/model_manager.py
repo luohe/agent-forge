@@ -13,12 +13,15 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
+from core.db.session_factory import session_factory
 from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import ModelLoadBalancingConfiguration
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError
+from core.model_config.entities import SUPPORTED_LITELLM_PROVIDERS
 from core.model_context import get_credit_usage_metadata
+from core.model_runtime_litellm.bundle import build_model_config_bundle, resolve_model_config_row
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
 from extensions.ext_redis import redis_client
@@ -923,6 +926,18 @@ class ModelManager:
         if not provider:
             return self.get_default_model_instance(tenant_id, model_type)
 
+        # 配置库入口分流（ADR-5/7）：provider 解释为 litellm_provider，model 按条目
+        # name 精确优先、再按 model 列唯一活跃条目匹配；未命中 → 旧 ProviderManager 路径。
+        config_library_instance = self._get_config_library_model_instance(
+            tenant_id=tenant_id,
+            provider=provider,
+            model_type=model_type,
+            model=model,
+            request_metadata=self._resolve_request_metadata(request_metadata),
+        )
+        if config_library_instance is not None:
+            return config_library_instance
+
         provider_model_bundle = self._provider_manager.get_provider_model_bundle(
             tenant_id=tenant_id, provider=provider, model_type=model_type
         )
@@ -944,6 +959,31 @@ class ModelManager:
         if self._enable_credentials_cache:
             self._credentials_cache[cred_cache_key] = deepcopy(ret.credentials)
         return ret
+
+    @staticmethod
+    def _get_config_library_model_instance(
+        *,
+        tenant_id: str,
+        provider: str,
+        model_type: ModelType,
+        model: str,
+        request_metadata: Mapping[str, object] | None,
+    ) -> ModelInstance | None:
+        """配置库命中 → `(bundle, credentials)` 装配的纯 ModelInstance（无 quota/LB）。
+
+        配置条目天然 CUSTOM 语义且不挂 LB，凭据在构建时解密后直接交给 ModelInstance，
+        不进 ProviderManager 凭据缓存。
+        """
+        if provider not in SUPPORTED_LITELLM_PROVIDERS:
+            return None
+        with session_factory.create_session() as session:
+            row = resolve_model_config_row(
+                session, tenant_id=tenant_id, litellm_provider=provider, model_type=model_type, model=model
+            )
+            if row is None:
+                return None
+            bundle, credentials = build_model_config_bundle(row=row)
+        return ModelInstance(cast(ProviderModelBundle, bundle), row.model, credentials, request_metadata)
 
     def get_default_provider_model_name(self, tenant_id: str, model_type: ModelType) -> tuple[str | None, str | None]:
         """

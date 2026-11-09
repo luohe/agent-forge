@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from core.helper.ssrf_proxy import validate_outbound_url
 from core.model_config import encryption
 from core.model_config.entities import ModelConfigCreatePayload, ModelConfigUpdatePayload
+from core.model_runtime_litellm.bundle import build_model_config_bundle
 from core.tools.errors import ToolSSRFError
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import AgentConfigDraft, AgentConfigSnapshot
@@ -152,6 +153,23 @@ class ModelConfigService:
         row.is_active = active
         self._session.flush()
         return row
+
+    def probe(self, tenant_id: str, config_id: str) -> None:
+        """契约 §6 探测：用当前存储凭据对端点做最小真实调用。
+
+        探测函数即 `LiteLLMModelRuntime.validate_model_credentials`（LLM 一发 ping /
+        embedding 短文本 / rerank 单对）；结果不落库。错误语义交给 controller 映射：
+        解密失败 / 不支持的模型类型 → ValueError 族（400）；上游失败 → graphon InvokeError
+        族（502）；api_base SSRF 拒 → ToolSSRFError（422）。
+        """
+        row = self.get_config(tenant_id, config_id)
+        bundle, _ = build_model_config_bundle(row=row)
+        bundle.model_type_instance.model_runtime.validate_model_credentials(
+            provider=row.litellm_provider,
+            model_type=ModelType(row.model_type),
+            model=row.model,
+            credentials={},
+        )
 
     def delete(self, tenant_id: str, config_id: str) -> None:
         row = self.get_config(tenant_id, config_id)

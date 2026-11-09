@@ -1,14 +1,20 @@
 import logging
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+
 if TYPE_CHECKING:
     from models.account import Account
 
+from core.db.session_factory import session_factory
 from core.entities.model_entities import ModelWithProviderEntity, ProviderModelWithStatusEntity
+from core.model_config.entities import SUPPORTED_LITELLM_PROVIDERS
+from core.model_runtime_litellm.bundle import resolve_model_config_row
 from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_factory, create_plugin_provider_manager
 from core.provider_manager import ProviderManager
+from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
-from models.provider import ProviderType
+from models.provider import ProviderType, TenantDefaultModel
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,
     CustomConfigurationStatus,
@@ -511,6 +517,43 @@ class ModelProviderService:
         """
         model_type_enum = ModelType(model_type)
 
+        # 配置库默认模型语义重定向（ADR-7）：tenant_default_models 表不变，
+        # provider_name=litellm_provider、model_name=配置条目 name。
+        with session_factory.create_session() as session:
+            default_row = session.scalar(
+                select(TenantDefaultModel).where(
+                    TenantDefaultModel.tenant_id == tenant_id,
+                    TenantDefaultModel.model_type == model_type_enum,
+                )
+            )
+            if default_row and default_row.provider_name not in SUPPORTED_LITELLM_PROVIDERS:
+                default_row = None
+            config_row = (
+                resolve_model_config_row(
+                    session,
+                    tenant_id=tenant_id,
+                    litellm_provider=default_row.provider_name,
+                    model_type=model_type_enum,
+                    model=default_row.model_name,
+                )
+                if default_row
+                else None
+            )
+        if default_row and config_row is not None:
+            if config_row is not None:
+                return DefaultModelResponse(
+                    model=config_row.name,
+                    model_type=model_type_enum,
+                    provider=SimpleProviderEntityResponse(
+                        tenant_id=tenant_id,
+                        provider=default_row.provider_name,
+                        label=I18nObject(en_US=config_row.name),
+                        icon_small=None,
+                        supported_model_types=[model_type_enum],
+                    ),
+                )
+            # 条目被删/停用 → 回落旧路径（大概率返回 None，自然降级）。
+
         try:
             result = self._get_provider_manager(tenant_id).get_default_model(
                 tenant_id=tenant_id, model_type=model_type_enum
@@ -545,6 +588,41 @@ class ModelProviderService:
         :return:
         """
         model_type_enum = ModelType(model_type)
+
+        # 配置库默认模型语义重定向（ADR-7）：白名单 provider 的 model 解释为配置条目
+        # name，校验条目存在后直接 upsert tenant_default_models（表结构不变）。
+        if provider in SUPPORTED_LITELLM_PROVIDERS:
+            with session_factory.create_session() as session:
+                config_row = resolve_model_config_row(
+                    session,
+                    tenant_id=tenant_id,
+                    litellm_provider=provider,
+                    model_type=model_type_enum,
+                    model=model,
+                )
+                if config_row is None:
+                    raise ValueError(f"Model config {provider}/{model} does not exist.")
+                default_row = session.scalar(
+                    select(TenantDefaultModel).where(
+                        TenantDefaultModel.tenant_id == tenant_id,
+                        TenantDefaultModel.model_type == model_type_enum,
+                    )
+                )
+                if default_row:
+                    default_row.provider_name = config_row.litellm_provider
+                    default_row.model_name = config_row.name
+                else:
+                    session.add(
+                        TenantDefaultModel(
+                            tenant_id=tenant_id,
+                            model_type=model_type_enum,
+                            provider_name=config_row.litellm_provider,
+                            model_name=config_row.name,
+                        )
+                    )
+                session.commit()
+            return
+
         self._get_provider_manager(tenant_id).update_default_model_record(
             tenant_id=tenant_id, model_type=model_type_enum, provider=provider, model=model
         )
