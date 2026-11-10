@@ -363,8 +363,6 @@ marker 不落 → 下次启动自动重灌(dump 表条自带 DROP TABLE,重复�
 redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/data/agent-apps`
 (挂持久卷解决,不走备份链路)。
 
-仓内 `docker/bin/mysql-backup.sh` 是 compose/自托管形态的本地盘备份工具,与行云路径无关。
-
 ## 附:本方案涉及的仓库资产
 
 | 资产 | 说明 |
