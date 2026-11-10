@@ -30,7 +30,10 @@ function ProviderSelect({ value, disabled, onValueChange }: ProviderSelectProps)
       <div className="flex items-center gap-2">
         <Select value={value} disabled={disabled} onValueChange={next => next && onValueChange(next)}>
           <SelectTrigger className="w-full" id="model-config-provider">
-            <SelectValue placeholder={t(($) => $['modelConfig.form.provider'], { ns: 'common' })} />
+            {/* base-ui 的 Select.Value 默认渲染原始 value（"openai"），需显式映射到 label */}
+            <SelectValue placeholder={t(($) => $['modelConfig.form.provider'], { ns: 'common' })}>
+              {(next: string | null) => modelProviderOption(next ?? '')?.label ?? next}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {MODEL_PROVIDER_OPTIONS.map(option => (

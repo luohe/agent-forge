@@ -108,6 +108,17 @@ describe('ModelConfigForm', () => {
     expect(mocks.validateMutateAsync).toHaveBeenCalledWith('mc-1')
   })
 
+  it('shows option labels (not raw values) in the provider and model type triggers', () => {
+    render(<ModelConfigForm entry={null} defaultModelType="llm" onClose={vi.fn()} />)
+
+    // Page Feedback 回归：base-ui Select.Value 默认渲染原始 value，需显式映射 label，
+    // 否则触发器直接露出 "openai"/"llm"
+    expect(document.getElementById('model-config-provider')).toHaveTextContent('OpenAI')
+    expect(document.getElementById('model-config-provider')?.textContent).not.toContain('openai')
+    expect(document.getElementById('model-config-type')).toHaveTextContent('common.modelConfig.types.llm')
+    expect(document.getElementById('model-config-type')?.textContent).not.toBe('llm')
+  })
+
   it('rejects an invalid api_base URL', async () => {
     const user = userEvent.setup()
     render(<ModelConfigForm entry={null} defaultModelType="llm" onClose={vi.fn()} />)

@@ -44,7 +44,11 @@ import {
   useValidateModelConfig,
 } from '@/service/use-model-configs'
 import EndpointFields from './endpoint-fields'
-import { MODEL_CONFIG_TYPES, MODEL_CONFIG_TYPE_LABEL_KEYS } from './model-config-types'
+import {
+  MODEL_CONFIG_TYPE_LABEL_KEYS,
+  MODEL_CONFIG_TYPES,
+  modelConfigTypeLabelKey,
+} from './model-config-types'
 import ModelInfoFields from './model-info-fields'
 import ProviderSelect from './provider-select'
 import { modelProviderOption } from './provider-options'
@@ -273,7 +277,11 @@ function ModelConfigForm({ entry, defaultModelType, onClose }: ModelConfigFormPr
                       onValueChange={next => next && setModelType(next as ModelConfigModelType)}
                     >
                       <SelectTrigger className="w-full" id="model-config-type">
-                        <SelectValue />
+                        {/* base-ui 的 Select.Value 默认渲染原始 value（"llm"），需显式映射到 i18n label */}
+                        <SelectValue>
+                          {(next: string | null) =>
+                            t(($) => $[modelConfigTypeLabelKey(next ?? 'llm')], { ns: 'common' })}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {MODEL_CONFIG_TYPES.map(type => (
