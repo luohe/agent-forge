@@ -230,6 +230,12 @@ class DockerAppRuntime:
         spec: dict[str, Any] = {
             "image": self._image,
             "name": f"agentforge-{key.app_id}-{key.role.value}",
+            # 行云构建平台会往镜像里注入自己的 ENTRYPOINT(实测为
+            # `chmod +x /home/admin/clean_export.sh && sh … && <原 entrypoint>`,
+            # JDOS 报警小助手系惯例;clean_export.sh 不存在时 && 链短路,容器秒退)。
+            # 旧 docker import 链的镜像 config 由我们自写、无此注入;pull 化后必须
+            # 在 create 时显式覆盖回业务入口(2026-11-11 行云实踩,runner 循环秒死)。
+            "entrypoint": ["/bin/bash", "/app/api/docker/entrypoint.sh"],
             "detach": True,
             "user": f"{_CONTAINER_UID}:{_CONTAINER_UID}",
             "read_only": False,
