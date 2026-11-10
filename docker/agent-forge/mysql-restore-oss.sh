@@ -41,7 +41,7 @@ s3 = boto3.client(
     aws_secret_access_key=os.environ["JDCLOUD_OSS_SECRET_KEY"],
 )
 
-# 与 mysql-backup-oss.sh 同口径:共享桶下所有对象限定 JDCLOUD_OSS_PATH 前缀
+# 与 mysql-backup-oss.sh 同口径:独享桶 agent-forge,对象落桶顶层(无 JDCLOUD_OSS_PATH)
 prefix = os.environ.get("JDCLOUD_OSS_PATH", "").strip("/")
 base = f"{prefix}/mysql-backup" if prefix else "mysql-backup"
 

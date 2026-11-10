@@ -105,9 +105,10 @@ class JDCloudOSSStorage(BaseStorage):
         try:
             self.client.delete_object(Bucket=self.bucket_name, Key=key)
         except ClientError as ex:
-            # 共享桶(dada-fe)授权只有读/写,DeleteObject 一律 403(2026-11-09 实测)。
+            # 独享桶 agent-forge 授权只有读/写,DeleteObject 一律 403(2026-11-09 实测)。
             # 降级为告警并视为删除成功,保证删文件/重建索引/知识库清理等业务链路不报错;
-            # 孤儿对象全部落在 JDCLOUD_OSS_PATH 前缀内,桶侧补权后按前缀批量清理即可。
+            # 孤儿对象留在桶内(对象按 privkeys/、mysql-backup/ 等目录自组织),桶侧补权后
+            # 按目录批量清理即可。
             # ⚠ 临时兜底:桶侧补授 s3:DeleteObject 后应回滚本分支(退出条件见 runbook §7.14)。
             err = ex.response.get("Error", {})
             status = ex.response.get("ResponseMetadata", {}).get("HTTPStatusCode")

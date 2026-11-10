@@ -83,7 +83,7 @@ s3 = boto3.client(
     aws_secret_access_key=os.environ["JDCLOUD_OSS_SECRET_KEY"],
 )
 
-# 共享桶(dada-fe)纪律:我方所有对象必须落在 JDCLOUD_OSS_PATH 前缀下,不得碰桶内其他目录
+# 独享桶 agent-forge:对象落桶顶层(无 JDCLOUD_OSS_PATH),按 mysql-backup/、privkeys/ 等目录自组织
 prefix = os.environ.get("JDCLOUD_OSS_PATH", "").strip("/")
 base = f"{prefix}/mysql-backup" if prefix else "mysql-backup"
 
@@ -110,7 +110,7 @@ for old in stale:
         s3.delete_object(Bucket=bucket, Key=old)
         print(f"[mysql-backup] 轮替删除 {old}")
     except ClientError as e:
-        # 共享桶授权可能只有读/写没有删(2026-11-09 dada-fe 实测 DeleteObject 403):
+        # OSS 桶侧授权只有读/写没有删(2026-11-09 实测 DeleteObject 403):
         # 降级为告警不阻塞每日备份;备份只增不减,需桶侧补授 DeleteObject 或人工清理
         code = e.response.get("Error", {}).get("Code")
         print(f"[mysql-backup] 轮替删除 {old} 被拒({code},非致命):备份将只增不减")
