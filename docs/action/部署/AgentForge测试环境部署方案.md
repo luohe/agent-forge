@@ -1,13 +1,16 @@
 # AgentForge 测试环境部署 Runbook(平台单实例应用 / 全内嵌单容器)
 
-> 状态:v4 实测版(2026-11-08)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
+> 状态:v5(2026-11-10,db-decouple 版)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
 > 构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
+> 2026-11-10 变更(agent-node-db-decouple 合入 main,aec64a6d):Node 与控制台 DB/存储解耦——
+> 节点不再直连 MySQL、不解租户私钥、不配对象存储;注册/凭据下发/工具调用/登录转发全部改走
+> console 中继(新增必填 AGENT_NODE_CONTROL_PLANE_URL,空则节点拒绝启动)。
 > 适用:50 人规模测试环境;行云部署直接拉起平台构建的全内嵌单镜像,**部署即完成,无人工建库步骤**
 > 前置决策:放弃 DongDB 直连(agent_forge_ndev 账号无 DDL 权限,短期待平台方开通后可平迁,应用层零改动)
 >
 > 形态说明:行云部署只有「选镜像→部署」一步,无法执行 compose 数据层步骤,
 > 故采用**全内嵌单容器**:mysqld + redis + weaviate + plugin_daemon 与 nginx/api/web/worker/beat
-> 同容器由 supervisord 拉起,首启自动初始化(mysql 数据目录、双库、138 表 flask migration、
+> 同容器由 supervisord 拉起,首启自动初始化(mysql 数据目录、双库、139 表 flask migration、
 > 13 表 daemon AutoMigrate)。重资产沉到平台「基础镜像构建」产出的自定义基础镜像
 > (agentforge-images 仓根 `Dockerfile`),应用镜像(本仓根 `Dockerfile`)只做薄层重建。
 > `docker/docker-compose.platform.yaml` 保留为「自有机器 compose 部署」备选,本 runbook 不展开。
@@ -33,7 +36,7 @@
 | 角色 | 位置 | 跑什么 |
 |---|---|---|
 | 控制面 | 行云部署实例(分组容器数=1) | 全内嵌单容器:nginx(80)+api+web+worker+beat+mysqld+redis+weaviate+plugin_daemon+squid(SSRF 出站代理,127.0.0.1:3128) |
-| App Node | 独立机器 8C/16G ≥100G | systemd agent-node + 每 App 一个容器(同镜像,回连控制面实例内网 IP 的 3306/6379/5002) |
+| App Node | 独立机器 8C/16G ≥100G | systemd agent-node + 每 App 一个容器(同镜像,回连控制面实例内网 IP 的 6379/5002 + nginx :80 console 中继;db-decouple 后回连不再需要 3306) |
 
 ---
 
@@ -173,7 +176,7 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 |---|---|
 | 检查方式 | URL 检查 |
 | URL | `/health`(nginx 直通 api 健康端点) |
-| 启动延迟 | **≥180s**(首启要跑 mysql 初始化+138 表 migration,约 1~3 分钟,见 §7.4) |
+| 启动延迟 | **≥180s**(首启要跑 mysql 初始化+139 表 migration,约 1~3 分钟,见 §7.4) |
 
 **4.3 配置管理 → 配置文件(主入口,2026-11-09 定稿)**
 
@@ -190,10 +193,9 @@ PLUGIN_DAEMON_KEY=<值4>
 PLUGIN_DIFY_INNER_API_KEY=<值5>
 WEAVIATE_API_KEY=<值6>
 AGENT_NODE_CONTROL_TOKEN=<值7>
-# --- 对象存储(§4.7;共享桶 dada-fe,全部对象限定 agent-forge/ 前缀) ---
+# --- 对象存储(§4.7;独享桶 agent-forge,对象落桶顶层,不设前缀) ---
 STORAGE_TYPE=jdcloud-oss
-JDCLOUD_OSS_BUCKET_NAME=dada-fe
-JDCLOUD_OSS_PATH=agent-forge
+JDCLOUD_OSS_BUCKET_NAME=agent-forge
 JDCLOUD_OSS_REGION=cn-north-1
 JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
 JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
@@ -217,19 +219,19 @@ JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 
 **4.6 网络放行**
 
-- 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)
-- 内部:**3306 / 6379 / 5002** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口)
-- 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;console 与 node 两组都要)
+- 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)。**db-decouple 后 :80 同时是 App Node 的 console 中继入口**(`/console/api/agent-nodes/*`,CONTROL_TOKEN Bearer 鉴权),node 机器必须可达
+- 内部:**6379 / 5002** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口)。~~3306~~ 已移除(db-decouple:节点不再直连控制面 DB)
+- 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**仅 console 组需要**,db-decouple 后 node 不接触对象存储)
 
 **4.7 对象存储(京东云 OSS,2026-11-09 定稿,取代 `/app/api/storage` 持久卷)**
 
 文件态(上传文件/知识库源文档/`privkeys/<tenant>/` RSA 私钥)不落本地卷,
-走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);console 与 node 两组
-同 bucket 同源,privkeys 无需跨实例同步。桶用团队共享的 **dada-fe**(不再自建独享桶),
-**纪律:我方一切对象必须落在 `agent-forge/` 前缀下**(由 `JDCLOUD_OSS_PATH=agent-forge`
-拼 key),不得操作桶内其他目录;桶侧 key 只有读/写权限,DeleteObject 403(影响与
-应对见 §7.14)。所需的 7 条 KV 已并入两组配置文件(§4.3 console、§5.1 node 的内容
-块里已列出,此处不再单独维护)。
+走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);**仅 console 组配置**——
+db-decouple 后 node 不再解密租户凭据(凭据由 console 解密后经 CONTROL_TOKEN 通道下发),
+privkeys 跨实例同步问题一并消失。桶用独享桶 **agent-forge**,对象直接落桶顶层
+(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`);桶侧 key
+只有读/写权限,DeleteObject 403(影响与应对见 §7.14)。所需的 6 条 KV 已并入 console
+配置文件(§4.3 的内容块里已列出,此处不再单独维护;node 侧 db-decouple 后不配存储)。
 
 OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
 (App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
@@ -252,35 +254,27 @@ rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 共用同一个 loader
 `docker/agent-forge/load-env-file.sh`;优先级同样 env KV > 配置文件 > 兜底派生),
-内容贴入以下 17 行。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
+内容贴入以下 7 个 KV。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
 AGENT_NODE_ID=node-1
 # --- 控制面回连(控制面也建议绑内网 LB,迁址只改 LB 后端) ---
-DB_TYPE=mysql
-DB_HOST=<控制面域名或IP>
-DB_PORT=3306
-DB_USERNAME=dify
-DB_PASSWORD=<值2>
 REDIS_HOST=<控制面域名或IP>
 REDIS_PASSWORD=<值3>
 PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
+# --- console 中继(必填,空则节点拒绝启动;注册/凭据绑定拉取/工具调用/登录转发全走它) ---
+# 经 nginx :80 直通 /console/api,无需单独对 node 放 api :5001;末尾不带路径
+AGENT_NODE_CONTROL_PLANE_URL=http://<控制面域名或IP>
 # --- 控制通道(必填,空则节点拒绝启动;与 §4.3 同一个值7) ---
 AGENT_NODE_CONTROL_TOKEN=<值7>
-# --- 对象存储(§4.7;共享桶 + 前缀同 §4.3) ---
-STORAGE_TYPE=jdcloud-oss
-JDCLOUD_OSS_BUCKET_NAME=dada-fe
-JDCLOUD_OSS_PATH=agent-forge
-JDCLOUD_OSS_REGION=cn-north-1
-JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
-JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
-JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 ```
 
-(DB_DATABASE 默认即 dify、REDIS_PORT 默认即 6379,不写;DB_TYPE 默认 postgresql、
-必须显式,已在上文块中。)书写规则同 §4.3。**自愈保留**:`AGENT_NODE_INTERNAL_URL`
+(REDIS_PORT 默认即 6379 不写。**db-decouple(2026-11-10,v5)起 DB_*/STORAGE 类键
+整组移除**:节点不再直连控制面 MySQL(注册/凭据/工具调用/登录转发走 CONTROL_PLANE_URL
+中继)、不再解密租户私钥(不配对象存储、不挂 privkeys),环境里的残留旧值应清理,
+尤其含 DB 密码的)书写规则同 §4.3。**自愈保留**:`AGENT_NODE_INTERNAL_URL`
 **不进文件**,由 entrypoint 取容器自身 IP 实时计算 —— 行云重建换 IP 后注册 upsert
 自动刷 nodes 表,零人工;若分组绑了内网 LB(:8100),才把
 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 写进文件覆盖派生。
@@ -300,7 +294,12 @@ hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身�
 `:8100/health` 200;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
 
 ❗ 遗留(部署走通后再做):本地持久卷 `/var/lib/docker`、`/data/agent-apps`(node;挂了卷的分组容器数必须=1)。
-privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面同 bucket 同源,无需同步。
+privkeys/上传文件只存在于控制面侧 OSS(见 §4.7);db-decouple 后 node 无存储同步诉求。
+
+**发布顺序(db-decouple 后的硬约束)**:console 实例先升级(提供 `/console/api/agent-nodes/*`
+注册/绑定/中继端点),确认 `/health` 绿、且新栈能注册成功后再滚动 node——node 启动即向
+CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。反方向(node 先升)
+更不成立:新 node 无 DB_* 兜底,连注册都过不去。
 
 ---
 
@@ -309,7 +308,7 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 | # | 检查 | 通过标准 |
 |---|---|---|
 | 1 | 实例健康 | 健康检查 `/health` 转绿 |
-| 2 | 表总数 | `mysql -h<实例IP> -udify -p<值2>` 查 `dify` 138 张 + `dify_plugin` 13 张 |
+| 2 | 表总数 | `mysql -h<实例IP> -udify -p<值2>` 查 `dify` 139 张 + `dify_plugin` 13 张 |
 | 3 | `http://<实例>/install` | 可注册管理员并登录 |
 | 4 | 建 App 发消息 | 实例日志无 ERROR |
 | 5 | 知识库检索 | 上传文档后检索返回 chunk 引用 |
@@ -325,7 +324,7 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**构建机 base 镜像 corepack=0.16.0 老版本不认识 `COREPACK_NPM_REGISTRY`(0.20+ 才支持)→ 已彻底绕开 corepack,webbuild 直接 `npm install -g pnpm@11.17.0` 与 package.json packageManager 同版**(第八轮实锤);**pnpm 11 供应链 policy(pnpm-workspace.yaml 的 `minimumReleaseAge`/`trustPolicy`/`resolutionMode=time-based`)cold install 时要读 npm metadata 逐版本 `time` 字段,京东内网源把该字段裁掉报 `TRUST_DOWNGRADE` → freeze 装时已加 `--trust-lockfile` 直接信任仓内已提交的 lockfile**(第九轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。**devEngines.runtime 触发 pnpm 拉 node 二进制时默认走 nodejs.org,构建机连通性抽奖(2026-11-09 两度 ETIMEDOUT)→ 已在 webbuild 阶段容器内 `.npmrc` 写入 `node-mirror:release=https://npm.m.jd.com/mirrors/node/`(目录结构与 nodejs.org/download/release 同构,tarball+SHASUMS 实测 200),engines 门禁语义保留**。
 4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
 5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到配置文件 `/etc/agentforge/env`(§4.3)。分组容器数=1 是硬约束,多副本=数据直接分裂。
-6. **App Node 回连端口裸奔依赖安全组**:3306/6379/5002 必须只放行 App Node 机器;生产不可接受此形态。
+6. **App Node 回连端口裸奔依赖安全组**:6379/5002 必须只放行 App Node 机器(db-decouple 起 3306 不再需要,可收口);node 另经 :80 调 console `/console/api/agent-nodes/*`(CONTROL_TOKEN 鉴权),该面与 web 同源不宜只对 node 缩白名单,靠 token 强度兜底。生产不可接受此形态。
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
 8. **共享失败域**:全部进程同容器,容器崩溃=全站不可用;数据层升级只能随镜像整体滚动。测试环境接受,生产需拆分。
 9. **将来回迁 DongDB**:拿 DDL 权限后把 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过)写进配置文件 `/etc/agentforge/env`,内嵌 mysqld 空转可忽略,应用零改动。
@@ -333,15 +332,16 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
 13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → bootstrap 非零且 `autorestart=false` 不再拉起、marker 不落、api 永远不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。
-14. **dada-fe 共享桶纪律与删权限(2026-11-09 实测)**:桶是团队共享,授权 key 全桶有效,**我方一切对象必须限定 `agent-forge/` 前缀**(配置键 `JDCLOUD_OSS_PATH=agent-forge`,备份脚本与存储驱动都按它拼 key),不得读写桶内其他目录。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留前缀内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按前缀批量清孤儿对象,另顺手清调试残留的 `agent-forge/.ak-probe`。
+14. **agent-forge 独享桶与删权限(2026-11-09 实测,2026-11-10 改独享桶)**:桶为独享桶 **agent-forge**,对象直接落桶顶层(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`)。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留桶内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按目录批量清孤儿对象,另顺手清调试残留的 `.ak-probe*`(如 `.ak-probe`、`.ak-probe-verify-*`)。
 15. **weaviate memberlist 无私网 IP(2026-11-09 实测)**:行云容器 IP 若在 11.x 段(非 RFC1918 私网段),weaviate 自动探测 advertise 地址报 `No private IP address found`,三次重试后 FATAL、向量库整个起不来(但 `/health` 不会因此变红,知识库写入/检索才暴雷)。`start-weaviate.sh` 已改为默认取容器自身 IP(`hostname -i`)显式作 `CLUSTER_HOSTNAME`,取不到退 `127.0.0.1`;仍可经 `WEAVIATE_CLUSTER_HOSTNAME` env 覆盖。是否发作取决于重建后 pod 分到的网段,属部署运气,勿以一次启动成功论安危。
+16. **mysql 客户端调脚本别带 `--no-defaults`(2026-11-10 实测)**:该 flag 必须严格放 argv[1](连 `ping` 一类 command 之前),放任何其他位置都会被 CLI 解析层报 `unknown option` 直接退出(实测把它放在 `ping` 后、其他参数前同样被拒)。备份脚本曾因此**每日静默失败**(就绪循环 ping 被拒→空等 240s→放弃,全程无指向性报错),桶里一份备份都没有。镜像内 mysql 配置文件只有 `[mysqld]` 组、客户端本就不读,flag 纯多余,**最终修法是从 mysql-backup-oss.sh 全部删除**。教训:防御性参数也要拿真二进制跑一遍再上线。配套观察:`supervisorctl status` 在本镜像**永远不可用**(conf 刻意不开 unix_http_server socket,全部输出去 pid1 stdout → 行云「日志」页),别拿它当编排健康探针,用 `ps aux` + 日志页。
 
 ## 8. 数据备份
 
 **MySQL → 京东云 OSS(2026-11-09 落地,容器内 supervisord 每日自动)**:
 `docker/agent-forge/mysql-backup-oss.sh` mysqldump 全量(dify + dify_plugin)→ gzip →
-共享桶 dada-fe 的 `agent-forge/mysql-backup/\<UTC时间戳\>.sql.gz`(前缀由
-`JDCLOUD_OSS_PATH` 拼出),默认保留最近 7 份自动轮替(`MYSQL_BACKUP_KEEP_COUNT`
+独享桶 agent-forge 的 `mysql-backup/\<UTC时间戳\>.sql.gz`(不设
+`JDCLOUD_OSS_PATH`,直接落桶顶层),默认保留最近 7 份自动轮替(`MYSQL_BACKUP_KEEP_COUNT`
 可 env 覆盖;**当前桶侧未授 DeleteObject,轮替删除会 403 降级为告警,备份只增不减,
 见 §7.14**)。凭据与连接吃 loader 已注入的 DB_*/JDCLOUD_OSS_* 环境变量,
 **OSS 未配置时脚本空转跳过**。supervisord 首起立即跑一次(验证链路即得首份快照),
@@ -350,7 +350,7 @@ privkeys/上传文件不走卷、走京东云 OSS(见 §4.7),node 与控制面�
 独立 ssh 环境下也拿得到 DB/OSS 凭据):`/app/bin/mysql-backup-oss.sh`。
 
 **首启自动恢复(同批落地)**:bootstrap 首启分支在建完库、migration 之前调
-`mysql-restore-oss.sh` —— OSS `agent-forge/mysql-backup/` 里有备份就拉最新一份灌入
+`mysql-restore-oss.sh` —— OSS 桶 agent-forge 的 `mysql-backup/` 里有备份就拉最新一份灌入
 (dump 携 `alembic_version`,随后的 upgrade-db 负责升到当前 schema),没有就当全新初始化。
 触发条件 = 首启 marker 不存在,即**仅全新实例/未挂卷重建**时执行;挂了 `/app-data`
 持久卷的重启与重建不会触发,**不会把库回滚到上一备份**。失败时 bootstrap 非零、
