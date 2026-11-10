@@ -1989,6 +1989,9 @@ def test_entrypoint_initializes_database_storage_and_redis_extensions(monkeypatc
     database_init = Mock()
     redis_init = Mock()
     storage_init = Mock()
+    # init_app 被 mock 后 storage_runner 不存在;pin 一个非空 SECRET_KEY,
+    # 避免本测试误入 resolve_secret_key 的真实存储路径(那不是本测试关注点)
+    monkeypatch.setattr("configs.dify_config.SECRET_KEY", "test-secret")
     monkeypatch.setattr("app_factory.create_flask_app_with_configs", create_app)
     monkeypatch.setattr("extensions.ext_database.init_app", database_init)
     monkeypatch.setattr("extensions.ext_redis.init_app", redis_init)
