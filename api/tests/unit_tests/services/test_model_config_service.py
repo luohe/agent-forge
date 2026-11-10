@@ -125,6 +125,13 @@ class TestReadAndDto:
         assert dto["model_type"] == "llm"
         assert isinstance(dto["created_at"], int)
 
+    def test_dto_model_type_uses_underscore_wire_form(self, service: ModelConfigService):
+        """契约 wire 形态为下划线六值（前端 tab 键）；存储仍为 graphon 连字符值。"""
+        row = service.create(
+            TENANT_ID, None, _payload(name="bge-emb", model_type=ModelType.TEXT_EMBEDDING.value, model="bge-m3")
+        )
+        assert service.to_dto(row)["model_type"] == "text_embedding"
+
 
 class TestUpdate:
     def test_secret_omitted_keeps_existing(self, service: ModelConfigService):
@@ -168,6 +175,78 @@ class TestUpdate:
         second = service.create(TENANT_ID, None, _payload(name="second-cfg"))
         with pytest.raises(ModelConfigNameConflictError):
             service.update(TENANT_ID, second.id, ModelConfigUpdatePayload(name="gpt-4o-prod"))
+
+    def test_blank_api_key_rejected(self):
+        with pytest.raises(ValueError):
+            ModelConfigCreatePayload(
+                name="x",
+                model_type=ModelType.LLM,
+                litellm_provider="openai",
+                model="gpt-4o",
+                api_key="  ",
+            )
+        with pytest.raises(ValueError):
+            ModelConfigUpdatePayload(api_key="")
+
+    def test_update_api_base_shape_validated(self):
+        with pytest.raises(ValueError, match="http"):
+            ModelConfigUpdatePayload(api_base="not-a-url")
+
+    def test_identity_change_blocked_when_referenced(self, service: ModelConfigService, sqlite_session: Session):
+        """被引用条目的身份字段（name/model/litellm_provider/model_type）改写会静默 orphan
+        引用方（dataset 按 model 匹配、default_model 按 name 匹配），必须拒绝。"""
+        row = service.create(TENANT_ID, None, _payload())
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=TENANT_ID,
+                model_type=ModelType.LLM.value,
+                provider_name="openai",
+                model_name="gpt-4o-prod",
+            )
+        )
+        sqlite_session.flush()
+
+        for payload in (
+            ModelConfigUpdatePayload(name="renamed"),
+            ModelConfigUpdatePayload(model="gpt-5"),
+            ModelConfigUpdatePayload(litellm_provider="anthropic"),
+            ModelConfigUpdatePayload(model_type=ModelType.RERANK),
+        ):
+            with pytest.raises(ModelConfigInUseError) as excinfo:
+                service.update(TENANT_ID, row.id, payload)
+            assert any(ref["kind"] == "default_model" for ref in excinfo.value.references)
+
+    def test_non_identity_fields_still_updatable_when_referenced(
+        self, service: ModelConfigService, sqlite_session: Session
+    ):
+        row = service.create(TENANT_ID, None, _payload())
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=TENANT_ID,
+                model_type=ModelType.LLM.value,
+                provider_name="openai",
+                model_name="gpt-4o-prod",
+            )
+        )
+        sqlite_session.flush()
+        service.update(TENANT_ID, row.id, ModelConfigUpdatePayload(api_base="https://gw.example/v1", is_active=False))
+        assert row.api_base == "https://gw.example/v1"
+        assert row.is_active is False
+
+    def test_identity_change_allowed_when_unreferenced(self, service: ModelConfigService):
+        row = service.create(TENANT_ID, None, _payload())
+        service.update(TENANT_ID, row.id, ModelConfigUpdatePayload(model="gpt-5", name="renamed"))
+        assert row.model == "gpt-5"
+        assert row.name == "renamed"
+
+    def test_concurrent_create_integrity_error_maps_to_conflict(
+        self, service: ModelConfigService, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ):
+        """并发 confirm 撞 (tenant,name) 唯一约束 → 409 语义，不逃逸为 500。"""
+        service.create(TENANT_ID, None, _payload())
+        monkeypatch.setattr(ModelConfigService, "_name_exists", lambda self, *a, **k: False)
+        with pytest.raises(ModelConfigNameConflictError):
+            service.create(TENANT_ID, None, _payload())
 
 
 class TestSetActiveAndDeleteProtection:
@@ -398,10 +477,11 @@ class TestAihubmixImport:
         preview = service.preview_aihubmix_import(TENANT_ID)
 
         sources = {(item["source"]["model"], item["target"]["model_type"]) for item in preview["items"]}
+        # 契约 wire 形态为下划线六值
         assert sources == {
             ("glm-4.6", "llm"),
-            ("bge-m3", "text-embedding"),
-            ("bge-m3-duped", "text-embedding"),
+            ("bge-m3", "text_embedding"),
+            ("bge-m3-duped", "text_embedding"),
             ("claude-sonnet-4-5", "llm"),
         }
         assert all(item["source"]["credential_id"] == credential.id for item in preview["items"])

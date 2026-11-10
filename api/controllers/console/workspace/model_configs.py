@@ -38,7 +38,7 @@ from core.model_config.entities import ModelConfigCreatePayload, ModelConfigUpda
 from core.tools.errors import ToolSSRFError
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType
-from graphon.model_runtime.errors.invoke import InvokeError
+from graphon.model_runtime.errors.invoke import InvokeBadRequestError, InvokeError
 from libs.exception import BaseHTTPException
 from libs.login import login_required
 from models import Account
@@ -166,10 +166,14 @@ register_response_schema_models(console_ns, ModelConfigResponse, AihubmixImportR
 
 
 def _to_model_type(raw: str | None) -> ModelType | None:
+    """契约 wire 形态为下划线六值（前端 tab 键）；归一化到 graphon 连字符枚举。
+
+    连字符形态（DTO 输出前的存储形态）与 graphon origin 名也容忍通过（ModelType 自带映射）。
+    """
     if raw is None:
         return None
     try:
-        return ModelType(raw)
+        return ModelType(raw.replace("_", "-"))
     except ValueError:
         raise InvalidModelType(f"model_type '{raw}' is not a supported ModelType.")
 
@@ -239,6 +243,16 @@ def _map_service_errors():
 
 def _response(config_id_row_dto: dict[str, Any], status: int = 200):
     return ModelConfigResponse.model_validate(config_id_row_dto).model_dump(mode="json"), status
+
+
+def _in_use_response(error: svc.ModelConfigInUseError) -> dict[str, Any]:
+    """契约 409：响应附 references 引用清单（前端展示用），删除与身份字段改写共用。"""
+    return {
+        "code": "model_config_in_use",
+        "message": "Model config is still referenced; delete is blocked and identity fields are immutable.",
+        "status": 409,
+        "references": error.references,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -312,11 +326,20 @@ class ModelConfigApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def put(self, tenant_id: str, config_id: str):
-        """契约 §4：secret 字段缺省 = 保留原值；extra_headers 整体替换。"""
+        """契约 §4：secret 字段缺省 = 保留原值；extra_headers 按键合并（空串删除该键）；omit 的 api_base 等不可清空。"""
         payload = _parse_update(console_ns.payload)
 
-        with _map_service_errors(), session_factory.create_session() as session:
-            row = ModelConfigService(session).update(tenant_id, config_id, payload)
+        with session_factory.create_session() as session:
+            try:
+                row = ModelConfigService(session).update(tenant_id, config_id, payload)
+            except svc.ModelConfigInUseError as error:
+                return _in_use_response(error), 409
+            except svc.ModelConfigNotFoundError as error:
+                raise ModelConfigNotFound(f"Model config not found: {error}") from error
+            except svc.ModelConfigNameConflictError as error:
+                raise ModelConfigNameConflict(f"Model config name conflict: {error}") from error
+            except svc.ModelEndpointUnsafeError as error:
+                raise ModelEndpointUnsafe(str(error)) from error
             dto = ModelConfigService.to_dto(row)
             session.commit()
         return _response(dto)
@@ -329,22 +352,18 @@ class ModelConfigApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def delete(self, tenant_id: str, config_id: str):
-        """契约 §5：409 时响应附 references 引用清单（前端展示用）。"""
+        """契约 §5：409 时响应附 references 引用清单（前端展示用）。
+
+        引用扫描收口在 service.delete（含兜底），controller 只映射错误，不做双重扫描。
+        """
         with session_factory.create_session() as session:
             service = ModelConfigService(session)
             try:
-                row = service.get_config(tenant_id, config_id)
+                service.delete(tenant_id, config_id)
             except svc.ModelConfigNotFoundError as error:
                 raise ModelConfigNotFound(f"Model config not found: {error}") from error
-            references = service.find_references(row)
-            if references:
-                return {
-                    "code": "model_config_in_use",
-                    "message": "Model config is still referenced and cannot be deleted.",
-                    "status": 409,
-                    "references": references,
-                }, 409
-            service.delete(tenant_id, config_id)
+            except svc.ModelConfigInUseError as error:
+                return _in_use_response(error), 409
             session.commit()
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
@@ -370,6 +389,9 @@ class ModelConfigValidateApi(Resource):
             except svc.ModelConfigNotFoundError as error:
                 raise ModelConfigNotFound(f"Model config not found: {error}") from error
             except ToolSSRFError as error:
+                raise ModelEndpointUnsafe(str(error)) from error
+            except InvokeBadRequestError as error:
+                # 自建端点缺 SSRF 代理等 fail-closed 守卫属端点配置问题（4xx），不是上游失败（502）。
                 raise ModelEndpointUnsafe(str(error)) from error
             except InvokeError as error:
                 raise ModelProviderUnavailable(str(error)) from error

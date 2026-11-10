@@ -81,10 +81,17 @@ export function useAgentConfigureModelOptions() {
 
   const currentModel = model ?? defaultModel
 
+  // 契约 §7：停用条目不出现在可选列表（binding resolve 对 Node 侧已不可用）；
+  // defaultModel 反查仍用全量列表做指针解析。
+  const selectableEntries = useMemo(
+    () => (modelConfigEntries ?? []).filter(entry => entry.is_active),
+    [modelConfigEntries],
+  )
+
   return {
     currentModel,
     setConfigureModel: setModel,
-    modelConfigEntries: modelConfigEntries ?? [],
+    modelConfigEntries: selectableEntries,
   }
 }
 

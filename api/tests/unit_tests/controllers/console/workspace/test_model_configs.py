@@ -22,8 +22,10 @@ from controllers.console.workspace.model_configs import (
     ModelConfigValidateApi,
 )
 from core.tools.errors import ToolSSRFError
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
+from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeBadRequestError
 from services.model_config_service import (
+    ModelConfigInUseError,
     ModelConfigNameConflictError,
     ModelConfigNotFoundError,
     ModelEndpointUnsafeError,
@@ -86,6 +88,19 @@ class TestListApi:
         kwargs = svc.list_configs.call_args
         assert kwargs[0][0] == "tenant-1" or kwargs.kwargs.get("tenant_id") == "tenant-1"
 
+    def test_get_accepts_underscore_model_type(self, app: Flask, service_mock: MagicMock):
+        """契约 §1 wire 形态为下划线六值（前端 tab 键）；后端归一化到 graphon 连字符枚举。"""
+        api = ModelConfigListApi()
+        method = unwrap(api.get)
+        svc = service_mock.return_value
+        svc.list_configs.return_value = []
+
+        with app.test_request_context("/", query_string={"model_type": "text_embedding"}):
+            result = method(api, "tenant-1")
+
+        assert result == []
+        assert svc.list_configs.call_args[0][1] == ModelType.TEXT_EMBEDDING
+
     def test_get_invalid_model_type_raises_400(self, app: Flask, service_mock: MagicMock):
         api = ModelConfigListApi()
         method = unwrap(api.get)
@@ -124,6 +139,28 @@ class TestCreateApi:
         created_payload = svc.create.call_args[0][2]
         assert created_payload.api_key == "sk-secret-1"
         assert created_payload.extra_headers == {"APP-Code": "Dify2025"}
+
+    def test_post_accepts_underscore_model_type(self, app: Flask, service_mock: MagicMock):
+        api = ModelConfigListApi()
+        method = unwrap(api.post)
+
+        svc = service_mock.return_value
+        svc.create.return_value = "row-1"
+        service_mock.to_dto.return_value = _make_dto(model_type="text_embedding")
+
+        payload = {
+            "name": "bge-emb",
+            "model_type": "text_embedding",
+            "litellm_provider": "openai",
+            "model": "bge-m3",
+            "api_key": "sk-1",
+        }
+        with app.test_request_context("/", json=payload):
+            result, status = method(api, "tenant-1", SimpleNamespace(id="a"))
+
+        assert status == 201
+        assert result["model_type"] == "text_embedding"
+        assert svc.create.call_args[0][2].model_type == ModelType.TEXT_EMBEDDING
 
     def test_post_invalid_model_type_400(self, app: Flask, service_mock: MagicMock):
         api = ModelConfigListApi()
@@ -225,12 +262,34 @@ class TestDetailApi:
         assert excinfo.value.code == 400
         assert excinfo.value.error_code == "invalid_model_config"
 
+    def test_put_invalid_api_base_shape_400(self, app: Flask, service_mock: MagicMock):
+        """update 与 create 同一 api_base 形态校验：非 http(s) URL → 400 invalid_model_config。"""
+        api = ModelConfigApi()
+        method = unwrap(api.put)
+        with app.test_request_context("/", json={"api_base": "not-a-url"}):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-1")
+        assert excinfo.value.code == 400
+        assert excinfo.value.error_code == "invalid_model_config"
+
+    def test_put_in_use_identity_change_409(self, app: Flask, service_mock: MagicMock):
+        """被引用条目的身份字段改写（name/model/provider/model_type）→ 409 附 references。"""
+        api = ModelConfigApi()
+        method = unwrap(api.put)
+        service_mock.return_value.update.side_effect = ModelConfigInUseError(
+            [{"kind": "dataset", "id": "ds-1", "name": "kb"}]
+        )
+
+        with app.test_request_context("/", json={"model": "gpt-5"}):
+            result, status = method(api, "tenant-1", "cfg-1")
+        assert status == 409
+        assert result["code"] == "model_config_in_use"
+        assert result["references"] == [{"kind": "dataset", "id": "ds-1", "name": "kb"}]
+
     def test_delete_success(self, app: Flask, service_mock: MagicMock):
         api = ModelConfigApi()
         method = unwrap(api.delete)
         svc = service_mock.return_value
-        svc.get_config.return_value = "row-1"
-        svc.find_references.return_value = []
 
         with app.test_request_context("/"):
             result, status = method(api, "tenant-1", "cfg-1")
@@ -243,19 +302,19 @@ class TestDetailApi:
         method = unwrap(api.delete)
         svc = service_mock.return_value
         svc.get_config.return_value = "row-1"
-        svc.find_references.return_value = [{"kind": "dataset", "id": "ds-1", "name": "kb"}]
+        svc.delete.side_effect = ModelConfigInUseError([{"kind": "dataset", "id": "ds-1", "name": "kb"}])
 
         with app.test_request_context("/"):
             result, status = method(api, "tenant-1", "cfg-1")
         assert status == 409
         assert result["code"] == "model_config_in_use"
         assert result["references"] == [{"kind": "dataset", "id": "ds-1", "name": "kb"}]
-        svc.delete.assert_not_called()
+        svc.find_references.assert_not_called()  # 引用扫描收口在 service.delete，不做双重扫描
 
     def test_delete_cross_tenant_hidden_404(self, app: Flask, service_mock: MagicMock):
         api = ModelConfigApi()
         method = unwrap(api.delete)
-        service_mock.return_value.get_config.side_effect = ModelConfigNotFoundError("cfg-1")
+        service_mock.return_value.delete.side_effect = ModelConfigNotFoundError("cfg-1")
 
         with app.test_request_context("/"):
             with pytest.raises(Exception) as excinfo:
@@ -332,6 +391,20 @@ class TestValidateApi:
         service_mock.return_value.probe.side_effect = ToolSSRFError("Outbound URL contains a non-public IP address")
 
         with app.test_request_context("/"):
+            with pytest.raises(Exception) as excinfo:
+                method(api, "tenant-1", "cfg-1")
+        assert excinfo.value.code == 422
+        assert excinfo.value.error_code == "model_endpoint_unsafe"
+
+    def test_validate_proxy_missing_maps_to_422(self, app: Flask, service_mock: MagicMock):
+        """自建端点缺 SSRF 代理（fail-closed 守卫）是端点配置问题 → 422，不是上游 502。"""
+        api = ModelConfigValidateApi()
+        method = unwrap(api.post)
+        service_mock.return_value.probe.side_effect = InvokeBadRequestError(
+            description="custom model endpoint requires the Dify SSRF proxy"
+        )
+
+        with app.test_request_context("/", method="POST"):
             with pytest.raises(Exception) as excinfo:
                 method(api, "tenant-1", "cfg-1")
         assert excinfo.value.code == 422

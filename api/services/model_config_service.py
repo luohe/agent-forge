@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.agent_sdk.node.model_proxy.adapters.provider_credentials import aihubmix_host, aihubmix_target
@@ -64,6 +65,11 @@ def _check_api_base(api_base: str | None) -> None:
         raise ModelEndpointUnsafeError(str(error)) from error
 
 
+def _wire_model_type(value: str) -> str:
+    """存储形态（graphon .value，连字符）→ 契约 wire 形态（下划线六值，与前端 tab 键一致）。"""
+    return value.replace("-", "_")
+
+
 class ModelConfigService:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -91,7 +97,7 @@ class ModelConfigService:
         return {
             "id": row.id,
             "name": row.name,
-            "model_type": row.model_type,
+            "model_type": _wire_model_type(row.model_type),
             "litellm_provider": row.litellm_provider,
             "model": row.model,
             "api_base": row.api_base,
@@ -124,12 +130,29 @@ class ModelConfigService:
             created_by=created_by,
         )
         self._session.add(row)
-        self._session.flush()
+        try:
+            self._session.flush()
+        except IntegrityError as error:
+            # 并发 confirm/创建撞 (tenant_id, name) 唯一约束：预检不原子，兜底映射 409。
+            raise ModelConfigNameConflictError(payload.name) from error
         return row
 
     def update(self, tenant_id: str, config_id: str, payload: ModelConfigUpdatePayload) -> ModelConfig:
         row = self.get_config(tenant_id, config_id)
         _check_api_base(payload.api_base)
+        # 身份字段防护：被引用条目改写 name/model/litellm_provider/model_type 会静默 orphan
+        # 引用方（dataset 按 (provider, model) 匹配、tenant_default_models 按 (provider, name)
+        # 匹配、Agent 按 id 但不感知语义漂移），且删除防护的引用扫描从此扫不到旧键，必须先拒。
+        identity_changing = (
+            (payload.name is not None and payload.name != row.name)
+            or (payload.model is not None and payload.model != row.model)
+            or (payload.litellm_provider is not None and payload.litellm_provider != row.litellm_provider)
+            or (payload.model_type is not None and payload.model_type.value != row.model_type)
+        )
+        if identity_changing:
+            references = self.find_references(row)
+            if references:
+                raise ModelConfigInUseError(references)
         if payload.name is not None and payload.name != row.name:
             if self._name_exists(tenant_id, payload.name, exclude_id=row.id):
                 raise ModelConfigNameConflictError(payload.name)
@@ -216,7 +239,7 @@ class ModelConfigService:
             TenantDefaultModel.model_name == row.name,
         )
         return [
-            {"kind": "default_model", "model_type": item.model_type, "id": item.id}
+            {"kind": "default_model", "model_type": _wire_model_type(str(item.model_type)), "id": item.id}
             for item in self._session.scalars(stmt)
         ]
 
@@ -265,14 +288,20 @@ class ModelConfigService:
         """预览：翻译旧 aihubmix 插件凭据为目标条目形态，不落库、不出 secret。
 
         target 只带 has_api_key / extra_header_keys 形态信息；skipped 附 reason。
+        source/target 的 model_type 出契约 wire 形态（下划线六值）。
         """
         plan = self._build_aihubmix_plan(tenant_id)
         return {
             "items": [
-                {"source": item.source, "target": item.target, "action": item.action, "existing_id": item.existing_id}
+                {
+                    "source": _wire_source(item.source),
+                    "target": {**item.target, "model_type": _wire_model_type(item.target["model_type"])},
+                    "action": item.action,
+                    "existing_id": item.existing_id,
+                }
                 for item in plan.items
             ],
-            "skipped": plan.skipped,
+            "skipped": [{**s, "source": _wire_source(s["source"])} for s in plan.skipped],
         }
 
     def confirm_aihubmix_import(self, tenant_id: str, created_by: str | None) -> dict[str, Any]:
@@ -507,6 +536,12 @@ SKIP_REASON_INVALID_PAYLOAD = "invalid_credential_payload"
 def _aihubmix_aliases() -> frozenset[str]:
     capability = provider_capability(BUILTIN_AIHUBMIX_PROVIDER)
     return capability.aliases if capability is not None else frozenset({BUILTIN_AIHUBMIX_PROVIDER})
+
+
+def _wire_source(source: dict[str, Any]) -> dict[str, Any]:
+    """preview/skipped 的 source 描述里 model_type 转契约 wire 形态（可为 None）。"""
+    model_type = source.get("model_type")
+    return {**source, "model_type": _wire_model_type(model_type) if model_type else None}
 
 
 def _unique_config_name(taken: set[str], base: str) -> str:

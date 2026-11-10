@@ -74,12 +74,13 @@ class ModelConfigCreatePayload(pydantic.BaseModel):
     _provider = pydantic.field_validator("litellm_provider")(
         lambda v: (validate_litellm_provider(_strip_non_blank(v)), _strip_non_blank(v))[1]
     )
+    _api_key = pydantic.field_validator("api_key")(_strip_non_blank)
     _api_base = pydantic.field_validator("api_base")(_validate_api_base)
     _headers = pydantic.field_validator("extra_headers")(_validate_extra_headers)
 
 
 class ModelConfigUpdatePayload(pydantic.BaseModel):
-    """更新配置条目（console 契约 §4）。secret 字段缺省 = 保留原值；extra_headers 整体替换。"""
+    """更新配置条目（console 契约 §4）。secret 字段缺省 = 保留原值；extra_headers 按键合并（空串删除该键）。"""
 
     name: str | None = None
     model_type: ModelType | None = None
@@ -96,6 +97,8 @@ class ModelConfigUpdatePayload(pydantic.BaseModel):
     _provider = pydantic.field_validator("litellm_provider")(
         lambda v: None if v is None else (validate_litellm_provider(_strip_non_blank(v)), _strip_non_blank(v))[1]
     )
+    _api_key = pydantic.field_validator("api_key")(lambda v: None if v is None else _strip_non_blank(v))
+    _api_base = pydantic.field_validator("api_base")(_validate_api_base)
     _headers = pydantic.field_validator("extra_headers")(lambda v: v if v is None else _validate_extra_headers(v))
 
     @pydantic.model_validator(mode="after")

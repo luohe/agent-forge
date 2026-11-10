@@ -539,20 +539,28 @@ class ModelProviderService:
                 if default_row
                 else None
             )
-        if default_row and config_row is not None:
-            if config_row is not None:
-                return DefaultModelResponse(
-                    model=config_row.name,
-                    model_type=model_type_enum,
-                    provider=SimpleProviderEntityResponse(
-                        tenant_id=tenant_id,
-                        provider=default_row.provider_name,
-                        label=I18nObject(en_US=config_row.name),
-                        icon_small=None,
-                        supported_model_types=[model_type_enum],
-                    ),
-                )
-            # 条目被删/停用 → 回落旧路径（大概率返回 None，自然降级）。
+        if default_row is not None and config_row is not None:
+            return DefaultModelResponse(
+                model=config_row.name,
+                model_type=model_type_enum,
+                provider=SimpleProviderEntityResponse(
+                    tenant_id=tenant_id,
+                    provider=default_row.provider_name,
+                    label=I18nObject(en_US=config_row.name),
+                    icon_small=None,
+                    supported_model_types=[model_type_enum],
+                ),
+            )
+        if default_row is not None:
+            # 条目被删/停用 → 回落旧路径（大概率返回 None，自然降级）；指针失联需可排查。
+            logger.warning(
+                "default-model config-library pointer unresolved; falling back to legacy provider manager "
+                "(tenant=%s, model_type=%s, provider=%s, config_name=%s)",
+                tenant_id,
+                model_type_enum.value,
+                default_row.provider_name,
+                default_row.model_name,
+            )
 
         try:
             result = self._get_provider_manager(tenant_id).get_default_model(

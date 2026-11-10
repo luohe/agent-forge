@@ -36,7 +36,8 @@ class ModelConfig(TypeBase):
     )
     tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    # 6 类 ModelType 的 .value：llm / text_embedding / rerank / speech2text / tts / moderation
+    # 存储 graphon ModelType.value（连字符形态）：llm / text-embedding / rerank / speech2text / tts / moderation；
+    # 契约 wire 形态为下划线六值，出入参转换在 controller/service 边界完成。
     model_type: Mapped[str] = mapped_column(String(40), nullable=False)
     # litellm custom_llm_provider 字符串（openai / anthropic / gemini / deepseek / ...）
     litellm_provider: Mapped[str] = mapped_column(String(64), nullable=False)

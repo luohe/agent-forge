@@ -34,6 +34,7 @@ from graphon.model_runtime.errors.invoke import (
     InvokeBadRequestError,
     InvokeConnectionError,
     InvokeRateLimitError,
+    InvokeServerUnavailableError,
 )
 
 
@@ -191,6 +192,27 @@ class TestInvokeLLM:
             {"type": "function", "function": {"name": "search", "description": "d", "parameters": {"type": "object"}}}
         ]
         assert captured["stop"] == ["END"]
+
+    def test_empty_choices_maps_to_invoke_error_not_index_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """网关异常空响应（choices=[]）必须归入 InvokeError 族，IndexError 不得逃逸。"""
+        runtime = _runtime()
+        monkeypatch.setattr(
+            litellm,
+            "completion",
+            lambda **kwargs: SimpleNamespace(choices=[], usage=None, system_fingerprint=None),
+        )
+
+        with pytest.raises(InvokeServerUnavailableError):
+            runtime.invoke_llm(
+                provider="openai",
+                model="GLM-5.2",
+                credentials={},
+                model_parameters={},
+                prompt_messages=[UserPromptMessage(content="hi")],
+                tools=None,
+                stop=None,
+                stream=False,
+            )
 
     def test_non_stream_maps_tool_calls(self, monkeypatch: pytest.MonkeyPatch) -> None:
         runtime = _runtime()

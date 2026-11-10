@@ -1043,6 +1043,15 @@ class ModelManager:
                 model=default_row.model_name,
             )
             if row is None:
+                # 指针失联（条目被删/停用）必须可排查：旧路径对白名单 provider 基本必炸。
+                logger.warning(
+                    "default-model config-library entry missing/disabled; falling back to legacy provider manager "
+                    "(tenant=%s, model_type=%s, provider=%s, config_name=%s)",
+                    tenant_id,
+                    model_type.value,
+                    default_row.provider_name,
+                    default_row.model_name,
+                )
                 return None
             bundle, credentials = build_model_config_bundle(row=row)
         return ModelInstance(cast(ProviderModelBundle, bundle), row.model, credentials, None)

@@ -36,6 +36,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.entities.rerank_entities import MultimodalRerankInput, RerankDocument, RerankResult
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingInputType, EmbeddingResult, EmbeddingUsage
+from graphon.model_runtime.errors.invoke import InvokeServerUnavailableError
 
 litellm.suppress_debug_info = True
 litellm.redact_messages_in_exceptions = True
@@ -287,6 +288,9 @@ class LiteLLMModelRuntime:
             response = litellm.completion(**kwargs)
         except Exception as error:
             raise map_litellm_invoke_error(error) from error
+        if not response.choices:
+            # 网关异常空响应：归一到 InvokeError 族，避免 IndexError 逃逸出既有错误映射。
+            raise InvokeServerUnavailableError(description="upstream returned an empty completion (no choices)")
         choice = response.choices[0]
         message = choice.message if not isinstance(choice, dict) else choice["message"]
         raw_message = message if isinstance(message, dict) else message.model_dump(mode="json")
