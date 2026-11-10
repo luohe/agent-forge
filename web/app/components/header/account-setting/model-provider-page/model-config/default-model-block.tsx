@@ -8,6 +8,8 @@
  */
 import type { ModelConfigEntry, ModelConfigModelType } from '@/service/use-model-configs'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
@@ -82,6 +84,8 @@ type DefaultModelBlockProps = {
 function DefaultModelBlock({ entries }: DefaultModelBlockProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  // 默认模型是低频入口（见需求反馈），默认收起，点击标题展开。
+  const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Partial<Record<ModelTypeEnum, ModelConfigEntry>>>({})
   const [saving, setSaving] = useState(false)
   const activeEntries = useMemo(() => entries.filter(entry => entry.is_active), [entries])
@@ -118,32 +122,49 @@ function DefaultModelBlock({ entries }: DefaultModelBlockProps) {
   }
 
   return (
-    <section className="flex flex-col gap-2 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4">
-      <div className="flex items-center justify-between">
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg"
+    >
+      <CollapsibleTrigger className="min-h-0 w-full items-center justify-between rounded-none px-4 py-3 text-start">
         <h2 className="system-md-semibold text-text-primary">
           {t(($) => $['modelConfig.defaultBlock.title'], { ns: 'common' })}
         </h2>
-        <Button variant="primary" disabled={!dirty || saving} onClick={() => void handleSave()}>
-          {t(($) => $['modelConfig.defaultBlock.save'], { ns: 'common' })}
-        </Button>
-      </div>
-      <p className="system-xs-regular text-text-tertiary">
-        {t(($) => $['modelConfig.defaultBlock.hint'], { ns: 'common' })}
-      </p>
-      <div className="mt-1 flex flex-col gap-2">
-        {DEFAULT_MODEL_ROWS.map(row => (
-          <DefaultModelRow
-            key={row.modelTypeEnum}
-            {...row}
-            entries={activeEntries}
-            selected={draft[row.modelTypeEnum]}
-            onSelect={(modelTypeEnum, entry) =>
-              setDraft(previous => ({ ...previous, [modelTypeEnum]: entry }))
-            }
-          />
-        ))}
-      </div>
-    </section>
+        <span
+          aria-hidden
+          className={cn(
+            'i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary transition-transform',
+            !open && '-rotate-90',
+          )}
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="px-4 pb-4">
+        <div className="flex flex-col gap-2">
+          <p className="system-xs-regular text-text-tertiary">
+            {t(($) => $['modelConfig.defaultBlock.hint'], { ns: 'common' })}
+          </p>
+          <div className="mt-1 flex flex-col gap-2">
+            {DEFAULT_MODEL_ROWS.map(row => (
+              <DefaultModelRow
+                key={row.modelTypeEnum}
+                {...row}
+                entries={activeEntries}
+                selected={draft[row.modelTypeEnum]}
+                onSelect={(modelTypeEnum, entry) =>
+                  setDraft(previous => ({ ...previous, [modelTypeEnum]: entry }))
+                }
+              />
+            ))}
+          </div>
+          <div className="mt-3 flex justify-end">
+            <Button variant="primary" disabled={!dirty || saving} onClick={() => void handleSave()}>
+              {t(($) => $['modelConfig.defaultBlock.save'], { ns: 'common' })}
+            </Button>
+          </div>
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 

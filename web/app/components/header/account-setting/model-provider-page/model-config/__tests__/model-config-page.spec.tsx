@@ -179,6 +179,9 @@ describe('DefaultModelBlock', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<DefaultModelBlock entries={[makeEntry()]} />)
 
+    // 默认模型区块默认收起：先点标题展开，下拉才会进入无障碍树。
+    await user.click(screen.getByRole('button', { name: 'common.modelConfig.defaultBlock.title' }))
+
     // 打开 llm 行（首行）的下拉并选中条目；未选中时 trigger aria-label 为占位 key
     const triggers = screen.getAllByRole('combobox', { name: 'common.modelConfig.defaultBlock.unset' })
     expect(triggers).toHaveLength(5)
