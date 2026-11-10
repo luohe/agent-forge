@@ -103,6 +103,10 @@ export MIGRATION_ENABLED=false
 mkdir -p /app/api/storage /app-data
 chown -R dify:dify /app/api/storage /app-data 2>/dev/null || true
 
+# 日志双写目录(supervisord 各程序经 logwrap.sh 追加落盘;777 让 mysql/dify/root
+# 等不同 user 身份的 program 都能写,持久卷上跨重启保留)
+mkdir -p /app-data/logs && chmod 777 /app-data/logs
+
 # 渲染单容器 nginx 配置
 export NGINX_PORT=${NGINX_PORT:-80}
 export NGINX_CLIENT_MAX_BODY_SIZE=${NGINX_CLIENT_MAX_BODY_SIZE:-100M}

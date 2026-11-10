@@ -32,7 +32,9 @@ fi
 mkdir -p /run/sshd \
          /var/lib/docker \
          "${AGENT_NODE_APPS_ROOT:-/data/agent-apps}" \
-         /data/dify-storage
+         /data/dify-storage \
+         /var/log/agentforge
+chmod 777 /var/log/agentforge
 
 # provider 凭据解密(ext_storage → opendal fs):缺省根指向 /data/dify-storage
 # (777,行云终端 crassus 可写;privkeys 经「目录」通道同步进这个根下的 privkeys/<tenant>/)
