@@ -207,6 +207,12 @@ JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
 JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 # --- squid 对 node 开放监听(§5.1 SSRF_PROXY_* 跨机复用;4.6 放行 3128,见 §7.10) ---
 SSRF_HTTP_PORT=0.0.0.0:3128
+# --- JD SSO 登录(可选;四元组缺一视同未开启,登录页隐藏 JD 登录按钮回退邮箱登录;
+#     AppKey/AppToken 走 JoyID 开放平台申请,APP_URL 见 §7.20) ---
+#JD_SSO_ENABLED=true
+#JD_SSO_KEY=<JoyID AppKey>
+#JD_SSO_TOKEN=<JoyID AppToken>
+#JD_SSO_APP_URL=http://ssa.jd.local
 ```
 
 机制(loader `docker/agent-forge/load-env-file.sh`,两个角色入口与备份/恢复脚本共用):
@@ -359,6 +365,7 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 17. **运行集群的 hub.is.jd.com ≠ 构建机通道(2026-11-11 实测,forge 容器内 curl 验证)**:运行集群 pod 解析 hub.is.jd.com 到集群内置 mirror(nginx 前置),证书是**自签占位 CA**(subject CN=www.jd.com / issuer CN=example.ca.com)、**匿名可读**(GET `/v2/` 200、manifest 无凭证 200,含 OCI media type)、`:80` 关闭。判 docker 可用性以匿名 manifest pull 为准,别因 `curl -sI` 静默空输出误判。DinD dockerd 已加 `--insecure-registry=hub.is.jd.com` 定向豁免(runner pull 走它);**构建机**的 Hub 是另一条链路(§1.2 通道表),两边结论互不迁移。
 18. **node 侧模型调用 SSRF fail-closed——发消息 422 `model_endpoint_unsafe`(2026-11-11 实测)**:模型配置只要带自定义 `api_base`,node 模型代理(`:8110` → litellm 适配)就要求 SSRF 代理已配置(`is_ssrf_proxy_configured()`),否则直接 422 拒发(非网络问题)。修法:console 侧 `SSRF_HTTP_PORT=0.0.0.0:3128` + node 侧 `SSRF_PROXY_HTTP(S)_URL=http://<console>:3128` + 安全组放行 3128(§4.3/§5.1/§4.6)。纯主机名裸公网域名 api_base 在 console 绑定拉取校验时也会经 `validate_outbound_url` 拦非全局 IP 字面量,属控制台绑定阶段,两边语义一致。
 19. **runner pull 供给链的 tag 同步(2026-11-11 pull 化新增)**:任务四产物 tag 变更后必须两处同步——① 行云 node 配置文件 `AGENT_RUNNER_PULL_IMAGE` 换 tag;② 任务三(node 镜像)重建部署(没挂 `/var/lib/docker` 卷时每次重建都重 pull,挂卷则仅新建/重置实例时生效;本地 dev 不受影响,先 `docker build -f docker/agent-node/agent-runner.Dockerfile -t agentforge-runner:local .`)。任务四没构建或 env 未配时 node 启动卡在 runner-import,agent-node 不起——先看行云「日志」页 `[import-runner]` 行。
+20. **JD SSO 登录「本地有、行云无」= 四元组缺一(2026-11-11 实踩)**:登录页 JD 按钮由后端 system_features 按四元组判定(`JD_SSO_ENABLED`+`JD_SSO_KEY`+`JD_SSO_TOKEN`+`JD_SSO_APP_URL` 缺一不可,缺一视同未开启并回退邮箱登录,**服务照常启动无报错**)。行云实例只读 `/etc/agentforge/env`,模板漏配这 4 行即表现为你看到的现象;改完必须重启实例(loader 只在入口跑一次)。另:ssa 无标准 OIDC/OAuth2 三端点——访问域名在 .jd.com 下走 cookie+verifyTicket(方案一),非 .jd.com 域走 `sso_service_ticket` 回跳(方案二),AppKey/AppToken 在 JoyID 开放平台申请;APP_URL 环境:生产 `http://ssa.jd.local`、预发 `https://beta-ssa.jd.com/`、测试 `https://ssa.jdtest.net/`。
 
 ## 8. 数据备份
 
