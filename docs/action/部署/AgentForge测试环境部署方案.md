@@ -1,7 +1,12 @@
 # AgentForge 测试环境部署 Runbook(平台单实例应用 / 全内嵌单容器)
 
-> 状态:v5(2026-11-10,db-decouple 版)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
+> 状态:v6(2026-11-11,runner 供给 pull 化版)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
 > 构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
+> 2026-11-11 变更:Runner 镜像供给从「node 镜像内嵌 rootfs tar + docker import」改为
+> 「任务四独立构建 agent-runner 镜像 + 运行期 docker pull」(详见 §5)。同时收录两条运行机
+> 实测:hub.is.jd.com 在**运行集群**是内置 mirror(自签占位 CA、匿名可读,≠ 构建机通道,
+> 见 §7.17);node 侧模型调用 SSRF fail-closed——模型配置带 api_base 时 node 必须配
+> SSRF_PROXY_*(否则发消息 422 model_endpoint_unsafe,见 §7.18)。
 > 2026-11-10 变更(agent-node-db-decouple 合入 main,aec64a6d):Node 与控制台 DB/存储解耦——
 > 节点不再直连 MySQL、不解租户私钥、不配对象存储;注册/凭据下发/工具调用/登录转发全部改走
 > console 中继(新增必填 AGENT_NODE_CONTROL_PLANE_URL,空则节点拒绝启动)。
@@ -180,7 +185,7 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 
 **4.3 配置管理 → 配置文件(主入口,2026-11-09 定稿)**
 
-「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 13 行
+「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 14 行
 (7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7)。
 仓内同名示例 `docker/agent-forge/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
@@ -200,6 +205,8 @@ JDCLOUD_OSS_REGION=cn-north-1
 JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
 JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
 JDCLOUD_OSS_SECRET_KEY=<京东云SK>
+# --- squid 对 node 开放监听(§5.1 SSRF_PROXY_* 跨机复用;4.6 放行 3128,见 §7.10) ---
+SSRF_HTTP_PORT=0.0.0.0:3128
 ```
 
 机制(loader `docker/agent-forge/load-env-file.sh`,两个角色入口与备份/恢复脚本共用):
@@ -220,7 +227,7 @@ JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 **4.6 网络放行**
 
 - 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)。**db-decouple 后 :80 同时是 App Node 的 console 中继入口**(`/console/api/agent-nodes/*`,CONTROL_TOKEN Bearer 鉴权),node 机器必须可达
-- 内部:**6379 / 5002** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口)。~~3306~~ 已移除(db-decouple:节点不再直连控制面 DB)
+- 内部:**6379 / 5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 §5.1 `SSRF_PROXY_*`,node 侧模型调 api_base 端点的出网全经它,见 §7.18)。~~3306~~ 已移除(db-decouple:节点不再直连控制面 DB)
 - 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**仅 console 组需要**,db-decouple 后 node 不接触对象存储)
 
 **4.7 对象存储(京东云 OSS,2026-11-09 定稿,取代 `/app/api/storage` 持久卷)**
@@ -245,16 +252,23 @@ mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在
 ## 5. App Node 分组(行云 DinD 形态,2026-11-09 定稿)
 
 行云独立申请的 `agent-node` 分组,无宿主 docker.sock → 镜像内自带 Docker(DinD)。
-Runner 镜像不依赖平台第二个构建任务:`docker/agent-node/Dockerfile` 构建期把 runner
-rootfs 打进 node 镜像(`/opt/runner-rootfs.tar.gz`),容器启动时
-`supervisord → dockerd → runner-import(docker import)→ agent-node` 依次拉起。
-**任务三的 Dockerfile路径 填 `docker/agent-node/Dockerfile`**(2026-11-09 角色目录收敛后)。
+Runner 镜像供给(2026-11-11 pull 化,取代「rootfs 内嵌 + docker import」):
+- **任务四(镜像构建)**:`docker/agent-node/agent-runner.Dockerfile` 独立构建 runner 镜像,
+  产物 tag(`hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`)从构建记录抄进 node 配置文件
+  的 `AGENT_RUNNER_PULL_IMAGE`(§5.1)。**部署任务三(node)时下拉选镜像别选错:**
+  node 用任务三产物,runner tag 只进配置文件,不进部署下拉
+- **任务三(node 镜像)**:`docker/agent-node/Dockerfile`,路径同前;
+  镜像内不再打包 runner rootfs,减重数 GB
+- 容器启动:`supervisord → dockerd(--insecure-registry=hub.is.jd.com)
+  → runner-import(docker pull + retag)→ agent-node` 依次拉起;
+  运行集群的 hub.is.jd.com 是内置 mirror(自签占位 CA、匿名可读,见 §7.17),
+  TLS 豁免由 `--insecure-registry` 定向放开,不影响其他 registry 校验
 
 ### 5.1 配置文件(2026-11-09 定稿:配置文件单一入口,与 console 同机制)
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 共用同一个 loader
 `docker/agent-forge/load-env-file.sh`;优先级同样 env KV > 配置文件 > 兜底派生),
-内容贴入以下 7 个 KV。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
+内容贴入以下 10 个 KV。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
@@ -269,6 +283,11 @@ PLUGIN_DAEMON_KEY=<值4>
 AGENT_NODE_CONTROL_PLANE_URL=http://<控制面域名或IP>
 # --- 控制通道(必填,空则节点拒绝启动;与 §4.3 同一个值7) ---
 AGENT_NODE_CONTROL_TOKEN=<值7>
+# --- Runner 镜像供给(2026-11-11 pull 化;runner 内容变更时重建任务四并更新此行) ---
+AGENT_RUNNER_PULL_IMAGE=hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务四产物tag>
+# --- 模型代理 SSRF 出站(模型配置带 api_base 时必填,否则发消息 422,见 §7.18) ---
+SSRF_PROXY_HTTP_URL=http://<控制面域名或IP>:3128
+SSRF_PROXY_HTTPS_URL=http://<控制面域名或IP>:3128
 ```
 
 (REDIS_PORT 默认即 6379 不写。**db-decouple(2026-11-10,v5)起 DB_*/STORAGE 类键
@@ -285,12 +304,14 @@ hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身�
 
 ### 5.2 部署与健康
 
-- 镜像:任务三(`docker/agent-node/Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`
+- 镜像:任务三(`docker/agent-node/Dockerfile`)制品 `hub.is.jd.com/ddks-web-infra/ddks-alarm:<tag>`;
+  **runner tag(任务四产物)不进部署下拉**,它只走 §5.1 的 `AGENT_RUNNER_PULL_IMAGE`
 - 健康检查:`http://127.0.0.1:80/health`(supervisord 独立 liveness stub,容器活即 200,
   不等 agent_node 启动链;业务就绪看 `:8100/health` 节点控制面路由)
 - 平台终端:sshd 已在镜像内(EXPOSE 22)
 
-✅ 完成标准:实例终端 `docker images` 可见 `agentforge-runner:local`(runner-import 完成);
+✅ 完成标准:行云「日志」页出现 `[import-runner] pull … → agentforge-runner:local`
+(挂了 `/var/lib/docker` 卷的重启则显示「已存在,跳过」,秒过);
 `:8100/health` 200;控制面 redis(`redis-cli -a <值3> --scan`)可见节点心跳 key。
 
 ❗ 遗留(部署走通后再做):本地持久卷 `/var/lib/docker`、`/data/agent-apps`(node;挂了卷的分组容器数必须=1)。
@@ -335,6 +356,9 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 14. **agent-forge 独享桶与删权限(2026-11-09 实测,2026-11-10 改独享桶)**:桶为独享桶 **agent-forge**,对象直接落桶顶层(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`)。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留桶内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按目录批量清孤儿对象,另顺手清调试残留的 `.ak-probe*`(如 `.ak-probe`、`.ak-probe-verify-*`)。
 15. **weaviate memberlist 无私网 IP(2026-11-09 实测)**:行云容器 IP 若在 11.x 段(非 RFC1918 私网段),weaviate 自动探测 advertise 地址报 `No private IP address found`,三次重试后 FATAL、向量库整个起不来(但 `/health` 不会因此变红,知识库写入/检索才暴雷)。`start-weaviate.sh` 已改为默认取容器自身 IP(`hostname -i`)显式作 `CLUSTER_HOSTNAME`,取不到退 `127.0.0.1`;仍可经 `WEAVIATE_CLUSTER_HOSTNAME` env 覆盖。是否发作取决于重建后 pod 分到的网段,属部署运气,勿以一次启动成功论安危。
 16. **mysql 客户端调脚本别带 `--no-defaults`(2026-11-10 实测)**:该 flag 必须严格放 argv[1](连 `ping` 一类 command 之前),放任何其他位置都会被 CLI 解析层报 `unknown option` 直接退出(实测把它放在 `ping` 后、其他参数前同样被拒)。备份脚本曾因此**每日静默失败**(就绪循环 ping 被拒→空等 240s→放弃,全程无指向性报错),桶里一份备份都没有。镜像内 mysql 配置文件只有 `[mysqld]` 组、客户端本就不读,flag 纯多余,**最终修法是从 mysql-backup-oss.sh 全部删除**。教训:防御性参数也要拿真二进制跑一遍再上线。配套观察:`supervisorctl status` 在本镜像**永远不可用**(conf 刻意不开 unix_http_server socket,全部输出去 pid1 stdout → 行云「日志」页),别拿它当编排健康探针,用 `ps aux` + 日志页。
+17. **运行集群的 hub.is.jd.com ≠ 构建机通道(2026-11-11 实测,forge 容器内 curl 验证)**:运行集群 pod 解析 hub.is.jd.com 到集群内置 mirror(nginx 前置),证书是**自签占位 CA**(subject CN=www.jd.com / issuer CN=example.ca.com)、**匿名可读**(GET `/v2/` 200、manifest 无凭证 200,含 OCI media type)、`:80` 关闭。判 docker 可用性以匿名 manifest pull 为准,别因 `curl -sI` 静默空输出误判。DinD dockerd 已加 `--insecure-registry=hub.is.jd.com` 定向豁免(runner pull 走它);**构建机**的 Hub 是另一条链路(§1.2 通道表),两边结论互不迁移。
+18. **node 侧模型调用 SSRF fail-closed——发消息 422 `model_endpoint_unsafe`(2026-11-11 实测)**:模型配置只要带自定义 `api_base`,node 模型代理(`:8110` → litellm 适配)就要求 SSRF 代理已配置(`is_ssrf_proxy_configured()`),否则直接 422 拒发(非网络问题)。修法:console 侧 `SSRF_HTTP_PORT=0.0.0.0:3128` + node 侧 `SSRF_PROXY_HTTP(S)_URL=http://<console>:3128` + 安全组放行 3128(§4.3/§5.1/§4.6)。纯主机名裸公网域名 api_base 在 console 绑定拉取校验时也会经 `validate_outbound_url` 拦非全局 IP 字面量,属控制台绑定阶段,两边语义一致。
+19. **runner pull 供给链的 tag 同步(2026-11-11 pull 化新增)**:任务四产物 tag 变更后必须两处同步——① 行云 node 配置文件 `AGENT_RUNNER_PULL_IMAGE` 换 tag;② 任务三(node 镜像)重建部署(没挂 `/var/lib/docker` 卷时每次重建都重 pull,挂卷则仅新建/重置实例时生效;本地 dev 不受影响,先 `docker build -f docker/agent-node/agent-runner.Dockerfile -t agentforge-runner:local .`)。任务四没构建或 env 未配时 node 启动卡在 runner-import,agent-node 不起——先看行云「日志」页 `[import-runner]` 行。
 
 ## 8. 数据备份
 
@@ -369,9 +393,9 @@ redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/d
 |---|---|
 | `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
 | 本仓 `docker/agent-forge/Dockerfile` | 控制面「镜像构建」入口;全家桶+代码薄层;剔除 claude-agent-sdk、不装 claude-code CLI |
-| 本仓 `docker/agent-node/Dockerfile` | App Node 镜像(DinD);瘦镜像,无 web/数据层/SDK;构建期打包 runner rootfs |
-| 本仓 `docker/agent-node/agent-runner.Dockerfile` | App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
+| 本仓 `docker/agent-node/Dockerfile` | 任务三:App Node 镜像(DinD);瘦镜像,无 web/数据层/SDK;运行期 pull runner(见 §5) |
+| 本仓 `docker/agent-node/agent-runner.Dockerfile` | 任务四(镜像构建):App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
 | `docker/agent-forge/` | console 编排资产:entrypoint(含配置文件 loader)/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf(原 `docker/allinone/`) |
-| `docker/agent-node/` | node 编排资产:entrypoint.dind.sh(同款 loader)/dind-supervisord.conf/import-runner.sh/wait-runner.sh/health-server.py + systemd 形态参考文件 |
+| `docker/agent-node/` | node 编排资产:entrypoint.dind.sh(同款 loader)/dind-supervisord.conf/import-runner.sh(运行期 pull runner)/wait-runner.sh/health-server.py + systemd 形态参考文件 |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
-| Harbor `ddks-web-infra` | ddks-alarm-base(基础镜像)、weaviate、dify-plugin-daemon(依赖资产)三处产物 |
+| Harbor `ddks-web-infra` | ddks-alarm-base(任务一)、weaviate、dify-plugin-daemon(依赖资产) + 任务二/三/四 ddks-alarm 产物 |
