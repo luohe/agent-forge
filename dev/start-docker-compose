@@ -5,4 +5,9 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 ROOT="$(dirname "$SCRIPT_DIR")"
 
 cd "$ROOT/docker"
-docker compose --env-file middleware.env -f docker-compose.middleware.yaml -p dify up -d
+# 本地已全量切 MySQL：db_mysql 在 `mysql` profile 下，db_postgres 的 `""`
+# profile 只在未指定 profile 时激活，两者互斥。weaviate 同样只在 `""` 或
+# `weaviate` profile 下激活，因此必须显式带上两个 profile，否则会漏启
+# db_mysql（api/plugin_daemon 都连不上）或漏启 weaviate（向量库）。
+docker compose --env-file middleware.env -f docker-compose.middleware.yaml -p dify \
+  --profile mysql --profile weaviate up -d

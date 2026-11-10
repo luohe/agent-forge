@@ -38,6 +38,7 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e AGENT_NODE_BIND_PORT \
   -e AGENT_NODE_INTERNAL_URL \
   -e AGENT_NODE_CONTROL_TOKEN \
+  -e AGENT_NODE_CONTROL_PLANE_URL \
   -e AGENT_NODE_APPS_ROOT \
   -e AGENT_WORKSPACE_FILE_MAX_BYTES \
   -e AGENT_APP_IMAGE \
@@ -52,7 +53,6 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES \
   -e AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS \
   -e AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS \
-  -e AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY \
   -e SSRF_PROXY_ALL_URL \
   -e SSRF_PROXY_HTTP_URL \
   -e SSRF_PROXY_HTTPS_URL \
@@ -63,24 +63,8 @@ ExecStart=/usr/bin/docker run --rm --name agent-node \
   -e REDIS_PORT \
   -e REDIS_PASSWORD \
   -e REDIS_DB \
-  -e DB_TYPE \
-  -e DB_HOST \
-  -e DB_PORT \
-  -e DB_USERNAME \
-  -e DB_PASSWORD \
-  -e DB_DATABASE \
-  -e DB_EXTRAS \
-  -e STORAGE_TYPE \
-  -e STORAGE_LOCAL_PATH \
-  -e S3_ENDPOINT \
-  -e S3_BUCKET_NAME \
-  -e S3_ACCESS_KEY \
-  -e S3_SECRET_KEY \
-  -e S3_REGION \
-  -e S3_ADDRESS_STYLE \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v ${AGENT_NODE_APPS_ROOT}:${AGENT_NODE_APPS_ROOT} \
-  -v ${AGENT_NODE_STORAGE_PATH}:/app/api/storage:ro \
   ${AGENT_NODE_IMAGE}
 ExecStop=/usr/bin/docker stop agent-node
 # Resilience (Release It!): always restart with backoff so a transient Docker or

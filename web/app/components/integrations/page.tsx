@@ -157,7 +157,8 @@ export default function IntegrationsPage({
     (item) => item.section !== "extension",
   );
   const isToolSection = Boolean(toolCategoryBySection[section]);
-  const [isToolsExpanded, setIsToolsExpanded] = useState(isToolSection);
+  // 「工具」分组任何入口下默认展开（Page Feedback：工具子项应直接可见），用户可手动收起。
+  const [isToolsExpanded, setIsToolsExpanded] = useState(true);
   useEffect(() => {
     if (!isToolSection) return undefined;
 

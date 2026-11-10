@@ -366,6 +366,7 @@ def build_provisioning_instance_service():
     from configs import dify_config
     from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
     from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     from core.db.session_factory import session_factory
     from extensions.ext_redis import redis_client
@@ -394,6 +395,7 @@ def build_provisioning_instance_service():
         desired_fingerprint=lambda refresh_app_id, refresh_tenant_id, runtime_role: resolve_desired_config_fingerprint(
             app_id=refresh_app_id, tenant_id=refresh_tenant_id, runtime_role=runtime_role
         ),
+        node_index=RedisNodeInstanceIndex(redis_client),
     )
 
 

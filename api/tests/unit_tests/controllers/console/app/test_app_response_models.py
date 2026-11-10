@@ -9,7 +9,6 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from flask import Flask
 from flask.views import MethodView
 from pydantic import ValidationError
 from werkzeug.datastructures import MultiDict

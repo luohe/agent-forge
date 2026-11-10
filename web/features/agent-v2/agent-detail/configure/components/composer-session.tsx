@@ -65,7 +65,7 @@ function AgentConfigurePageComposerContent({
   const setRightPanelSessionId = useSetAtom(agentConfigureRightPanelSessionIdAtom)
   const showChatFeatures = useAtomValue(agentConfigureShowChatFeaturesAtom)
   const setShowChatFeatures = useSetAtom(agentConfigureShowChatFeaturesAtom)
-  const { currentModel, setConfigureModel, textGenerationModelList } =
+  const { currentModel, setConfigureModel, modelConfigEntries } =
     useAgentConfigureModelOptions()
   const isComposerEditable = composerQuery.isSuccess
   const { isPublishing, publishDraft, saveDraft, saveState } = useAgentConfigureSync({
@@ -88,7 +88,7 @@ function AgentConfigurePageComposerContent({
         <AgentOrchestratePanel
           agentId={agentId}
           currentModel={currentModel}
-          textGenerationModelList={textGenerationModelList}
+          modelConfigEntries={modelConfigEntries}
           isPublishing={isPublishing}
           readOnly={!composerQuery.isSuccess}
           headerAction={

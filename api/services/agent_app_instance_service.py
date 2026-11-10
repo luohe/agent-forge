@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol, cast
 
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -82,6 +82,14 @@ class _RedisStateLike(Protocol):
     ) -> None: ...
 
 
+class _NodeInstanceIndexLike(Protocol):
+    """Reverse index ``node_id → live instances`` (ADR-3); writes are best-effort."""
+
+    def add(self, node_id: str, instance_id: str) -> None: ...
+
+    def discard(self, node_id: str, instance_id: str) -> None: ...
+
+
 class _RuntimeLike(Protocol): ...
 
 
@@ -112,6 +120,7 @@ class AgentAppInstanceService:
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
         desired_fingerprint: Callable[[str, str, RuntimeRole], str | None] | None = None,
+        node_index: _NodeInstanceIndexLike | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._redis_state = redis_state
@@ -125,6 +134,23 @@ class AgentAppInstanceService:
         self._clock = clock
         self._initializing_lease = initializing_lease
         self._desired_fingerprint = desired_fingerprint
+        self._node_index = node_index
+
+    def _sync_node_index(self, node_id: str, instance_id: str, status: AppInstanceStatus) -> None:
+        """Keep the reverse index mirroring live-container statuses (best-effort).
+
+        Called only AFTER the owning DB commit — a Redis hiccup must never roll
+        back lifecycle state; the registration sweep can fall back to a DB scan.
+        """
+        if self._node_index is None or not node_id:
+            return
+        try:
+            if status in _PROVISIONED_STATUSES:
+                self._node_index.add(node_id, instance_id)
+            else:
+                self._node_index.discard(node_id, instance_id)
+        except Exception:
+            logger.warning("node instance index sync failed for node %s", node_id, exc_info=True)
 
     def resolve_for_request(
         self,
@@ -176,9 +202,16 @@ class AgentAppInstanceService:
             AgentAppInstance.id == instance_id,
         ]
         with self._session_factory() as session:
+            # Point-read the immutable node binding first so the reverse index can
+            # be re-keyed after commit without trusting caller input.
+            node_id = session.scalar(select(AgentAppInstance.node_id).where(AgentAppInstance.id == instance_id))
             result = session.execute(update(AgentAppInstance).where(*conditions).values(**values))
             session.commit()
-            return cast(Any, result).rowcount == 1
+            if cast(Any, result).rowcount == 1:
+                if node_id is not None:
+                    self._sync_node_index(node_id, instance_id, to)
+                return True
+            return False
 
     def claim_generation(
         self,
@@ -212,6 +245,7 @@ class AgentAppInstanceService:
             source_condition,
         ]
         with self._session_factory() as session:
+            node_id = session.scalar(select(AgentAppInstance.node_id).where(AgentAppInstance.id == instance_id))
             result = session.execute(
                 update(AgentAppInstance)
                 .where(*conditions)
@@ -223,7 +257,11 @@ class AgentAppInstanceService:
                 )
             )
             session.commit()
-            return next_generation if cast(Any, result).rowcount == 1 else None
+            if cast(Any, result).rowcount != 1:
+                return None
+            if node_id is not None:
+                self._sync_node_index(node_id, instance_id, status)
+            return next_generation
 
     def get_instance(
         self,
@@ -486,6 +524,8 @@ class AgentAppInstanceService:
             session.commit()
         if result != 1:
             return False
+        if instance.node_id:
+            self._sync_node_index(instance.node_id, instance.instance_id, AppInstanceStatus.DELETING)
         try:
             self._redis_state.clear_app_runtime_sync(instance.key)
         except Exception:

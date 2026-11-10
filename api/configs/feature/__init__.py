@@ -1406,6 +1406,13 @@ class AgentNodeConfig(BaseSettings):
         description="Internal URL the control plane reaches this Node Agent at; not public",
         default=None,
     )
+    AGENT_NODE_CONTROL_PLANE_URL: str | None = Field(
+        description=(
+            "Console API base URL the Node Agent reaches for registration and runtime binding pulls "
+            "(e.g. http://api:5001, on the shared internal network); no DB credentials on the Node"
+        ),
+        default=None,
+    )
     AGENT_NODE_CONTROL_TOKEN: str = Field(
         description="Shared Bearer token authenticating control-plane and Runner callback requests to the Node",
         default="",

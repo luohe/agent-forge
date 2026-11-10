@@ -2,7 +2,7 @@ import logging
 
 import click
 import sqlalchemy as sa
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config

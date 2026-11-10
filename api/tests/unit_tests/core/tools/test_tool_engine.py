@@ -14,7 +14,6 @@ from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeMessage,
-    ToolInvokeMessageBinary,
     ToolInvokeMeta,
     ToolProviderType,
 )

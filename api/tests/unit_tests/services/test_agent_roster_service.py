@@ -1,20 +1,15 @@
-import asyncio
 from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from core.agent_sdk.application.session_runtime.config_fingerprint import config_fingerprint
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
-from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
-from core.agent_sdk.node.model_proxy.contracts import RuntimePhysicalIdentity
 from core.agent_sdk.node.model_proxy.provider_capabilities import BUILTIN_PROVIDER_CAPABILITIES, CredentialScope
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
-from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
 from models.enums import PermissionEnum
+from models.model_config import ModelConfig
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential, ProviderType
 from services import agent_roster_service
 from services.app_service import AppService, CreateAppParams
@@ -271,62 +266,6 @@ def test_switching_only_credential_ref_creates_new_real_snapshot_and_publish_rev
     assert published_snapshot.config_snapshot.model.credential_ref.id == second_credential
 
 
-def test_credential_ref_switch_flows_through_real_snapshot_and_runtime_resolver(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    _disable_create_app_external_side_effects(monkeypatch)
-    agent = _create_agent_app(sqlite_session, "tenant-1", "credential switch runtime")
-    old_credential = _add_provider_credential(sqlite_session)
-    new_credential = _add_provider_credential(sqlite_session)
-    agent_roster_service.save_composer(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        agent_id=agent.id,
-        account_id="account-1",
-        soul=_ready_soul(old_credential),
-    )
-    switched = agent_roster_service.save_composer(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        agent_id=agent.id,
-        account_id="account-1",
-        soul=_ready_soul(new_credential),
-    )
-    draft = _shared_draft(sqlite_session, agent)
-    node = Node(node_id="node-switch", status=NodeStatus.ONLINE)
-    instance = AgentAppInstance(
-        tenant_id="tenant-1",
-        app_id=agent.app_id,
-        runtime_role=RuntimeRole.PREVIEW.value,
-        node_id=node.node_id,
-        status=AppInstanceStatus.RUNNING,
-        generation=2,
-        local_data_path="/data/switch",
-        applied_config_source_kind="draft",
-        applied_config_source_id=draft.id,
-        applied_config_fingerprint=config_fingerprint(draft.config_snapshot_dict),
-    )
-    sqlite_session.add_all([node, instance])
-    sqlite_session.commit()
-
-    resolved = asyncio.run(
-        CurrentRuntimeModelResolver(session_factory=sqlite_session_factory).resolve(
-            RuntimePhysicalIdentity(
-                node.node_id,
-                agent.app_id,
-                RuntimeRole.PREVIEW,
-                instance.id,
-                instance.generation,
-            )
-        )
-    )
-
-    assert resolved.snapshot_id == draft.id
-    assert resolved.credential_ref == new_credential
-
-
 def test_save_composer_freezes_current_provider_credential_when_ref_is_omitted(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
@@ -581,6 +520,218 @@ def test_save_composer_freezes_dynamic_provider_model_pointer(
     ref = draft.config_snapshot.model.credential_ref
     assert ref is not None
     assert (ref.type, ref.id, ref.provider) == ("model", credential.id, provider)
+
+
+# ---------------------------------------------------------------------------
+# agent-model-config ADR-4：配置库泛型形态（litellm provider + credential_ref.model_config）
+# ---------------------------------------------------------------------------
+
+
+def _add_model_config(
+    session: Session,
+    *,
+    tenant_id: str = "tenant-1",
+    name: str = "glm-prod",
+    litellm_provider: str = "openai",
+    model: str = "GLM-5.2",
+    is_active: bool = True,
+) -> str:
+    row = ModelConfig(
+        tenant_id=tenant_id,
+        name=name,
+        model_type=ModelType.LLM.value,
+        litellm_provider=litellm_provider,
+        model=model,
+        encrypted_config="{}",
+        api_base="https://gateway.example/v1",
+        is_active=is_active,
+    )
+    session.add(row)
+    session.flush()
+    return row.id
+
+
+def _model_config_soul(ref: dict | None = None, *, model: str = "GLM-5.2") -> dict:
+    soul = {
+        "model": {
+            "plugin_id": None,
+            "model_provider": "openai",
+            "model": model,
+        },
+        "prompt": {"system_prompt": "You are helpful."},
+    }
+    if ref:
+        soul["model"]["credential_ref"] = ref
+    return soul
+
+
+def test_save_composer_freezes_model_config_when_unique_active_match(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "litellm agent")
+    config_id = _add_model_config(sqlite_session)
+    _add_model_config(sqlite_session, name="glm-emb", model="other-model")
+
+    agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=_model_config_soul(),
+    )
+
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot_dict["model"]["credential_ref"] == {
+        "type": "model_config",
+        "id": config_id,
+        "provider": "openai",
+    }
+    # 泛型 provider 无插件归属（ADR-4）：plugin_id 规范化为 None。
+    assert draft.config_snapshot.model.plugin_id is None
+    assert draft.config_snapshot.model.model_provider == "openai"
+
+
+def test_save_composer_rejects_ambiguous_model_config_match(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "ambiguous")
+    _add_model_config(sqlite_session, name="glm-prod-a")
+    _add_model_config(sqlite_session, name="glm-prod-b")
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="multiple active model configs"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=_model_config_soul(),
+        )
+
+
+def test_save_composer_falls_back_to_plugin_pointer_without_model_config_match(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "fallback")
+    credential_id = _add_provider_credential(sqlite_session, provider="openai")
+    sqlite_session.add(
+        Provider(
+            tenant_id="tenant-1",
+            provider_name="openai",
+            provider_type=ProviderType.CUSTOM,
+            is_valid=True,
+            credential_id=credential_id,
+        )
+    )
+    sqlite_session.flush()
+
+    agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=_model_config_soul(),
+    )
+
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot_dict["model"]["credential_ref"] == {
+        "type": "provider",
+        "id": credential_id,
+        "provider": "openai",
+    }
+
+
+def test_save_composer_rejects_freeze_when_no_model_config_and_no_pointer(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "no cred")
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="explicit current"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=_model_config_soul(),
+        )
+
+
+def test_save_composer_accepts_explicit_model_config_ref(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "explicit ref")
+    config_id = _add_model_config(sqlite_session)
+
+    agent_roster_service.save_composer(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+        soul=_model_config_soul({"type": "model_config", "id": config_id, "provider": "openai"}),
+    )
+
+    draft = _shared_draft(sqlite_session, agent)
+    assert draft.config_snapshot_dict["model"]["credential_ref"] == {
+        "type": "model_config",
+        "id": config_id,
+        "provider": "openai",
+    }
+
+    published = agent_roster_service.publish_agent(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        account_id="account-1",
+    )
+    snapshot = sqlite_session.get(AgentConfigSnapshot, published["snapshot_id"])
+    assert snapshot.config_snapshot.model.credential_ref.type == "model_config"
+    assert snapshot.config_snapshot.model.credential_ref.id == config_id
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        {"is_active": False},
+        {"tenant_id": "tenant-2"},
+        {"model": "other-model"},
+        {"litellm_provider": "anthropic"},
+    ],
+)
+def test_save_composer_rejects_explicit_model_config_ref_not_valid(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, mutate: dict
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "bad ref")
+    config_id = _add_model_config(sqlite_session, **mutate)
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="not valid for tenant"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=_model_config_soul({"type": "model_config", "id": config_id, "provider": "openai"}),
+        )
+
+
+def test_save_composer_rejects_explicit_model_config_ref_missing_row(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "missing ref row")
+
+    with pytest.raises(agent_roster_service.ModelCredentialUnavailableError, match="not valid for tenant"):
+        agent_roster_service.save_composer(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            account_id="account-1",
+            soul=_model_config_soul({"type": "model_config", "id": "no-such-id", "provider": "openai"}),
+        )
 
 
 def test_save_composer_rejects_missing_model(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:

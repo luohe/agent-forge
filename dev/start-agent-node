@@ -17,6 +17,10 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 source "$SCRIPT_DIR/_agent-node-control-token"
 cd "$SCRIPT_DIR/../api"
 
+# Console (control-plane) reachability for node registration + binding/tool-call
+# relay (agent-node-db-decouple). Dev default targets the locally-running api.
+export AGENT_NODE_CONTROL_PLANE_URL="${AGENT_NODE_CONTROL_PLANE_URL:-http://127.0.0.1:5001}"
+
 # --- Node identity (dev defaults) ---
 # api/worker reach this node at INTERNAL_URL; on a single dev box that is localhost.
 export AGENT_NODE_ID="${AGENT_NODE_ID:-node-local}"

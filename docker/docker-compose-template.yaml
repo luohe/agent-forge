@@ -312,8 +312,13 @@ services:
   # profile and does NOT start with the default stack. It needs the Docker
   # socket to manage App containers, so only enable it on a trusted host.
   agent_node:
-    <<: *shared-api-worker-config
+    # Deliberately NOT on *shared-api-worker-config: that anchor injects the
+    # shared env_file list (DB_* + storage + vector stores). After
+    # agent-node-db-decouple Phase 3, the Node holds no control-plane DB
+    # credentials — it registers, pulls bindings and relays tool calls over the
+    # CONTROL_TOKEN channel.
     image: langgenius/dify-api:${DIFY_VERSION:-1.16.0}
+    restart: always
     profiles:
       - agent-node
     environment:
@@ -339,33 +344,32 @@ services:
       AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: ${AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES:-1048576}
       AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: ${AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS:-30}
       AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: ${AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS:-1200}
-      AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY: ${AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY:-16}
       # Plugin fallback uses the same daemon contract as API/worker.
       PLUGIN_DAEMON_URL: ${PLUGIN_DAEMON_URL:-http://plugin_daemon:5002}
       PLUGIN_DAEMON_KEY: ${PLUGIN_DAEMON_KEY:-lYkiYYT6owG+71oLerGzA7GXCgOT++6ovaezWAjpCjf+Sjc3ZtU+qUEi}
       PLUGIN_DAEMON_TIMEOUT: ${PLUGIN_DAEMON_TIMEOUT:-600.0}
-      STORAGE_TYPE: ${STORAGE_TYPE:-opendal}
-      STORAGE_LOCAL_PATH: ${STORAGE_LOCAL_PATH:-storage}
-      S3_ENDPOINT: ${S3_ENDPOINT:-}
-      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_ADDRESS_STYLE: ${S3_ADDRESS_STYLE:-auto}
-      JDCLOUD_OSS_ENDPOINT: ${JDCLOUD_OSS_ENDPOINT:-}
-      JDCLOUD_OSS_REGION: ${JDCLOUD_OSS_REGION:-cn-north-1}
-      JDCLOUD_OSS_BUCKET_NAME: ${JDCLOUD_OSS_BUCKET_NAME:-}
-      JDCLOUD_OSS_ACCESS_KEY: ${JDCLOUD_OSS_ACCESS_KEY:-}
-      JDCLOUD_OSS_SECRET_KEY: ${JDCLOUD_OSS_SECRET_KEY:-}
-      JDCLOUD_OSS_ADDRESS_STYLE: ${JDCLOUD_OSS_ADDRESS_STYLE:-auto}
-      JDCLOUD_OSS_PATH: ${JDCLOUD_OSS_PATH:-}
+      # Redis (heartbeat + reverse index + runtime state) and SSRF egress for the
+      # model proxy were previously inherited via the shared env_file anchor; now
+      # declared explicitly so the Node still starts without DB/storage envs.
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-difyai123456}
+      REDIS_USE_SSL: ${REDIS_USE_SSL:-false}
+      REDIS_DB: ${REDIS_DB:-0}
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-}
+      SSRF_PROXY_ALL_URL: ${SSRF_PROXY_ALL_URL:-}
+      SSRF_PROXY_HTTP_URL: ${SSRF_PROXY_HTTP_URL:-}
+      SSRF_PROXY_HTTPS_URL: ${SSRF_PROXY_HTTPS_URL:-}
+      # No storage/privkeys wiring: model credentials are resolved and decrypted by
+      # the console and delivered over the CONTROL_TOKEN channel (ADR-2); the node
+      # holds no tenant RSA private keys and needs no object-store principal.
+      AGENT_NODE_CONTROL_PLANE_URL: ${AGENT_NODE_CONTROL_PLANE_URL:-http://api:5001}
     depends_on:
       redis:
         condition: service_started
     volumes:
       - ${AGENT_NODE_APPS_ROOT:-./volumes/agent-apps}:/data/agent-apps
-      # Node decrypts tenant credentials with the same control-plane storage keys.
-      - ./volumes/app/storage:/app/api/storage:ro
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - ssrf_proxy_network

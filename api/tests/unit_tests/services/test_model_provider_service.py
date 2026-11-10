@@ -1,13 +1,16 @@
+import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import select
 
 from core.entities.model_entities import ModelStatus
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType, ParameterRule, ParameterType
-from models.provider import ProviderType
+from models.model_config import ModelConfig
+from models.provider import ProviderType, TenantDefaultModel
 from services import model_provider_service as service_module
 from services.errors.app_model_config import ProviderNotFoundError
 from services.model_provider_service import ModelProviderService
@@ -584,19 +587,20 @@ class TestModelProviderServiceListingsAndDefaults:
         assert result is None
 
     def test_update_default_model_of_model_type_should_delegate_to_provider_manager(self) -> None:
+        """非白名单 provider（老插件路径）仍委托 ProviderManager。"""
         service, manager = _create_service_with_mocked_manager()
 
         service.update_default_model_of_model_type(
             tenant_id="tenant-1",
             model_type=ModelType.LLM,
-            provider="openai",
+            provider="legacy-plugin",
             model="gpt-4o",
         )
 
         manager.update_default_model_record.assert_called_once_with(
             tenant_id="tenant-1",
             model_type=ModelType.LLM,
-            provider="openai",
+            provider="legacy-plugin",
             model="gpt-4o",
         )
 
@@ -665,3 +669,166 @@ class TestModelProviderServiceListingsAndDefaults:
             model="gpt-4o",
             model_type=ModelType.LLM,
         )
+
+
+class TestDefaultModelConfigLibraryRedirect:
+    """3.4 默认模型语义重定向（ADR-7）：白名单 provider → 配置条目校验 + TenantDefaultModel upsert。"""
+
+    TENANT = "00000000-0000-0000-0000-0000000000a1"
+
+    @pytest.fixture(autouse=True)
+    def _stub_decrypt(self, monkeypatch: pytest.MonkeyPatch):
+        from core.model_config import encryption
+
+        monkeypatch.setattr(
+            encryption,
+            "decrypt_model_config",
+            lambda tenant_id, blob: encryption.ModelConfigSecrets(
+                api_key=json.loads(blob)["api_key"].removeprefix("enc:"),
+                extra_headers={},
+            ),
+        )
+
+    def _persist_config(self, sqlite_session, **overrides):
+        base = {
+            "tenant_id": self.TENANT,
+            "name": "glm-prod",
+            "model_type": ModelType.LLM.value,
+            "litellm_provider": "openai",
+            "model": "GLM-5.2",
+            "api_base": None,
+            "encrypted_config": json.dumps({"api_key": "enc:sk-live", "extra_headers": {}}),
+            "is_active": True,
+            "default_model_parameters": None,
+            "model_info": None,
+        }
+        base.update(overrides)
+        row = ModelConfig(**base)
+        sqlite_session.add(row)
+        sqlite_session.commit()
+        return row
+
+    def test_update_whitelist_provider_upserts_default_with_entry_name(self, sqlite_session) -> None:
+        row = self._persist_config(sqlite_session)
+        service, manager = _create_service_with_mocked_manager()
+
+        service.update_default_model_of_model_type(
+            tenant_id=self.TENANT, model_type=ModelType.LLM, provider="openai", model="glm-prod"
+        )
+
+        default_row = sqlite_session.scalar(
+            select(TenantDefaultModel).where(
+                TenantDefaultModel.tenant_id == self.TENANT,
+                TenantDefaultModel.model_type == ModelType.LLM,
+            )
+        )
+        assert default_row is not None
+        assert default_row.provider_name == "openai"
+        assert default_row.model_name == row.name
+        manager.update_default_model_record.assert_not_called()
+
+    def test_update_whitelist_provider_missing_entry_raises(self, sqlite_session) -> None:
+        service, manager = _create_service_with_mocked_manager()
+
+        with pytest.raises(ValueError, match="does not exist"):
+            service.update_default_model_of_model_type(
+                tenant_id=self.TENANT, model_type=ModelType.LLM, provider="openai", model="nope"
+            )
+        manager.update_default_model_record.assert_not_called()
+
+    def test_update_whitelist_provider_replaces_existing_default(self, sqlite_session) -> None:
+        row = self._persist_config(sqlite_session)
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                model_type=ModelType.LLM,
+                provider_name="legacy-plugin",
+                model_name="gpt-4o",
+            )
+        )
+        sqlite_session.commit()
+        service, _ = _create_service_with_mocked_manager()
+
+        service.update_default_model_of_model_type(
+            tenant_id=self.TENANT, model_type=ModelType.LLM, provider="openai", model="glm-prod"
+        )
+
+        default_rows = sqlite_session.scalars(
+            select(TenantDefaultModel).where(
+                TenantDefaultModel.tenant_id == self.TENANT,
+                TenantDefaultModel.model_type == ModelType.LLM,
+            )
+        ).all()
+        assert len(default_rows) == 1
+        assert default_rows[0].provider_name == "openai"
+        assert default_rows[0].model_name == row.name
+
+    def test_get_default_returns_config_shape_for_whitelist_provider(self, sqlite_session) -> None:
+        row = self._persist_config(sqlite_session)
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                model_type=ModelType.LLM,
+                provider_name="openai",
+                model_name=row.name,
+            )
+        )
+        sqlite_session.commit()
+        service, manager = _create_service_with_mocked_manager()
+
+        result = service.get_default_model_of_model_type(tenant_id=self.TENANT, model_type=ModelType.LLM)
+
+        assert result is not None
+        assert result.model == row.name
+        assert result.model_type == ModelType.LLM
+        assert result.provider.provider == "openai"
+        assert result.provider.label.en_us == row.name
+        assert result.provider.icon_small is None
+        assert list(result.provider.supported_model_types) == [ModelType.LLM]
+        manager.get_default_model.assert_not_called()
+
+    def test_get_default_falls_back_when_entry_deleted(self, sqlite_session) -> None:
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                model_type=ModelType.LLM,
+                provider_name="openai",
+                model_name="deleted-entry",
+            )
+        )
+        sqlite_session.commit()
+        service, manager = _create_service_with_mocked_manager()
+        manager.get_default_model.return_value = None
+
+        result = service.get_default_model_of_model_type(tenant_id=self.TENANT, model_type=ModelType.LLM)
+
+        assert result is None
+        manager.get_default_model.assert_called_once()
+
+    def test_get_default_non_whitelist_provider_delegates(self, sqlite_session) -> None:
+        sqlite_session.add(
+            TenantDefaultModel(
+                tenant_id=self.TENANT,
+                model_type=ModelType.LLM,
+                provider_name="legacy-plugin",
+                model_name="gpt-4o",
+            )
+        )
+        sqlite_session.commit()
+        service, manager = _create_service_with_mocked_manager()
+        manager.get_default_model.return_value = SimpleNamespace(
+            model="gpt-4o",
+            model_type=ModelType.LLM,
+            provider=SimpleNamespace(
+                provider="legacy-plugin",
+                label=I18nObject(en_US="Legacy"),
+                icon_small=None,
+                supported_model_types=[ModelType.LLM],
+            ),
+        )
+
+        result = service.get_default_model_of_model_type(tenant_id=self.TENANT, model_type=ModelType.LLM)
+
+        assert result is not None
+        assert result.provider.provider == "legacy-plugin"
+        manager.get_default_model.assert_called_once()

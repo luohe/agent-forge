@@ -4,6 +4,8 @@ from copy import deepcopy
 from typing import IO, Any, Literal, Optional, ParamSpec, TypeVar, Union, cast, overload, override
 from uuid import UUID
 
+from sqlalchemy import select
+
 from configs import dify_config
 from core.credit_usage import (
     CreditUsageAppType,
@@ -13,12 +15,15 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
+from core.db.session_factory import session_factory
 from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import ModelLoadBalancingConfiguration
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError
+from core.model_config.entities import SUPPORTED_LITELLM_PROVIDERS
 from core.model_context import get_credit_usage_metadata
+from core.model_runtime_litellm.bundle import build_model_config_bundle, resolve_model_config_row
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
 from extensions.ext_redis import redis_client
@@ -35,7 +40,7 @@ from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
 from graphon.model_runtime.model_providers.base.speech2text_model import Speech2TextModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
-from models.provider import ProviderType
+from models.provider import ProviderType, TenantDefaultModel
 
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
@@ -923,6 +928,18 @@ class ModelManager:
         if not provider:
             return self.get_default_model_instance(tenant_id, model_type)
 
+        # 配置库入口分流（ADR-5/7）：provider 解释为 litellm_provider，model 按条目
+        # name 精确优先、再按 model 列唯一活跃条目匹配；未命中 → 旧 ProviderManager 路径。
+        config_library_instance = self._get_config_library_model_instance(
+            tenant_id=tenant_id,
+            provider=provider,
+            model_type=model_type,
+            model=model,
+            request_metadata=self._resolve_request_metadata(request_metadata),
+        )
+        if config_library_instance is not None:
+            return config_library_instance
+
         provider_model_bundle = self._provider_manager.get_provider_model_bundle(
             tenant_id=tenant_id, provider=provider, model_type=model_type
         )
@@ -945,6 +962,31 @@ class ModelManager:
             self._credentials_cache[cred_cache_key] = deepcopy(ret.credentials)
         return ret
 
+    @staticmethod
+    def _get_config_library_model_instance(
+        *,
+        tenant_id: str,
+        provider: str,
+        model_type: ModelType,
+        model: str,
+        request_metadata: Mapping[str, object] | None,
+    ) -> ModelInstance | None:
+        """配置库命中 → `(bundle, credentials)` 装配的纯 ModelInstance（无 quota/LB）。
+
+        配置条目天然 CUSTOM 语义且不挂 LB，凭据在构建时解密后直接交给 ModelInstance，
+        不进 ProviderManager 凭据缓存。
+        """
+        if provider not in SUPPORTED_LITELLM_PROVIDERS:
+            return None
+        with session_factory.create_session() as session:
+            row = resolve_model_config_row(
+                session, tenant_id=tenant_id, litellm_provider=provider, model_type=model_type, model=model
+            )
+            if row is None:
+                return None
+            bundle, credentials = build_model_config_bundle(row=row)
+        return ModelInstance(cast(ProviderModelBundle, bundle), row.model, credentials, request_metadata)
+
     def get_default_provider_model_name(self, tenant_id: str, model_type: ModelType) -> tuple[str | None, str | None]:
         """
         Return first provider and the first model in the provider
@@ -961,6 +1003,13 @@ class ModelManager:
         :param model_type: model type
         :return:
         """
+        # 配置库默认模型消费侧分流（ADR-7）：tenant_default_models 指向配置库条目时
+        # provider_name 是 litellm 字符串，旧 ProviderManager 的 graphon 工厂不认识
+        # 会 raise `Invalid provider`，必须在进入旧路径前拦截。
+        config_library_instance = self._get_default_config_library_instance(tenant_id=tenant_id, model_type=model_type)
+        if config_library_instance is not None:
+            return config_library_instance
+
         default_model_entity = self._provider_manager.get_default_model(tenant_id=tenant_id, model_type=model_type)
 
         if not default_model_entity:
@@ -972,6 +1021,40 @@ class ModelManager:
             model_type=model_type,
             model=default_model_entity.model,
         )
+
+    @staticmethod
+    def _get_default_config_library_instance(*, tenant_id: str, model_type: ModelType) -> ModelInstance | None:
+        """tenant_default_models 行 → 配置库条目 → 纯 ModelInstance；非配置库默认则 None。"""
+        with session_factory.create_session() as session:
+            default_row = session.scalar(
+                select(TenantDefaultModel).where(
+                    TenantDefaultModel.tenant_id == tenant_id,
+                    TenantDefaultModel.model_type == model_type,
+                )
+            )
+            if default_row is None or default_row.provider_name not in SUPPORTED_LITELLM_PROVIDERS:
+                return None
+            # 条目被删/停用 → None，回落旧路径自然降级（与 console 读路径同语义）。
+            row = resolve_model_config_row(
+                session,
+                tenant_id=tenant_id,
+                litellm_provider=default_row.provider_name,
+                model_type=model_type,
+                model=default_row.model_name,
+            )
+            if row is None:
+                # 指针失联（条目被删/停用）必须可排查：旧路径对白名单 provider 基本必炸。
+                logger.warning(
+                    "default-model config-library entry missing/disabled; falling back to legacy provider manager "
+                    "(tenant=%s, model_type=%s, provider=%s, config_name=%s)",
+                    tenant_id,
+                    model_type.value,
+                    default_row.provider_name,
+                    default_row.model_name,
+                )
+                return None
+            bundle, credentials = build_model_config_bundle(row=row)
+        return ModelInstance(cast(ProviderModelBundle, bundle), row.model, credentials, None)
 
     def check_model_support_vision(self, tenant_id: str, provider: str, model: str, model_type: ModelType) -> bool:
         """

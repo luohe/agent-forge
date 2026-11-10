@@ -14,4 +14,3 @@ class PluginTriggerDebugEvent:
 def build_plugin_pool_key(*args, **kwargs) -> str:
     """Stub: 构建插件调试池 key，待 Agent Engine 对接后移除"""
     return ""
-

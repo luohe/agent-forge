@@ -1,25 +1,29 @@
-"""登录态 actor 核对 + 上下文注入单测（阶段 4 退出标准）。
+"""Console-side tool-call execution 单测（agent-node-db-decouple Phase 3.2）。
 
-锁定：
-- ``_login_forward_spec``：无声明 / 无 provider / 解析失败 → None；登录工具 →
+这些用例从 Node 侧 ``http_surface`` 时代的两个测试文件平移而来
+（``test_login_forward_actor.py`` / ``test_http_surface_trigger_login_binding.py``），
+锁定搬到 console 后行为不变：
+
+- ``login_forward_spec``：无声明 / 无 provider / 解析失败 → None；登录工具 →
   ``(declarations, root)``。
-- ``_attach_login_forward_context``：非 ApiTool / 无声明 / 缺 ``session_id`` /
-  actor 未知 / 无运行键 → 零变异（不挂上下文）；全部就绪 → 挂正确的
-  ``LoginForwardContext``（真实 actor + userToken + 白名单），且不信任回调体里的
-  ``session_id`` 归属（伪造 payload 不改变 actor）。
+- ``attach_login_forward_context``：非 ApiTool / 无声明 / 缺 ``session_id`` /
+  actor 未知 / 无运行键 → 零变异；全部就绪 → 挂正确的 ``LoginForwardContext``。
+  actor 现在是入参（Node 从 session store 记录后经 CONTROL_TOKEN 通道转交），
+  不再从 aiohttp app 状态查取；回调体伪造字段一律忽略。
+- 决策 7 user_id 命名空间切换（trigger / service_api source）。
+- ``delete_login_run_binding``（D3）与 ``login_forward_error_text``（PRD §8）文案。
 
-依赖真实 Redis / DB / aiohttp 的部分经 monkeypatch 隔离：注入假 session、
-``_session_actor``、``read_run_binding`` 与一个只读 ``_login_forward_spec``，
-``web.Request``/``web.Application`` 用测试桩。
+依赖真实 Redis / DB 的部分经 monkeypatch 隔离：注入假 session 与
+``read_run_binding``；``login_forward_spec`` 直接打桩跳过 DB。
 """
 
 import pytest
 
-from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
-from core.agent_sdk.node import http_surface as hs
+from services import agent_node_tool_call_service as svc
 
-_APP_ID = "app-1"
 _SESSION = "sess-1"
+_TENANT = "tenant-1"
+_TRIGGER_ID = "trigger-uuid-abc"
 
 # 一段带 x-login-forward 声明的精简 OpenAPI。
 _SCHEMA_ROOT = {
@@ -35,29 +39,12 @@ class _FakeSession:
         raise AssertionError("spec is monkeypatched; DB must not be hit in actor tests")
 
 
-class _FakeRequest:
-    def __init__(self, app):
-        self.app = app
-
-
-class _FakeApp:
-    def get(self, key):
-        return None
-
-    def __setitem__(self, key, value):
-        pass
-
-
-def _key():
-    return RuntimeInstanceKey(app_id=_APP_ID, role=RuntimeRole.PREVIEW)
-
-
 @pytest.fixture
 def attach_args(monkeypatch):
-    """返回 (make_tool, run)，打桩 spec/actor/read_run_binding。
+    """返回 (make_tool, run)，打桩 spec/refresh/read_run_binding。
 
     ``make_tool`` 用 ``ApiTool.__new__`` 构造真实 ApiTool 实例（跳过 __init__）以通过
-    ``_attach_login_forward_context`` 的 ``isinstance(tool, ApiTool)`` 守卫。
+    ``attach_login_forward_context`` 的 ``isinstance(tool, ApiTool)`` 守卫。
     """
 
     from core.tools.custom_tool.tool import ApiTool
@@ -68,20 +55,52 @@ def attach_args(monkeypatch):
         return tool
 
     def run(tool, body, spec, actor, binding):
-        monkeypatch.setattr(hs, "_login_forward_spec", lambda session, tid, pid: spec)
-        monkeypatch.setattr(hs, "_session_actor", lambda app, key, sid: actor)
-        # read_run_binding 在 _attach_login_forward_context 内懒加载，从源模块打桩。
+        monkeypatch.setattr(svc, "login_forward_spec", lambda session, tid, pid: spec)
+        # read_run_binding 在 attach_login_forward_context 内懒加载，从源模块打桩。
         monkeypatch.setattr("core.tools.utils.login_forward_store.read_run_binding", lambda tid, sid: binding)
 
-        hs._attach_login_forward_context(
-            request=_FakeRequest(app=_FakeApp()),
+        svc.attach_login_forward_context(
             body=body,
             tool=tool,
             session=_FakeSession(),
             tenant_id="t1",
             provider_id="provider-a",
             tool_name="tool-a",
-            key=_key(),
+            actor=actor,
+        )
+        return tool
+
+    return make_tool, run
+
+
+@pytest.fixture
+def attach_with_spec(monkeypatch):
+    """决策 7 用例专用夹具：固定 x-login-forward 声明，打桩 refresh 系列。"""
+
+    from core.tools.custom_tool.tool import ApiTool
+    from core.tools.utils.login_forward import LoginForwardDeclaration
+
+    declaration = LoginForwardDeclaration(source="x-login-forward", user_token_in="cookie", user_token_name="sid")
+    spec = ([declaration], _SCHEMA_ROOT)
+
+    def make_tool():
+        tool = ApiTool.__new__(ApiTool)
+        tool._login_forward_ctx = None
+        return tool
+
+    def run(tool, body, actor, binding):
+        monkeypatch.setattr(svc, "login_forward_spec", lambda session, tid, pid: spec)
+        monkeypatch.setattr("core.tools.utils.login_forward_store.read_run_binding", lambda tid, sid: binding)
+        monkeypatch.setattr("core.tools.utils.login_forward_store.refresh_run_binding", lambda tid, sid: None)
+
+        svc.attach_login_forward_context(
+            body=body,
+            tool=tool,
+            session=_FakeSession(),
+            tenant_id=_TENANT,
+            provider_id="provider-a",
+            tool_name="tool-a",
+            actor=actor,
         )
         return tool
 
@@ -92,7 +111,7 @@ class TestLoginForwardSpec:
     def test_no_declaration_returns_none(self):
         from core.tools.utils.login_forward import parse_login_forward
 
-        # 纯函数路径：无声明 root → 空列表（_login_forward_spec 据此返回 None）。
+        # 纯函数路径：无声明 root → 空列表（login_forward_spec 据此返回 None）。
         root = {"openapi": "3.0.0", "paths": {}, "servers": [{"url": "https://api.example.com"}]}
         assert parse_login_forward(root) == []
 
@@ -203,8 +222,8 @@ class TestAttachContext:
         assert tool._login_forward_ctx.exchange_method == "post"
 
     def test_runner_identity_recorded_for_audit(self, attach_args):
-        """B2：run 归属已由 ``_authenticate_runner_outbound`` middleware 核对，
-        上下文只回填 instance/generation 作审计痕迹，不做二次比较。"""
+        """B2：run 归属已由 Node 入站 middleware 核对，上下文只回填
+        instance/generation 作审计痕迹，不做二次比较。"""
         from core.tools.utils.login_forward import LoginForwardDeclaration
 
         make_tool, run = attach_args
@@ -241,11 +260,12 @@ class TestAttachContext:
         assert tool._login_forward_ctx.runner_instance_id == ""
         assert tool._login_forward_ctx.runner_generation == 0
 
-    def test_actor_from_session_store_not_body(self, attach_args):
-        """归属比对拒绝跨会话读取：actor 取自 _session_actor(真实记录)，而非 body。
+    def test_actor_from_relayed_argument_not_body(self, attach_args):
+        """归属比对拒绝跨会话读取：actor 取自 Node 转交的入参（真实记录），而非 body。
 
         body 里可以伪造 ``user_id``/``actor_type`` 字段，注入的上下文必须忽略它们，
-        只采用 _session_actor 按 (app_id, role, session_id) 查到的真实 actor。
+        只采用 actor 参数（Node 按 (app_id, role, session_id) 从 session store 查到
+        后经 CONTROL_TOKEN 通道转交的真实 actor）。
         """
 
         from core.tools.utils.login_forward import LoginForwardDeclaration
@@ -253,7 +273,7 @@ class TestAttachContext:
         make_tool, run = attach_args
         tool = make_tool()
 
-        # body 同时携带伪造字段，必须被忽略；actor 只来自 _session_actor。
+        # body 同时携带伪造字段，必须被忽略。
         run(
             tool,
             {
@@ -275,18 +295,174 @@ class TestAttachContext:
         assert ctx.user_id != "spoofed-user"
 
 
+class TestUserIdNamespaceSwitch:
+    """U1.9.1 - U1.9.5 与 service-api M3（决策 7 的最小加法）"""
+
+    def test_u1_9_1_default_path_user_id_unchanged(self, attach_with_spec):
+        """U1.9.1 默认路径: binding 没有 source → user_id 用 actor 真实值, 行为与改造前一致"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(tool, {"session_id": _SESSION}, actor=("account", "user-1"), binding={"user_token": "tok"})
+        assert tool._login_forward_ctx.user_id == "user-1"
+
+    def test_u1_9_2_trigger_login_binding_with_trigger_id_prefixes_user_id(self, attach_with_spec):
+        """U1.9.2: source=trigger_login_binding 且 trigger_id 存在 → user_id 加 trigger: 前缀"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "source": "trigger_login_binding", "trigger_id": _TRIGGER_ID},
+        )
+        assert tool._login_forward_ctx.user_id == f"trigger:{_TRIGGER_ID}"
+
+    def test_u1_9_3_trigger_login_binding_missing_trigger_id_falls_back(self, attach_with_spec):
+        """U1.9.3: source=trigger_login_binding 但无 trigger_id → 防御性兜底, 不切换"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "source": "trigger_login_binding"},
+        )
+        assert tool._login_forward_ctx.user_id == "user-1"
+
+    def test_u1_9_4_other_source_string_not_switched(self, attach_with_spec):
+        """U1.9.4: source 是其他字符串 → 不切换"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "source": "something_else"},
+        )
+        assert tool._login_forward_ctx.user_id == "user-1"
+
+    def test_u1_9_5_source_field_missing_not_switched(self, attach_with_spec):
+        """U1.9.5: source 字段缺失 → 不切换"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "trigger_id": _TRIGGER_ID},
+        )
+        assert tool._login_forward_ctx.user_id == "user-1"
+
+    def test_service_api_binding_prefixes_user_id(self, attach_with_spec):
+        """M3: source=service_api_login_binding → user_id 切到 service_api:{app}:{session}"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("service_end_user", "eu-1"),
+            binding={
+                "user_token": "tok",
+                "source": "service_api_login_binding",
+                "app_id": "app-9",
+                "session_id": "sess-9",
+            },
+        )
+        assert tool._login_forward_ctx.user_id == "service_api:app-9:sess-9"
+
+    def test_service_api_binding_missing_app_id_falls_back(self, attach_with_spec):
+        """M3 防御性兜底: source=service_api 但关键字段缺失 → 不切, 保持 actor user_id"""
+        make_tool, run = attach_with_spec
+        tool = make_tool()
+        run(
+            tool,
+            {"session_id": _SESSION},
+            actor=("service_end_user", "eu-1"),
+            binding={"user_token": "tok", "source": "service_api_login_binding", "session_id": "sess-9"},
+        )
+        assert tool._login_forward_ctx.user_id == "eu-1"
+
+
+class TestOfflineNamespaceRefresh:
+    """M3: 脱机命名空间下续 run_binding 时同步续 login_state 键。"""
+
+    def test_trigger_source_refreshes_namespaced_login_states(self, attach_with_spec, monkeypatch):
+        make_tool, run = attach_with_spec
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "core.tools.utils.login_forward_store.refresh_login_states",
+            lambda tenant, user: calls.append((tenant, user)),
+        )
+        run(
+            make_tool(),
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "source": "trigger_login_binding", "trigger_id": _TRIGGER_ID},
+        )
+        assert calls == [(_TENANT, f"trigger:{_TRIGGER_ID}")]
+
+    def test_service_api_source_refreshes_namespaced_login_states(self, attach_with_spec, monkeypatch):
+        make_tool, run = attach_with_spec
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "core.tools.utils.login_forward_store.refresh_login_states",
+            lambda tenant, user: calls.append((tenant, user)),
+        )
+        run(
+            make_tool(),
+            {"session_id": _SESSION},
+            actor=("service_end_user", "eu-1"),
+            binding={
+                "user_token": "tok",
+                "source": "service_api_login_binding",
+                "app_id": "app-9",
+                "session_id": "sess-9",
+            },
+        )
+        assert calls == [(_TENANT, "service_api:app-9:sess-9")]
+
+    def test_web_path_does_not_refresh_login_states(self, attach_with_spec, monkeypatch):
+        make_tool, run = attach_with_spec
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "core.tools.utils.login_forward_store.refresh_login_states",
+            lambda tenant, user: calls.append((tenant, user)),
+        )
+        run(
+            make_tool(),
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok"},
+        )
+        assert calls == []
+
+    def test_fallback_path_does_not_refresh_login_states(self, attach_with_spec, monkeypatch):
+        make_tool, run = attach_with_spec
+        calls: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "core.tools.utils.login_forward_store.refresh_login_states",
+            lambda tenant, user: calls.append((tenant, user)),
+        )
+        run(
+            make_tool(),
+            {"session_id": _SESSION},
+            actor=("account", "user-1"),
+            binding={"user_token": "tok", "source": "trigger_login_binding"},  # 缺 trigger_id → 兜底不切换
+        )
+        assert calls == []
+
+
 class TestDeleteRunBinding:
     """D3 tool-call-end DEL 的行为（阶段 6 退出标准）。"""
 
     def _del(self, monkeypatch, actor, session_id: str | None = _SESSION):
         calls: list[tuple[str, str]] = []
 
-        monkeypatch.setattr(hs, "_session_actor", lambda app, key, sid: actor)
         monkeypatch.setattr(
             "core.tools.utils.login_forward_store.delete_run_binding",
             lambda tid, sid: calls.append((tid, sid)),
         )
-        hs._delete_login_run_binding(_FakeApp(), "t1", _key(), session_id=session_id)
+        svc.delete_login_run_binding("t1", session_id=session_id, actor=actor)
         return calls
 
     def test_deletes_own_key_when_actor_confirmed(self, monkeypatch):
@@ -300,14 +476,12 @@ class TestDeleteRunBinding:
         assert self._del(monkeypatch, actor=None) == []
 
     def test_noop_non_fatal_when_delete_raises(self, monkeypatch):
-        monkeypatch.setattr(hs, "_session_actor", lambda app, key, sid: ("account", "u1"))
-
         def boom(tid, sid):
             raise RuntimeError("redis down")
 
         monkeypatch.setattr("core.tools.utils.login_forward_store.delete_run_binding", boom)
         # 不抛异常。
-        hs._delete_login_run_binding(_FakeApp(), "t1", _key(), session_id=_SESSION)
+        svc.delete_login_run_binding("t1", session_id=_SESSION, actor=("account", "u1"))
 
 
 class TestLoginForwardErrorText:
@@ -316,7 +490,7 @@ class TestLoginForwardErrorText:
     def test_ssrf_maps_to_target_message(self):
         from core.tools.errors import ToolSSRFError
 
-        text = hs._login_forward_error_text("tool-a", ToolSSRFError("blocked"))
+        text = svc.login_forward_error_text("tool-a", ToolSSRFError("blocked"))
         assert "tool-a" in text
         assert "SSRF" in text
         assert "blocked" not in text  # 不含内部原文
@@ -325,19 +499,19 @@ class TestLoginForwardErrorText:
         from core.tools.errors import ToolInvokeError
 
         msg = "login-state forward target is not in the business allowlist"
-        text = hs._login_forward_error_text("tool-a", ToolInvokeError(msg))
+        text = svc.login_forward_error_text("tool-a", ToolInvokeError(msg))
         assert "允许名单" in text or "allowlist" in text.lower()
 
     def test_retry_exhausted_maps_to_retry_message(self):
         from core.tools.errors import ToolInvokeError
 
-        text = hs._login_forward_error_text("tool-a", ToolInvokeError("login-state forward received 401 after retries"))
+        text = svc.login_forward_error_text("tool-a", ToolInvokeError("login-state forward received 401 after retries"))
         assert "仍然失败" in text
 
     def test_generic_maps_to_relogin_message(self):
         from core.tools.errors import ToolInvokeError
 
-        text = hs._login_forward_error_text("tool-a", ToolInvokeError("some internal detail"))
+        text = svc.login_forward_error_text("tool-a", ToolInvokeError("some internal detail"))
         assert "登录入口" in text
         assert "some internal detail" not in text
 
@@ -362,7 +536,7 @@ class TestLoginForwardErrorText:
         class _Tool:
             _login_forward_ctx = ctx
 
-        text = hs._login_forward_error_text(
+        text = svc.login_forward_error_text(
             "tool-a", ToolInvokeError("login-state forward transport failed after retries: timed out"), tool=_Tool()
         )
         assert "超时" in text
@@ -388,7 +562,7 @@ class TestLoginForwardErrorText:
         class _Tool:
             _login_forward_ctx = ctx
 
-        text = hs._login_forward_error_text(
+        text = svc.login_forward_error_text(
             "tool-a", ToolInvokeError("login-state forward transport failed after retries: timed out"), tool=_Tool()
         )
         assert "交换" in text
@@ -421,7 +595,7 @@ class TestLoginForwardErrorText:
             except ToolInvokeError as exc:
                 raise ToolInvokeError("login-state forward redirect left the business allowlist") from exc
         except ToolInvokeError as outer:
-            text = hs._login_forward_error_text("tool-a", outer, tool=_Tool())
+            text = svc.login_forward_error_text("tool-a", outer, tool=_Tool())
         assert "凭证已失效" in text or "登录凭证" in text
         assert "允许名单" not in text
 
@@ -453,7 +627,7 @@ class TestLoginForwardErrorText:
             except ToolInvokeError as exc:
                 raise ToolInvokeError("login-state forward received 403 after retries") from exc
         except ToolInvokeError as outer:
-            text = hs._login_forward_error_text("tool-a", outer, tool=_Tool())
+            text = svc.login_forward_error_text("tool-a", outer, tool=_Tool())
         assert "凭证已失效" in text
         assert "仍然失败" not in text
 
@@ -461,7 +635,7 @@ class TestLoginForwardErrorText:
         """无 cause（用户手动跳名单外）时保留原有 allowlist 文案。"""
         from core.tools.errors import ToolInvokeError
 
-        text = hs._login_forward_error_text(
+        text = svc.login_forward_error_text(
             "tool-a", ToolInvokeError("login-state forward redirect left the business allowlist")
         )
         assert "允许名单" in text
@@ -478,7 +652,47 @@ class TestLoginForwardErrorText:
             except ToolInvokeError as exc:
                 raise ToolInvokeError("login-state forward transport failed after retries") from exc
         except ToolInvokeError as outer:
-            text = hs._login_forward_error_text("tool-a", outer)
+            text = svc.login_forward_error_text("tool-a", outer)
         assert "凭证已失效" not in text
         # 落到「重试」文案分支
         assert "仍然失败" in text or "超时" in text
+
+
+class TestToolResultText:
+    """SDK content 映射：各类 ToolInvokeMessage 的降级文案。"""
+
+    def test_empty_messages_yield_marker(self):
+        result = svc.tool_result_text([])
+        assert result == {"content": [{"type": "text", "text": "(tool returned no textual output)"}]}
+
+    def test_text_message_becomes_text_content(self):
+        from core.tools.entities.tool_entities import ToolInvokeMessage
+
+        message = ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.TEXT,
+            message=ToolInvokeMessage.TextMessage(text="hello"),
+        )
+        assert svc.tool_result_text([message]) == {"content": [{"type": "text", "text": "hello"}]}
+
+
+class TestKnowledgeResultText:
+    def test_empty_results_explicit_marker(self):
+        result = svc.knowledge_result_text("set-1", "q", [])
+        assert "No relevant knowledge base results" in result["content"][0]["text"]
+
+    def test_results_formatted_and_truncated(self):
+        class _Meta:
+            dataset_name = "ds"
+            document_name = "doc"
+            score = 0.5
+
+        class _Source:
+            metadata = _Meta()
+            title = "T"
+            content = "x" * 3000
+
+        result = svc.knowledge_result_text("set-1", "q", [_Source()])
+        text = result["content"][0]["text"]
+        assert "Knowledge retrieval results for set 'set-1'" in text
+        assert "1. Title: T" in text
+        assert len(text) <= 4000  # 单条 content 截断 2000 后总行数有界

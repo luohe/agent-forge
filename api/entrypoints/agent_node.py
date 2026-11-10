@@ -40,21 +40,6 @@ _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
 from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
-# The Flask app instance created during node startup. Knowledge retrieval runs
-# dify's ``DatasetRetrieval`` stack in a worker thread, which needs a Flask app
-# context (``current_app``) that aiohttp handlers do not provide. We hold it here
-# so the retrieval handler can wrap its thread in ``flask_app.app_context()``.
-_flask_app = None
-
-
-def _set_flask_app(app) -> None:
-    global _flask_app
-    _flask_app = app
-
-
-def _get_flask_app():
-    return _flask_app
-
 
 def sample_resources(apps_root: str) -> dict[str, float | int]:
     """Sample host disk/cpu/mem water-marks for the heartbeat (best-effort)."""
@@ -68,25 +53,6 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
         "cpu_pct": psutil.cpu_percent(interval=None),
         "mem_pct": psutil.virtual_memory().percent,
     }
-
-
-def _initialize_node_extensions() -> None:
-    """Initialize process-global storage, Redis and database adapters required by Node services."""
-    from app_factory import create_flask_app_with_configs
-    from extensions import ext_database, ext_redis, ext_storage
-
-    flask_app = create_flask_app_with_configs()
-    ext_database.init_app(flask_app)
-    ext_redis.init_app(flask_app)
-    ext_storage.init_app(flask_app)
-    # 独立 Node 进程不经 Flask 全量扩展挂载登录；需要单独补齐 SECRET_KEY 兜底：
-    # 若 .env 未显式配置，则生成并持久化（与 API 进程的 ext_set_secretkey 一致的语义）。
-    from configs import dify_config
-    from configs.secret_key import resolve_secret_key
-
-    if not dify_config.SECRET_KEY:
-        dify_config.SECRET_KEY = resolve_secret_key("")
-    _set_flask_app(flask_app)
 
 
 def build_node_app(
@@ -111,6 +77,9 @@ def build_node_app(
     internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
     if not internal_url:
         raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
+
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
     apps_root = getattr(dify_config, "AGENT_NODE_APPS_ROOT", "/data/agent-apps")
     image = getattr(dify_config, "AGENT_APP_IMAGE", "agentforge-app:latest")
@@ -155,6 +124,7 @@ def build_node_app(
 
     import redis
 
+    from core.agent_sdk.adapters.console_tool_call import ConsoleToolCallClient
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
     app = create_node_app(
@@ -171,36 +141,40 @@ def build_node_app(
         apps_root=apps_root,
         workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         container_cleaner=cleaner,
-        flask_app=_get_flask_app(),
+        tool_caller=ConsoleToolCallClient(
+            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+            control_token=control_token,
+        ),
     )
     _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)
     return app
 
 
 def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
-    """Register this node online and beat its water-mark for the whole app lifetime.
+    """Register this node online via the console API and beat its water-mark.
 
-    Without this the ``nodes`` table stays empty and the control plane's
-    ``PgNodeScheduler`` can never pick this node (the missing Task 8/9 wiring).
-    The sync engine is configured here so the registrar's ``asyncio.to_thread``
-    write has a session factory.
+    Without registration the ``nodes`` table stays empty and the control plane's
+    scheduler can never pick this node. Registration is one authenticated HTTP
+    call; the console owns every ``nodes`` write (ADR-1), so no DB engine is
+    created here.
     """
     import redis.asyncio as aioredis
-    from sqlalchemy import create_engine
 
     from configs import dify_config
-    from core.agent_sdk.adapters.pg_node_registrar import PgNodeRegistrar
+    from core.agent_sdk.adapters.http_node_registrar import HttpNodeRegistrar
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
-    from core.db.session_factory import SessionFactory, configure_session_factory
 
-    engine = create_engine(dify_config.SQLALCHEMY_DATABASE_URI, pool_size=5, max_overflow=5)
-    configure_session_factory(engine)
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
     heartbeat = Heartbeat(
         identity=NodeIdentity(node_id=node_id, internal_url=internal_url),
         redis_state=RedisRuntimeState(aioredis.from_url(_redis_url(dify_config))),
-        registrar=PgNodeRegistrar(session_factory=SessionFactory.create_session),
+        registrar=HttpNodeRegistrar(
+            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+            control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+        ),
         resource_sampler=lambda: sample_resources(apps_root),
     )
 
@@ -238,35 +212,42 @@ def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_tokens:
 
 
 def build_model_proxy_app(*, docker_client=None) -> web.Application:
-    """Build the Node-local runtime-facing listener using the existing Node DB connection."""
+    """Build the Node-local runtime-facing listener backed by console-delivered bindings.
+
+    The model/credential authority comes from the console binding lazy-pull +
+    in-memory cache (ADR-2); the hot path performs zero DB queries, and the Node
+    never holds tenant RSA private keys.
+    """
     from configs import dify_config
+    from core.agent_sdk.node.model_proxy.adapters.console_binding import (
+        ConsoleBindingCache,
+        ConsoleCredentialRepository,
+        ConsoleRuntimeModelResolver,
+    )
     from core.agent_sdk.node.model_proxy.adapters.docker_identity import DockerContainerIdentityResolver
     from core.agent_sdk.node.model_proxy.adapters.litellm_messages import LiteLLMMessagesAdapter
-    from core.agent_sdk.node.model_proxy.adapters.sql_credentials import SqlCredentialRepository
-    from core.agent_sdk.node.model_proxy.adapters.sql_runtime_model import CurrentRuntimeModelResolver
     from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import create_ssrf_litellm_handler
     from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
-    from core.db.session_factory import SessionFactory
 
     node_id = dify_config.AGENT_NODE_ID
     if not node_id:
         raise SystemExit("AGENT_NODE_ID is required for the Node model proxy")
+    if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
+        raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node model proxy")
     resolver = DockerContainerIdentityResolver(
         client=docker_client or create_docker_client(),
         network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
         node_id=node_id,
     )
+    binding_cache = ConsoleBindingCache(
+        control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+        control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+    )
     http_handler = create_ssrf_litellm_handler()
     app = create_model_proxy_app(
         identity_resolver=resolver,
-        model_resolver=CurrentRuntimeModelResolver(
-            session_factory=SessionFactory.create_session,
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
-        ),
-        credential_repository=SqlCredentialRepository(
-            session_factory=SessionFactory.create_session,
-            max_concurrency=dify_config.AGENT_NODE_MODEL_PROXY_DB_CONCURRENCY,
-        ),
+        model_resolver=ConsoleRuntimeModelResolver(binding_cache),
+        credential_repository=ConsoleCredentialRepository(binding_cache),
         adapter=LiteLLMMessagesAdapter(
             first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
             http_handler=http_handler,
@@ -328,7 +309,6 @@ def main() -> None:
     control_token = os.environ.get("AGENT_NODE_CONTROL_TOKEN") or dify_config.AGENT_NODE_CONTROL_TOKEN
     if not control_token:
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
-    _initialize_node_extensions()
     asyncio.run(_serve_apps(control_token=control_token))
 
 

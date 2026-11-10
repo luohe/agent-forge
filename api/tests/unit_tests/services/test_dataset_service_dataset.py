@@ -15,7 +15,6 @@ from .dataset_service_test_helpers import (
     SimpleNamespace,
     TenantAccountRole,
     _make_retrieval_model,
-    json,
     patch,
     pytest,
 )

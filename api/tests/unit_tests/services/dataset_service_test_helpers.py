@@ -399,4 +399,3 @@ def _make_retrieval_model(
         top_k=4,
         score_threshold_enabled=False,
     )
-

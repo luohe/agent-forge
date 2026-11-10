@@ -193,6 +193,7 @@ def _cleanup_agent_app_instances(service, *, tenant_id: str, app_id: str) -> Non
 
 def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
     """Run the shared fenced cleanup primitive for every persisted runtime role."""
+    from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     from extensions.ext_redis import redis_client
     from services.agent_app_instance_service import AgentAppInstanceService
@@ -214,6 +215,7 @@ def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
         node_cleanup=cleanup_node,
+        node_index=RedisNodeInstanceIndex(redis_client),
     )
     _cleanup_agent_app_instances(service, tenant_id=tenant_id, app_id=app_id)
 

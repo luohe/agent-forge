@@ -36,11 +36,16 @@ class RuntimeModel:
 
 @dataclass(frozen=True, slots=True)
 class ProviderCredential:
-    """Aihubmix credential translated into LiteLLM provider and base URL."""
+    """Model credential translated into LiteLLM provider, base URL, and extra headers.
+
+    ``extra_headers`` carries per-config custom headers (e.g. gateway auth codes like
+    Aihubmix's APP-Code)。兼容期旧 aihubmix 凭据该字段为 None。
+    """
 
     api_key: str | None
     litellm_provider: str = "anthropic"
     api_base: str | None = None
+    extra_headers: dict[str, str] | None = None
 
 
 class RuntimeIdentityResolver(Protocol):

@@ -39,7 +39,6 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
-from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 
 from models.agent_config_entities import AgentSoulConfig

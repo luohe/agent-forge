@@ -538,6 +538,8 @@ const toDraftModel = (config?: AgentSoulConfig): AgentComposerModel | undefined 
     model,
     plugin_id: config?.model?.plugin_id,
     model_settings: config?.model?.model_settings,
+    // 保留配置库引用形态，草稿往返不丢 id（未改动选择时原样写回）
+    credential_ref: config?.model?.credential_ref,
   }
 }
 
@@ -607,11 +609,16 @@ export const formStateToAgentSoulConfig = ({
           ...baseConfig?.model,
           model_provider: currentModel.provider,
           model: currentModel.model,
-          plugin_id: getModelProviderPluginId(currentModel, baseConfig?.model),
+          // 配置库引用形态无插件版图谱（ADR-4）：plugin_id 留空，身份全走 credential_ref
+          plugin_id: currentModel.credential_ref
+            ? ''
+            : getModelProviderPluginId(currentModel, baseConfig?.model),
           model_settings: currentModel.model_settings,
-          ...(hasModelSelectionChanged(currentModel, baseConfig?.model)
-            ? { credential_ref: undefined }
-            : {}),
+          credential_ref:
+            currentModel.credential_ref ??
+            (hasModelSelectionChanged(currentModel, baseConfig?.model)
+              ? undefined
+              : baseConfig?.model?.credential_ref),
         }
       : baseConfig?.model,
     tools: {

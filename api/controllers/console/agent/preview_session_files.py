@@ -17,6 +17,7 @@ from controllers.console.agent.error import (
 )
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
@@ -75,6 +76,7 @@ def _build_instance_service() -> AgentAppInstanceService:
         redis_state=RedisRuntimeState(redis_client),
         runtime=None,
         app_resolver=lambda tenant_id, agent_id: _resolve_app_id(tenant_id=tenant_id, agent_id=agent_id),
+        node_index=RedisNodeInstanceIndex(redis_client),
     )
 
 

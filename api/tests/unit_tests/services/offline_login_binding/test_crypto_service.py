@@ -716,7 +716,8 @@ class TestServiceApiIdempotentReuse:
             session_id=session_id,
             session=seeded.session,
         )
-        assert result.ok and not result.idempotent
+        assert result.ok
+        assert not result.idempotent
         sets = _redis_set_calls(redis_mock)
         run_binding_sets = [v for k, v, _e in sets if "run_binding:" in k]
         assert run_binding_sets, "run_binding 键缺失"

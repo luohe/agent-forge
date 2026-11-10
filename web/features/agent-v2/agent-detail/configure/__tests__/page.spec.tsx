@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   modelOptions: {
     currentModel: undefined,
     setConfigureModel: vi.fn(),
-    textGenerationModelList: [],
+    modelConfigEntries: [],
   } as Record<string, unknown>,
   sync: {
     isPublishing: false,

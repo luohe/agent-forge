@@ -1,0 +1,300 @@
+"""Internal Node → console control-plane endpoints (agent-node-db-decouple).
+
+These endpoints are authenticated by the shared ``AGENT_NODE_CONTROL_TOKEN``
+Bearer token, not by console login state. They exist so the Agent Node no
+longer connects to the control-plane database:
+
+- ``POST /agent-nodes/register`` — node startup registration (ADR-1), upserts
+  the ``nodes`` row ONLINE and sweeps stale live instances in one transaction.
+- ``GET /agent-nodes/bindings/{instance_id}`` — runtime binding lazy-pull
+  (ADR-2/ADR-4): sequential PK point queries + console-side credential decrypt,
+  so the Node's model proxy never queries the DB.
+- ``POST /agent-nodes/tool-calls`` — Phase 3.2: the Node relays one container
+  tool call; the console executes it (tenant re-derivation, ToolManager,
+  login-forward, knowledge retrieval) so the Node keeps no DB credentials.
+- ``POST /agent-nodes/embedding-warmup`` — Phase 3.2: session-open user-query
+  embedding warmup, previously triggered from the Node's ``_events`` handler.
+
+Error bodies follow the Node model-proxy shape: ``{"type": "error", "error":
+{"type": <code>, "message": <code>}}`` (interface contract:
+docs/action/需求开发/05-接口与数据契约/agent-node-db-decouple-api.md).
+"""
+
+from __future__ import annotations
+
+import secrets
+from functools import wraps
+from typing import Any
+
+from flask import request
+from flask_restx import Resource
+
+from configs import dify_config
+from controllers.console import console_ns
+from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
+from core.db.session_factory import session_factory
+from extensions.ext_redis import redis_client
+from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
+from services.agent_node_registration_service import register_node
+from services.agent_node_tool_call_service import NodeToolCallError, execute_node_tool_call
+
+ERROR_TYPE_FIELD = "type"
+ERROR_MESSAGE_FIELD = "message"
+
+
+def _error_response(code: str, status: int) -> tuple[dict[str, Any], int]:
+    return ({"type": "error", "error": {"type": code, "message": code}}, status)
+
+
+def node_control_token_required(view):
+    """Authenticate Node → console calls with the shared CONTROL_TOKEN (constant time)."""
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        token = dify_config.AGENT_NODE_CONTROL_TOKEN
+        provided = request.headers.get("Authorization") or ""
+        if not token or not secrets.compare_digest(provided.encode(), f"Bearer {token}".encode()):
+            return _error_response("unauthorized", 401)
+        return view(*args, **kwargs)
+
+    return wrapper
+
+
+class NodeRegisterPayloadValidator:
+    """Minimal payload guard for the register endpoint; kept dependency-free."""
+
+    @staticmethod
+    def parse(body: Any) -> tuple[str, str]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_register_request")
+        node_id = body.get("node_id")
+        internal_url = body.get("internal_url")
+        if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 255:
+            raise ValueError("invalid_register_request")
+        if not isinstance(internal_url, str) or not internal_url.strip() or len(internal_url) > 255:
+            raise ValueError("invalid_register_request")
+        return node_id.strip(), internal_url.strip()
+
+
+def _generation_arg(value: Any) -> int:
+    try:
+        generation = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("invalid_binding_request") from None
+    if generation < 0:
+        raise ValueError("invalid_binding_request")
+    return generation
+
+
+@console_ns.route("/agent-nodes/bindings/<string:instance_id>")
+class AgentNodeBindingApi(Resource):
+    @console_ns.doc("get_agent_node_binding")
+    @console_ns.doc(
+        description=(
+            "Runtime binding lazy-pull for the Node model proxy (internal, CONTROL_TOKEN Bearer). "
+            "Point queries only; 404 when the owner chain is not current."
+        )
+    )
+    @console_ns.response(200, "Current runtime binding (model + decrypted credential + fingerprint)")
+    @console_ns.response(400, "Invalid binding request")
+    @console_ns.response(401, "Invalid control token")
+    @console_ns.response(404, "Owner chain is not current")
+    @node_control_token_required
+    def get(self, instance_id: str):
+        """Resolve the current (instance_id, generation) binding via PK point queries."""
+        args = request.args
+        try:
+            node_id = args["node_id"]
+            app_id = args["app_id"]
+            runtime_role = args["runtime_role"]
+            generation = _generation_arg(args.get("generation"))
+        except (KeyError, ValueError):
+            return _error_response("invalid_binding_request", 400)
+        if any(not value or len(value) > 255 for value in (node_id, app_id, runtime_role, instance_id)):
+            return _error_response("invalid_binding_request", 400)
+
+        with session_factory.create_session() as session:
+            try:
+                binding = resolve_binding(
+                    session,
+                    instance_id=instance_id,
+                    node_id=node_id,
+                    app_id=app_id,
+                    runtime_role=runtime_role,
+                    generation=generation,
+                )
+            except BindingUnavailableError:
+                return _error_response("runtime_model_unavailable", 404)
+        return (
+            {
+                "generation": binding.generation,
+                "runtime_role": binding.runtime_role.value,
+                "tenant_id": binding.tenant_id,
+                "app_id": binding.app_id,
+                "agent_id": binding.agent_id,
+                "instance_id": binding.instance_id,
+                "snapshot_id": binding.snapshot_id,
+                "snapshot_fingerprint": binding.snapshot_fingerprint,
+                "provider": binding.provider,
+                "model": binding.model,
+                "credential_type": binding.credential_type,
+                "credential_ref": binding.credential_ref,
+                "credential": {
+                    "api_key": binding.credential.api_key,
+                    "litellm_provider": binding.credential.litellm_provider,
+                    "api_base": binding.credential.api_base,
+                    # agent-model-config ADR-3：non-breaking 新增。旧路径凭据恒为 null，
+                    # Node 侧 _parse_credential 对缺省/null 均按 None 处理。
+                    "extra_headers": binding.credential.extra_headers,
+                },
+            },
+            200,
+        )
+
+
+_TOOL_CALL_ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
+
+
+class NodeToolCallPayloadValidator:
+    """Payload guard for the relayed tool-call endpoint; kept dependency-free."""
+
+    @staticmethod
+    def parse(body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_tool_call_request")
+        app_id = body.get("app_id")
+        runtime_role = body.get("runtime_role")
+        provider_type = body.get("provider_type")
+        provider_id = body.get("provider_id")
+        tool_name = body.get("tool_name")
+        tool_parameters = body.get("tool_parameters")
+        for value in (app_id, runtime_role, provider_type, provider_id, tool_name):
+            if not isinstance(value, str) or not value or len(value) > 255:
+                raise ValueError("invalid_tool_call_request")
+        if runtime_role not in {"preview", "published"}:
+            raise ValueError("invalid_tool_call_request")
+        if not isinstance(tool_parameters, dict):
+            raise ValueError("invalid_tool_call_request")
+
+        credential_ref_id = body.get("credential_ref_id")
+        if credential_ref_id is not None and not isinstance(credential_ref_id, str):
+            raise ValueError("invalid_tool_call_request")
+        session_id = body.get("session_id")
+        if session_id is not None and (not isinstance(session_id, str) or not session_id):
+            raise ValueError("invalid_tool_call_request")
+        instance_id = body.get("instance_id")
+        if instance_id is not None and not isinstance(instance_id, str):
+            raise ValueError("invalid_tool_call_request")
+        generation = body.get("generation")
+        if generation is not None and (not isinstance(generation, int) or generation < 0):
+            raise ValueError("invalid_tool_call_request")
+        sets = body.get("sets")
+        if sets is not None and not isinstance(sets, list):
+            raise ValueError("invalid_tool_call_request")
+
+        actor_type = body.get("actor_type")
+        actor_id = body.get("actor_id")
+        if actor_type is None and actor_id is None:
+            actor = None
+        elif (
+            isinstance(actor_type, str)
+            and actor_type in _TOOL_CALL_ACTOR_TYPES
+            and isinstance(actor_id, str)
+            and actor_id
+        ):
+            actor = (actor_type, actor_id)
+        else:
+            raise ValueError("invalid_tool_call_request")
+
+        return {
+            "app_id": app_id,
+            "provider_type": provider_type,
+            "provider_id": provider_id,
+            "tool_name": tool_name,
+            "credential_ref_id": credential_ref_id,
+            "tool_parameters": tool_parameters,
+            "sets": sets or [],
+            "session_id": session_id,
+            "actor": actor,
+            "instance_id": instance_id,
+            "generation": generation,
+        }
+
+
+@console_ns.route("/agent-nodes/tool-calls")
+class AgentNodeToolCallApi(Resource):
+    @console_ns.doc("execute_agent_node_tool_call")
+    @console_ns.doc(
+        description=(
+            "Node-relayed container tool call execution (internal, CONTROL_TOKEN Bearer). "
+            "Tenant ownership is re-derived from the trusted apps row; the actor arrives "
+            "from the Node's session-actor store, never from container-controlled fields."
+        )
+    )
+    @console_ns.response(200, "Tool call result (SDK content shape)")
+    @console_ns.response(400, "Invalid request / provider type / knowledge set / session actor")
+    @console_ns.response(401, "Invalid control token")
+    @console_ns.response(409, "Stale runtime instance (unknown app)")
+    @node_control_token_required
+    def post(self):
+        """Execute one relayed Dify tool call and return the SDK content result."""
+        try:
+            kwargs = NodeToolCallPayloadValidator.parse(request.get_json(silent=True))
+        except ValueError as error:
+            return _error_response(str(error), 400)
+        try:
+            result = execute_node_tool_call(**kwargs)
+        except NodeToolCallError as error:
+            return _error_response(error.code, error.status)
+        return (result, 200)
+
+
+@console_ns.route("/agent-nodes/embedding-warmup")
+class AgentNodeEmbeddingWarmupApi(Resource):
+    @console_ns.doc("warm_agent_node_embeddings")
+    @console_ns.doc(
+        description=(
+            "Session-open user_query embedding warmup (internal, CONTROL_TOKEN Bearer). "
+            "Previously triggered from the Node's events handler; synchronous so the "
+            "warmed vectors land in Redis before the Runner's eager budget starts."
+        )
+    )
+    @console_ns.response(204, "Warmup finished (failures stay local)")
+    @console_ns.response(400, "Invalid warmup request")
+    @console_ns.response(401, "Invalid control token")
+    @node_control_token_required
+    def post(self):
+        """Warm the app's configured user_query embeddings (failures stay local)."""
+        body = request.get_json(silent=True)
+        app_id = body.get("app_id") if isinstance(body, dict) else None
+        if not isinstance(app_id, str) or not app_id or len(app_id) > 255:
+            return _error_response("invalid_warmup_request", 400)
+        from core.rag.embedding.query_embedding_warmup import warm_app_user_query_embeddings
+
+        warm_app_user_query_embeddings(app_id)
+        return ("", 204)
+
+
+@console_ns.route("/agent-nodes/register")
+class AgentNodeRegisterApi(Resource):
+    @console_ns.doc("register_agent_node")
+    @console_ns.doc(description="Agent Node startup registration (internal, CONTROL_TOKEN Bearer)")
+    @console_ns.response(204, "Registered; stale live instances invalidated")
+    @console_ns.response(400, "Invalid register request")
+    @console_ns.response(401, "Invalid control token")
+    @node_control_token_required
+    def post(self):
+        """Upsert the node ONLINE and mark its stale live instances UNAVAILABLE."""
+        try:
+            node_id, internal_url = NodeRegisterPayloadValidator.parse(request.get_json(silent=True))
+        except ValueError as error:
+            return _error_response(str(error), 400)
+        with session_factory.create_session() as session:
+            register_node(
+                session,
+                node_id=node_id,
+                internal_url=internal_url,
+                index=RedisNodeInstanceIndex(redis_client),
+            )
+            session.commit()
+        return ("", 204)

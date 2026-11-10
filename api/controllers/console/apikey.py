@@ -253,7 +253,9 @@ class AppApiKeyListResource(BaseApiKeyListResource):
     @console_ns.doc(
         params={
             "resource_id": "App ID",
-            "type": "Token type filter: 'app' (default, app- service keys) or 'offline_login_binding' (olb- remote keys)",
+            "type": (
+                "Token type filter: 'app' (default, app- service keys) or 'offline_login_binding' (olb- remote keys)"
+            ),
         }
     )
     @console_ns.response(200, "API keys retrieved successfully", console_ns.models[ApiKeyList.__name__])

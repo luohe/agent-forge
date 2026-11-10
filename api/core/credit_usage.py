@@ -65,4 +65,3 @@ def normalize_credit_usage_app_type(value: object) -> CreditUsageAppType:
         except ValueError:
             pass
     return CreditUsageAppType.UNKNOWN
-
