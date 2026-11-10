@@ -277,6 +277,7 @@ class TestIndividualHandlers:
         assert tool.outputSchema is None
         assert tool.title is None
 
+
 class TestUtilityFunctions:
     """Test utility functions"""
 

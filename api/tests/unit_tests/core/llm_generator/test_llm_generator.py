@@ -10,6 +10,7 @@ from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResult
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 
+
 class TestLLMGenerator:
     @pytest.fixture
     def mock_model_instance(self):

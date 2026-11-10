@@ -175,4 +175,3 @@ class TestTraceIdHelper:
     def test_extract_external_trace_id_from_args(self, args, expected):
         """Test extraction of external_trace_id from args mapping"""
         assert extract_external_trace_id_from_args(args) == expected
-

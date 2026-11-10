@@ -1,4 +1,4 @@
-from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig
+from graphon.file import File, FileTransferMethod, FileType
 
 
 def test_file_to_dict():
@@ -14,5 +14,3 @@ def test_file_to_dict():
     file_dict = file.to_dict()
     assert "_storage_key" not in file_dict
     assert "url" in file_dict
-
-

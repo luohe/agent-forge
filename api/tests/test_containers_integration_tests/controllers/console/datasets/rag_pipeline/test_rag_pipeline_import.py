@@ -12,12 +12,12 @@ from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
     RagPipelineImportConfirmApi,
 )
 from flask import Flask
+from services.entities.dsl_entities import CheckDependenciesResult, ImportStatus
 from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineImportInfo
 
 from controllers.console import console_ns
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from models.dataset import Pipeline
-from services.entities.dsl_entities import CheckDependenciesResult, ImportStatus
 from tests.test_containers_integration_tests.controllers.console.helpers import unwrap
 
 

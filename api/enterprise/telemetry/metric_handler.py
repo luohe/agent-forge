@@ -286,4 +286,3 @@ class EnterpriseMetricHandler:
                 "app_id": str(payload.get("app_id", "")),
             },
         )
-

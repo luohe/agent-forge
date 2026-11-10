@@ -72,4 +72,3 @@ def test_message_carries_both_drift_reasons():
     msg = str(exc.value)
     assert "prefix" in msg
     assert "scopes" in msg
-

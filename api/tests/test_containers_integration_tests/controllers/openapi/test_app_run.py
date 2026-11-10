@@ -4,10 +4,10 @@ from collections.abc import Callable
 from inspect import unwrap
 from uuid import uuid4
 
+from controllers.openapi.app_run import AppRunTaskStopApi
 from flask import Flask
 from sqlalchemy.orm import Session
 
-from controllers.openapi.app_run import AppRunTaskStopApi
 from models import Account, App
 from services.app_service import AppService, CreateAppParams
 from tests.test_containers_integration_tests.controllers.openapi.conftest import auth_for

@@ -14,7 +14,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import InternalServerError
 
@@ -55,6 +54,7 @@ class TestAudioServiceInterface:
         """Test that AudioService.transcript_asr exists."""
         assert hasattr(AudioService, "transcript_asr")
         assert callable(AudioService.transcript_asr)
+
 
 class TestServiceErrorTypes:
     """Test service error types used by audio controller."""
@@ -119,6 +119,7 @@ class TestAudioServiceMockedBehavior:
         )
 
         assert result["text"] == "Transcribed text"
+
 
 class TestAudioApi:
     def test_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

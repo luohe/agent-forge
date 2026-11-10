@@ -11,4 +11,3 @@ TRIGGER_NODE_TYPES: Final[frozenset[str]] = frozenset(
         TRIGGER_PLUGIN_NODE_TYPE,
     )
 )
-

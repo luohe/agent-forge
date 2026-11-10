@@ -48,12 +48,12 @@ class ToolParameterSchemaDict(TypedDict):
 
 
 def handle_mcp_request(
-    session: Session,  # noqa: ARG001 - kept for call-site compatibility; tool invocation is decommissioned
+    session: Session,
     app: App,
     request: mcp_types.ClientRequest,
     user_input_form: list[VariableEntity],
     mcp_server: AppMCPServer,
-    end_user: EndUser | None = None,  # noqa: ARG001 - same compatibility reason as `session`
+    end_user: EndUser | None = None,
     request_id: int | str = 1,
     protocol_version: str = mcp_types.DEFAULT_NEGOTIATED_VERSION,
 ) -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError:

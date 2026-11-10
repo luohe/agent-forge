@@ -119,9 +119,7 @@ class TestValidateOlbKeyById:
         with pytest.raises(Unauthorized):
             _validate_olb_key_by_id(api_token_id=uuid4(), session=sqlite_session)
 
-    def test_non_olb_type_id_rejected(
-        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_non_olb_type_id_rejected(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         api_token = _insert_app_token(sqlite_session, tenant_id=tenant_id, app_id=app_model.id)
@@ -135,9 +133,7 @@ class TestValidateOlbKeyById:
             _validate_olb_key_by_id(api_token_id=UUID(api_token.id), session=sqlite_session)
         assert recorded == []
 
-    def test_olb_id_passes_and_records_usage(
-        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_olb_id_passes_and_records_usage(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         tenant_id = _tenant_id()
         app_model = _insert_app(sqlite_session, tenant_id=tenant_id)
         owner = _insert_account(sqlite_session)
@@ -340,9 +336,7 @@ class TestEndpointScopeDispatch:
         monkeypatch.setattr(
             olb_module,
             "_run_remote_bulk_authorize",
-            lambda *, api_token_id, scope_type: captured.update(
-                api_token_id=api_token_id, scope_type=scope_type
-            ),
+            lambda *, api_token_id, scope_type: captured.update(api_token_id=api_token_id, scope_type=scope_type),
         )
         token_id = uuid4()
         olb_module.OfflineLoginBindingKeyBulkAuthorizeApi().post(api_token_id=token_id, scope_slug=slug)
