@@ -34,6 +34,11 @@ RUN ok=0; for i in 1 2 3; do \
 
 FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
 
+# python -m entrypoints.agent_runner 靠 cwd 定位包(venv --no-editable 未装项目本体);
+# 旧 docker import 供给链由 -c WORKDIR 兜底,pull 化后必须镜像自带——缺了即
+# ModuleNotFoundError: No module named 'entrypoints'(2026-11-11 行云实踩)
+WORKDIR /app/api
+
 ENV EDITION=SELF_HOSTED \
     DEPLOY_ENV=PRODUCTION \
     TZ=UTC \
