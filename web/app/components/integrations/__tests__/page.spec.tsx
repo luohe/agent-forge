@@ -439,9 +439,10 @@ describe("IntegrationsPage", () => {
     expect(
       screen.getByRole("link", { name: "common.settings.provider" }),
     ).toHaveAttribute("aria-current", "page");
+    // 数据来源入口：功能未就绪，保留展示但禁用点击（非链接、aria-disabled）。
     expect(
-      screen.getByRole("link", { name: "common.settings.dataSource" }),
-    ).not.toHaveAttribute("aria-current");
+      screen.getByLabelText("common.settings.dataSource"),
+    ).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("textbox", { name: "search" })).toBeInTheDocument();
   });
 
@@ -466,7 +467,7 @@ describe("IntegrationsPage", () => {
   it("anchors step-by-step tour targets inside stable sidebar rows", () => {
     renderIntegrationsPage({ section: "mcp" });
 
-    const targetRows = [
+    const targetRows: Array<{ label: string; target: string; disabled?: boolean }> = [
       {
         label: "common.settings.provider",
         target: STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderNav,
@@ -482,6 +483,8 @@ describe("IntegrationsPage", () => {
       {
         label: "common.settings.dataSource",
         target: STEP_BY_STEP_TOUR_TARGETS.integrationDataSourceNav,
+        // 禁点击入口渲染为非交互 div，无 link 角色，用 aria-label 查找。
+        disabled: true,
       },
       {
         label: "plugin.categorySingle.trigger",
@@ -489,8 +492,10 @@ describe("IntegrationsPage", () => {
       },
     ];
 
-    targetRows.forEach(({ label, target }) => {
-      const row = screen.getByRole("link", { name: label });
+    targetRows.forEach(({ label, target, disabled }) => {
+      const row = disabled
+        ? screen.getByLabelText(label)
+        : screen.getByRole("link", { name: label });
       const targetAnchor = row.querySelector(
         `[data-step-by-step-tour-target="${target}"]`,
       );
@@ -510,22 +515,23 @@ describe("IntegrationsPage", () => {
   it("keeps sidebar item icons outlined when the item is active", () => {
     const providerView = renderIntegrationsPage({ section: "provider" });
 
+    // 作用域限定到侧栏 aside：data-source 视图内容区也带同名 aria-label。
     expect(
-      screen
-        .getByRole("link", { name: "common.settings.dataSource" })
+      within(screen.getByRole("complementary"))
+        .getByLabelText("common.settings.dataSource")
         .querySelector(".i-ri-database-2-line"),
     ).toBeInTheDocument();
 
     providerView.rerender(<IntegrationsPage section="data-source" />);
 
     expect(
-      screen
-        .getByRole("link", { name: "common.settings.dataSource" })
+      within(screen.getByRole("complementary"))
+        .getByLabelText("common.settings.dataSource")
         .querySelector(".i-ri-database-2-line"),
     ).toBeInTheDocument();
     expect(
-      screen
-        .getByRole("link", { name: "common.settings.dataSource" })
+      within(screen.getByRole("complementary"))
+        .getByLabelText("common.settings.dataSource")
         .querySelector(".i-ri-database-2-fill"),
     ).not.toBeInTheDocument();
   });
@@ -731,51 +737,49 @@ describe("IntegrationsPage", () => {
       name: "common.menus.tools",
     });
 
-    expect(toolsButton).toHaveAttribute("aria-expanded", "false");
-    expect(
-      screen.queryByRole("button", { name: "MCP" }),
-    ).not.toBeInTheDocument();
+    // 默认展开：进入 integrations 任意入口工具分组即展开，可手动收起。
+    expect(toolsButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
 
     toolsButton.focus();
     await user.keyboard("{Enter}");
 
-    expect(onSectionChange).toHaveBeenCalledWith("builtin");
-    expect(toolsButton).toHaveAttribute("aria-expanded", "true");
+    // 收起只改变开合态，不触发导航。
+    expect(onSectionChange).not.toHaveBeenCalled();
+    expect(toolsButton).toHaveAttribute("aria-expanded", "false");
     expect(
-      screen.getByRole("button", { name: "common.toolsPage.toolPlugin" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
+      screen.queryByRole("button", { name: "MCP" }),
+    ).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: "common.settings.provider" }),
     );
 
+    // 点其它导航不影响开合态。
     expect(onSectionChange).toHaveBeenCalledWith("provider");
-    expect(toolsButton).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
-
-    toolsButton.focus();
-    await user.keyboard(" ");
-
     expect(toolsButton).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("button", { name: "MCP" }),
     ).not.toBeInTheDocument();
+
+    toolsButton.focus();
+    await user.keyboard(" ");
+
+    // 重新展开：当前不在 builtin，按既有语义联动跳转。
+    expect(toolsButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
+    expect(onSectionChange).toHaveBeenCalledWith("builtin");
     expect(onSectionChange).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps custom and MCP tool entries visible without manage permissions", async () => {
-    const user = userEvent.setup();
+  it("keeps custom and MCP tool entries visible without manage permissions", () => {
     mockConsoleState.workspacePermissionKeys = ["mcp.manage"];
     renderIntegrationsPage(undefined, {
       section: "provider",
       onSectionChange: vi.fn(),
     });
 
-    await user.click(
-      screen.getByRole("button", { name: "common.menus.tools" }),
-    );
-
+    // 默认展开：无需点开分组，子项直接可见。
     expect(
       screen.getByRole("button", { name: "common.toolsPage.toolPlugin" }),
     ).toBeInTheDocument();
@@ -785,14 +789,20 @@ describe("IntegrationsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens tools to the tools plugin page when the parent tools nav is clicked", async () => {
+  it("opens tools to the tools plugin page when the tools nav is re-expanded from collapsed", async () => {
     const user = userEvent.setup();
     renderIntegrationsPage(undefined, "provider");
 
+    // 默认展开：第一次点击仅收起分组，不跳转。
     await user.click(
       screen.getByRole("button", { name: "common.menus.tools" }),
     );
+    expect(mockRouterPush).not.toHaveBeenCalled();
 
+    // 再次点击重新展开：按既有语义跳转到内置工具页。
+    await user.click(
+      screen.getByRole("button", { name: "common.menus.tools" }),
+    );
     expect(mockRouterPush).toHaveBeenCalledWith("/integrations/tools/built-in");
   });
 
@@ -1219,10 +1229,11 @@ describe("IntegrationsPage", () => {
       "pl-2",
       "system-sm-medium",
     );
+    // 「工具」分组默认展开：三个子项入口直接可见。
     expect(
-      screen.queryByText("common.settings.swaggerAPIAsTool"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "MCP" })).not.toBeInTheDocument();
+      screen.getByRole("link", { name: "common.settings.swaggerAPIAsTool" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "MCP" })).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: "common.settings.customEndpoint" }),
     ).not.toBeInTheDocument();

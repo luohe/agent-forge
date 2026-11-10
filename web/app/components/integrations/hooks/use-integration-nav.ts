@@ -30,6 +30,8 @@ export function useIntegrationNav(section: IntegrationSection) {
   const dataSourceItem = useMemo<IntegrationSidebarNavItemData>(
     () => ({
       section: 'data-source',
+      // 页面功能未就绪：入口保留展示但禁止点击（Page Feedback）；就绪后去掉 disabled 恢复。
+      disabled: true,
       label: t(($) => $['settings.dataSource'], { ns: 'common' }),
       icon: 'i-ri-database-2-line',
       iconClassName: 'size-4',

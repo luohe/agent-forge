@@ -67,7 +67,7 @@ export function IntegrationSidebarNavItem({
     item.className,
   )
 
-  if (!item.section) {
+  if (item.disabled || !item.section) {
     return (
       <div
         aria-label={item.label}
