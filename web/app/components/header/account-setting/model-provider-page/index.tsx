@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { useModelConfigs } from '@/service/use-model-configs'
 import DefaultModelBlock from './model-config/default-model-block'
-import ImportBanner from './model-config/import-banner'
 import ModelConfigForm, { MODEL_CONFIG_TYPES } from './model-config/model-config-form'
 import ModelConfigList from './model-config/model-config-list'
 
@@ -106,7 +105,6 @@ const ModelProviderPage = ({ layout, onSearchTextChange, searchText, stickyToolb
 
   const body = (
     <div className="flex flex-col gap-4">
-      <ImportBanner />
       <DefaultModelBlock entries={allEntries} />
       <ModelConfigList
         entries={visibleEntries}

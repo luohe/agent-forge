@@ -142,22 +142,8 @@ class ModelConfigResponse(ResponseModel):
     updated_at: int
 
 
-class ModelConfigImportConfirmRequest(BaseModel):
-    """契约 §8 confirm body。confirm != true 一律 400 invalid_model_config。"""
-
-    confirm: bool = False
-
-
-class AihubmixImportResultResponse(ResponseModel):
-    """契约 §8 confirm 200。"""
-
-    imported: int
-    reused: int
-    items: list[ModelConfigResponse]
-
-
-register_schema_models(console_ns, ModelConfigCreateRequest, ModelConfigUpdateRequest, ModelConfigImportConfirmRequest)
-register_response_schema_models(console_ns, ModelConfigResponse, AihubmixImportResultResponse)
+register_schema_models(console_ns, ModelConfigCreateRequest, ModelConfigUpdateRequest)
+register_response_schema_models(console_ns, ModelConfigResponse)
 
 
 # ---------------------------------------------------------------------------
@@ -432,45 +418,3 @@ class ModelConfigDisableApi(Resource):
             ModelConfigService(session).set_active(tenant_id, config_id, False)
             session.commit()
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
-
-
-@console_ns.route("/workspaces/current/model-configs/import/aihubmix/preview", endpoint="model-config-import-preview")
-class ModelConfigImportAihubmixPreviewApi(Resource):
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
-        """契约 §8 预览：翻译旧 aihubmix 插件凭据，不落库、不回传 secret。
-
-        响应 {items: [{source, target, action, existing_id}], skipped: [{source, reason}]}；
-        target 只含 has_api_key / extra_header_keys 形态信息。
-        """
-        with session_factory.create_session() as session:
-            return ModelConfigService(session).preview_aihubmix_import(tenant_id)
-
-
-@console_ns.route("/workspaces/current/model-configs/import/aihubmix", endpoint="model-config-import")
-class ModelConfigImportAihubmixApi(Resource):
-    @console_ns.expect(console_ns.models[ModelConfigImportConfirmRequest.__name__])
-    @console_ns.response(200, "Aihubmix configs imported", console_ns.models[AihubmixImportResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @_RBAC_MODEL_CONFIG
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def post(self, tenant_id: str, user: Account):
-        """契约 §8 确认：幂等按 (tenant, model, litellm_provider, api_base) 去重落库。"""
-        try:
-            payload = ModelConfigImportConfirmRequest.model_validate(console_ns.payload or {})
-        except ValidationError as error:
-            raise InvalidModelConfig(str(error)) from error
-        if not payload.confirm:
-            raise InvalidModelConfig("confirm: true is required to import.")
-
-        with session_factory.create_session() as session:
-            result = ModelConfigService(session).confirm_aihubmix_import(tenant_id, user.id)
-            session.commit()
-        return AihubmixImportResultResponse.model_validate(result).model_dump(mode="json"), 200
