@@ -28,7 +28,10 @@ fi
 # 注意:不能用 mysqladmin ping 探测——它在认证失败时同样可能返回存活,
 # 拦不住凭据错误导致后面 mysqldump 才炸 1045;就绪与认证分开验
 for i in $(seq 1 120); do
-  mysqladmin ping -h"$DB_HOST" -P"$DB_PORT" --silent --no-defaults 2>/dev/null && break
+  # 不用 --no-defaults:它必须严格放 argv[1](连 ping 等 command 之前),放任何其他位置都被
+  # 当未知选项拒绝——2026-11-10 已实测踩坑;而镜像内 mysql 配置文件只有 [mysqld] 组,
+  # 客户端本来就不读,这个 flag 是多余的防御,直接移除最稳。
+  mysqladmin ping -h"$DB_HOST" -P"$DB_PORT" --silent 2>/dev/null && break
   [ "$i" = 120 ] && { echo "[mysql-backup] mysql 超时未就绪,放弃本次" >&2; exit 1; }
   sleep 2
 done
@@ -36,11 +39,11 @@ done
 # 真实认证探测(SELECT 1);失败时走 root@socket 自愈:
 # bootstrap 只在首启建号,之后 env 的 DB_PASSWORD 轮换不会回写 mysqld,
 # root@localhost(socket)与应用账号同源同密——root 能进就能把应用账号校正回当前 env 值
-if ! mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" --no-defaults -e "SELECT 1" >/dev/null 2>&1; then
+if ! mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" -e "SELECT 1" >/dev/null 2>&1; then
   SOCK=/var/run/mysqld/mysqld.sock
-  if mysql --socket="$SOCK" -uroot -p"$DB_PASS" --no-defaults -e "SELECT 1" >/dev/null 2>&1; then
+  if mysql --socket="$SOCK" -uroot -p"$DB_PASS" -e "SELECT 1" >/dev/null 2>&1; then
     echo "[mysql-backup] 检测到应用账号密码与 env 漂移,经 root@socket 校正为当前 env 值"
-    mysql --socket="$SOCK" -uroot -p"$DB_PASS" --no-defaults \
+    mysql --socket="$SOCK" -uroot -p"$DB_PASS" \
       -e "ALTER USER '${DB_USER}'@'%' IDENTIFIED BY '${DB_PASS}'; FLUSH PRIVILEGES;"
   else
     echo "[mysql-backup] 应用账号认证失败(1045),且 root 凭据同样不符:env 的 DB_PASSWORD 与首启初始化值已漂移;" >&2
@@ -54,7 +57,7 @@ OUT="/tmp/mysql-backup-${TS}.sql.gz"
 echo "[mysql-backup] dump (${DB_NAMES}) → ${OUT}"
 # --no-tablespaces:应用账号无 PROCESS 权限,mysqldump 默认试 dump tablespaces 会报
 # access denied 噪声(非致命但刷屏);我们按库导出,tablespaces 元数据本就用不到
-mysqldump -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" --no-defaults \
+mysqldump -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" \
   --single-transaction --quick --routines --triggers --events --no-tablespaces \
   --databases ${DB_NAMES} | gzip -1 > "$OUT"
 
