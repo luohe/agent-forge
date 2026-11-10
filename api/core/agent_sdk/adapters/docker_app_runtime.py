@@ -27,6 +27,7 @@ Container spec (Global Constraints, hardening):
 
 from __future__ import annotations
 
+import logging
 from secrets import token_urlsafe
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -42,6 +43,7 @@ _CLAUDE_MOUNT = "/app-data/claude"
 _ATTACHMENTS_MOUNT = "/app-data/attachments"
 _RUNTIME_DIR = "/app-data/runtime"
 _CONTAINER_UID = 1001
+_LOGGER = logging.getLogger(__name__)
 _RUNNER_PORT = "8080/tcp"
 _APP_LABEL = "agentforge-app"
 _ROLE_LABEL = "agentforge-runtime-role"
@@ -59,6 +61,8 @@ _MEM_LIMIT = "2g"
 _NANO_CPUS = 1_000_000_000
 _PIDS_LIMIT = 256
 _DEFAULT_LAYER_SIZE = "2G"  # default writable layer write ceiling (storage-opt)
+# dockerd 对不支持 storage-opt 的 driver(非 xfs+pquota 底、vfs 回落等)的报错特征串
+_STORAGE_OPT_UNSUPPORTED_MARKER = "--storage-opt is supported only"
 
 _RUNTIME_BACKEND = "docker"
 
@@ -120,6 +124,10 @@ class DockerAppRuntime:
         self._legacy_runner_token = runner_token
         self._runner_tokens = runner_tokens or RunnerTokenStore()
         self._default_layer_size = default_layer_size
+        # storage-opt size 仅在 xfs+pquota / devicemapper / zfs 等 driver 可用;
+        # DinD(overlay2 on overlayfs / vfs 回落)会被 dockerd 拒。先假定可用,
+        # 首次 ensure 实测被拒后进程内降级关闭(见 _create_container)。
+        self._storage_opt_usable = True
         if not model_proxy_network or not model_proxy_url or not model_proxy_default_model:
             raise ValueError("model proxy network, url, and logical model are required")
         self._node_callback_url = node_callback_url
@@ -154,8 +162,8 @@ class DockerAppRuntime:
         """
         self._ensure_mount_sources(data_path)
         runner_token = self._runner_tokens.issue(key, instance_id, generation)
-        container = self.client.containers.create(
-            **self._container_spec(key, instance_id, data_path, generation, runtime_env or {}, runner_token)
+        container = self._create_container(
+            self._container_spec(key, instance_id, data_path, generation, runtime_env or {}, runner_token)
         )
         self.client.networks.get(self._model_proxy_network).connect(container)
         container.start()
@@ -230,7 +238,6 @@ class DockerAppRuntime:
             "mem_limit": _MEM_LIMIT,
             "nano_cpus": _NANO_CPUS,
             "pids_limit": _PIDS_LIMIT,
-            "storage_opt": {"size": self._default_layer_size},
             "mounts": self._mounts(data_path),
             "ports": {_RUNNER_PORT: ("127.0.0.1", None)},  # random loopback host port
             "environment": self._environment(key, instance_id, generation, runtime_env, runner_token),
@@ -244,7 +251,30 @@ class DockerAppRuntime:
         }
         if self._runner_network:
             spec["network"] = self._runner_network
+        # storage_opt.size 只有部分 driver 支持;空值 = 显式关闭;被拒后进程内不再携带
+        if self._default_layer_size and self._storage_opt_usable:
+            spec["storage_opt"] = {"size": self._default_layer_size}
         return spec
+
+    def _create_container(self, spec: dict[str, Any]) -> Any:
+        """Create with storage-opt fallback: dockerd 不支持时降级重试一次。
+
+        DinD / 非 xfs+pquota 底 / vfs 回落的 daemon 会以 ``--storage-opt is
+        supported only ...`` 拒绝 create;那层限制一落就是进程级事实,记住并
+        从后续 spec 里摘掉,而不是让每个 ensure 先炸一次。
+        """
+        try:
+            return self.client.containers.create(**spec)
+        except Exception as error:
+            if "storage_opt" not in spec or _STORAGE_OPT_UNSUPPORTED_MARKER not in str(error):
+                raise
+            self._storage_opt_usable = False
+            _LOGGER.warning(
+                "docker storage driver 不支持 storage-opt size,本进程后续 ensure 不再携带该限制: %s",
+                error,
+            )
+            spec = {k: v for k, v in spec.items() if k != "storage_opt"}
+            return self.client.containers.create(**spec)
 
     def _mounts(self, data_path: str) -> list[Any]:
         from docker.types import Mount

@@ -199,6 +199,53 @@ def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
     asyncio.run(run())
 
 
+class _StorageOptRejectingContainers(FakeContainersApi):
+    """dockerd 不支持 storage-opt 的 driver(xfs 之外 / vfs)的 create 行为。"""
+
+    _MARKER = "--storage-opt is supported only for overlay over xfs with 'pquota' mount option"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.specs: list[dict] = []
+
+    def create(self, **kwargs) -> FakeContainer:
+        self.specs.append(kwargs)
+        if "storage_opt" in kwargs:
+            raise Exception(f"500 Server Error ({self._MARKER!r})")
+        return super().create(**kwargs)
+
+
+def test_ensure_instance_degrades_storage_opt_when_driver_rejects(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime()
+        rejecting = _StorageOptRejectingContainers()
+        rt.client.containers = rejecting
+
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        # 首次带 storage_opt 被拒 → 同一 ensure 内摘 weight 重试成功
+        assert ref.runtime_id is not None
+        assert len(rejecting.specs) == 2
+        assert "storage_opt" in rejecting.specs[0]
+        assert "storage_opt" not in rejecting.specs[1]
+        assert rt._storage_opt_usable is False
+
+        # 进程内降级是持久的:下一次 ensure 直接不携带,不再先炸一次
+        await rt.ensure_instance(_key(), "instance-2", "node-a", str(tmp_path / "app-2"), 2)
+        assert len(rejecting.specs) == 3
+        assert "storage_opt" not in rejecting.specs[2]
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_omits_storage_opt_when_layer_size_disabled(tmp_path) -> None:
+    async def run() -> None:
+        rt = _runtime(default_layer_size="")
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        assert "storage_opt" not in rt.client.containers.created_spec
+
+    asyncio.run(run())
+
+
 def test_ensure_instance_keeps_default_egress_and_connects_proxy_network(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime(
