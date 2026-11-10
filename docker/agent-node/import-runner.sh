@@ -1,6 +1,12 @@
 #!/bin/bash
-# runner-import:把构建期打进镜像的 runner rootfs import 成 AGENT_APP_IMAGE
-# 已存在就跳过(挂载 /var/lib/docker 的场景不会因重启重复 import);
+# runner-import:把 Runner 镜像供给成 ${AGENT_APP_IMAGE}(默认 agentforge-runner:local)
+#
+# 供给方式(2026-11-11 起 pull 化,取代「镜像内嵌 rootfs tar + docker import」):
+#   - 本地已有 ${AGENT_APP_IMAGE} → 跳过(挂了 /var/lib/docker 卷的常态,重启秒过)
+#   - 否则 docker pull ${AGENT_RUNNER_PULL_IMAGE} + retag。
+#     AGENT_RUNNER_PULL_IMAGE = 行云任务四(agent-runner.Dockerfile)产物 tag;
+#     Harbor 在运行集群是内置 mirror(自签占位 CA,匿名可读),TLS 豁免由 dockerd
+#     --insecure-registry=hub.is.jd.com 定向放开(dind-supervisord.conf)
 # 完成后落 /var/run/runner-ok,agent-node 程序要这个 marker 才起
 set -e
 
@@ -16,14 +22,11 @@ docker info >/dev/null
 if docker image inspect "${AGENT_APP_IMAGE}" >/dev/null 2>&1; then
   echo "[import-runner] ${AGENT_APP_IMAGE} 已存在,跳过"
 else
-  echo "[import-runner] 从 /opt/runner-rootfs.tar.gz import -> ${AGENT_APP_IMAGE}"
-  docker import \
-    -c 'USER dify' \
-    -c 'WORKDIR /app/api' \
-    -c 'EXPOSE 8080' \
-    -c 'ENV MODE=agent_runner EDITION=SELF_HOSTED DEPLOY_ENV=PRODUCTION TZ=UTC LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8 VIRTUAL_ENV=/app/api/.venv PATH=/app/api/.venv/bin:/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' \
-    -c 'ENTRYPOINT ["/bin/bash", "/app/api/docker/entrypoint.sh"]' \
-    /opt/runner-rootfs.tar.gz "${AGENT_APP_IMAGE}"
+  : "${AGENT_RUNNER_PULL_IMAGE:?本地无 ${AGENT_APP_IMAGE} 且 AGENT_RUNNER_PULL_IMAGE 未设置——行云:/etc/agentforge/env 配任务四产物 tag;本地 dev:先 docker build -f docker/agent-node/agent-runner.Dockerfile -t ${AGENT_APP_IMAGE} .}"
+  echo "[import-runner] pull ${AGENT_RUNNER_PULL_IMAGE} -> ${AGENT_APP_IMAGE}"
+  docker pull "${AGENT_RUNNER_PULL_IMAGE}"
+  docker tag "${AGENT_RUNNER_PULL_IMAGE}" "${AGENT_APP_IMAGE}"
+  docker rmi "${AGENT_RUNNER_PULL_IMAGE}" >/dev/null || true
 fi
 
 touch /var/run/runner-ok
