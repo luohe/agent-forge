@@ -111,6 +111,7 @@ function AgentConfigurePageComposerContent({
             <AgentPreviewHeader
               isChatFeaturesOpen={showChatFeatures}
               onToggleChatFeatures={() => setShowChatFeatures((open) => !open)}
+              chatFeaturesDisabled
               onRefresh={restartCurrentChat}
               refreshDisabled={!rightPanelSessionId}
             />

@@ -21,6 +21,12 @@ vi.mock('@/next/navigation', () => ({
   usePathname: () => '/',
 }))
 
+// 该套件验证弹窗自身行为，需绕过全局下线开关（见 hotkeys.ts）。
+vi.mock('../hotkeys', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../hotkeys')>()
+  return { ...actual, GOTO_ANYTHING_DISABLED: false }
+})
+
 let debouncedSearchQuery: string | undefined
 vi.mock('ahooks', () => ({
   useDebounce: <T,>(value: T) => (debouncedSearchQuery ?? value) as T,

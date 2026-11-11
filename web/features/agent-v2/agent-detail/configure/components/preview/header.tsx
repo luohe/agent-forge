@@ -12,6 +12,7 @@ export function AgentPreviewHeader({
   onRefresh,
   refreshDisabled,
   showChatFeaturesAction = true,
+  chatFeaturesDisabled = false,
   trailingAction,
 }: {
   isChatFeaturesOpen: boolean
@@ -19,6 +20,7 @@ export function AgentPreviewHeader({
   onRefresh: () => void
   refreshDisabled?: boolean
   showChatFeaturesAction?: boolean
+  chatFeaturesDisabled?: boolean
   trailingAction?: ReactNode
 }) {
   const { t } = useTranslation('agentV2')
@@ -72,10 +74,14 @@ export function AgentPreviewHeader({
             <button
               type="button"
               aria-pressed={isChatFeaturesOpen}
+              disabled={chatFeaturesDisabled}
               onClick={onToggleChatFeatures}
               className={cn(
-                'flex h-8 items-center justify-center gap-1 rounded-lg px-2 py-2 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                isChatFeaturesOpen && 'bg-state-base-hover text-text-secondary',
+                'flex h-8 items-center justify-center gap-1 rounded-lg px-2 py-2 text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                chatFeaturesDisabled
+                  ? 'cursor-not-allowed opacity-50'
+                  : 'hover:bg-state-base-hover hover:text-text-secondary',
+                isChatFeaturesOpen && !chatFeaturesDisabled && 'bg-state-base-hover text-text-secondary',
               )}
               aria-label={t(($) => $['agentDetail.configure.preview.chatFeatures'])}
             >

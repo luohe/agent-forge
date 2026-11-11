@@ -17,7 +17,7 @@ import Divider from '@/app/components/base/divider'
 import SidebarLeftArrowIcon from '@/app/components/base/icons/src/vender/SidebarLeftArrowIcon'
 import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/dialog-handle'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { GOTO_ANYTHING_DISABLED, GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/client'
@@ -113,8 +113,14 @@ export function AgentDetailTop({ expand = true, onToggle }: AgentDetailTopProps)
               render={
                 <button
                   type="button"
+                  disabled={GOTO_ANYTHING_DISABLED}
                   aria-label={tApp(($) => $['gotoAnything.searchTitle'])}
-                  className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className={cn(
+                    'flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] text-text-tertiary transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    GOTO_ANYTHING_DISABLED
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'hover:bg-state-base-hover hover:text-text-secondary',
+                  )}
                 >
                   <span aria-hidden className="i-custom-vender-main-nav-quick-search size-4" />
                 </button>

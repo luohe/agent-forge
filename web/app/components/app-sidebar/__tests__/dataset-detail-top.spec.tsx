@@ -32,18 +32,19 @@ describe('DatasetDetailTop', () => {
     expect(screen.queryByRole('button', { name: 'common.operation.back' })).not.toBeInTheDocument()
   })
 
-  it('keeps the quick search action', () => {
+  it('grays out the quick search action', () => {
     render(
       <>
         <DatasetDetailTop />
         <TestGotoAnythingDialog />
       </>,
     )
+    const searchButton = screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' })
+    expect(searchButton).toBeDisabled()
+
+    fireEvent.click(searchButton)
+
     expect(screen.queryByRole('dialog', { name: 'Goto Anything' })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' }))
-
-    expect(screen.getByRole('dialog', { name: 'Goto Anything' })).toBeInTheDocument()
   })
 
   it('renders the sidebar toggle action in the top right', () => {

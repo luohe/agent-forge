@@ -790,7 +790,7 @@ describe('MainNav', () => {
     expect(homeLink).toHaveClass(activeStackingClassName)
   })
 
-  it('opens goto anything from the search button', async () => {
+  it('grays out the search button so goto anything does not open', () => {
     renderMainNav(undefined, {
       extra: (
         <Dialog handle={gotoAnythingDialogHandle}>
@@ -801,9 +801,12 @@ describe('MainNav', () => {
       ),
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' }))
+    const searchButton = screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' })
+    expect(searchButton).toBeDisabled()
 
-    expect(await screen.findByRole('dialog', { name: 'Goto Anything' })).toBeInTheDocument()
+    fireEvent.click(searchButton)
+
+    expect(screen.queryByRole('dialog', { name: 'Goto Anything' })).not.toBeInTheDocument()
   })
 
   it('shows Learn Dify switch in help menu and restores it from localStorage', async () => {

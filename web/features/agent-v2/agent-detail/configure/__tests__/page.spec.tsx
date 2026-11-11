@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentConfigurePage } from '../page'
 
@@ -129,17 +129,16 @@ describe('AgentConfigurePage', () => {
     })
   })
 
-  it('toggles the chat features panel from the preview header', async () => {
-    const user = userEvent.setup()
+  it('grays out the chat features action in the preview header', () => {
     loadComposerPage()
     render(<AgentConfigurePage agentId="agent-1" />)
 
-    await user.click(
-      screen.getByRole('button', { name: 'agentV2.agentDetail.configure.preview.chatFeatures' }),
-    )
-    expect(screen.getByRole('region', { name: 'chat-features-panel' })).toBeInTheDocument()
+    const chatFeaturesButton = screen.getByRole('button', {
+      name: 'agentV2.agentDetail.configure.preview.chatFeatures',
+    })
+    expect(chatFeaturesButton).toBeDisabled()
 
-    await user.click(screen.getByRole('button', { name: 'close features' }))
+    fireEvent.click(chatFeaturesButton)
     expect(screen.queryByRole('region', { name: 'chat-features-panel' })).not.toBeInTheDocument()
   })
 

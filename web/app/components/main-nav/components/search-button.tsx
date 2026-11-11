@@ -2,11 +2,12 @@
 
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd } from '@langgenius/dify-ui/kbd'
+import { cn } from '@langgenius/dify-ui/cn'
 import { detectPlatform, formatForDisplay } from '@tanstack/react-hotkeys'
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/dialog-handle'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { GOTO_ANYTHING_DISABLED, GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
 
 function noopSubscribe() {
   return () => {}
@@ -34,8 +35,14 @@ export function MainNavSearchButton() {
       render={
         <button
           type="button"
+          disabled={GOTO_ANYTHING_DISABLED}
           aria-label={t(($) => $['gotoAnything.searchTitle'], { ns: 'app' })}
-          className="flex h-8 items-center gap-1.5 overflow-hidden rounded-[10px] p-2 text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className={cn(
+            'flex h-8 items-center gap-1.5 overflow-hidden rounded-[10px] p-2 text-text-tertiary transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+            GOTO_ANYTHING_DISABLED
+              ? 'cursor-not-allowed opacity-50'
+              : 'hover:bg-state-base-hover hover:text-text-secondary',
+          )}
         />
       }
     >
