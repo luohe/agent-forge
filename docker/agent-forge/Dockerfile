@@ -67,13 +67,20 @@ ENV PATH=$PNPM_HOME:/usr/local/node/bin:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
-# 仓根 engines.node=^22.22.1,而 ddks-alarm-base 的系统 node 由 ubuntu22-python3.12-node22-nginx
-# 系统镜像决定、版本偏旧(两个 base tag 同源,c777eec→69f89b4 只加了 squid):pnpm 11 的
-# devEngines.runtime 默认 onFail=download,会按 lockfile 里 node@runtime:22.23.1 variations
-# 记录的绝对 URL 直连 nodejs.org 拉 node 二进制——构建机无外网,2026-11-11 构建 20370857
-# 六连 ETIMEDOUT → fetch failed → pnpm install 三次全挂实锤。釜底抽薪:构建期直接从京东
-# 内网镜像装 node 22.23.1(与 lockfile runtime 同版)覆盖 /usr/local/node,engines 满足,
-# pnpm 不再触发任何 node 下载;/usr/local/bin 的 node/npm/npx 软链指向不变,不受影响。
+# 仓根 engines.node=^22.22.1(engineStrict),而 ddks-alarm-base 的系统 node 由
+# ubuntu22-python3.12-node22-nginx 系统镜像决定、版本偏旧(两个 base tag 同源,
+# c777eec→69f89b4 只加了 squid)——engineStrict 会直接拒跑 pnpm install。
+# 釜底抽薪:构建期从京东内网镜像装 node 22.23.1(与仓内 n 管理版本同档)覆盖
+# /usr/local/node;/usr/local/bin 的 node/npm/npx 软链指向不变,不受影响。
+#
+# 血泪史(2026-11-11/12,构建 20370857/20380887):上游 package.json 的
+# devEngines.runtime(node,onFail=download)会被 pnpm 11 注入 lockfile 成
+# node@runtime 真实依赖,tarball 绝对 URL(nodejs.org)固化进 lockfile;
+# --frozen-lockfile 逐字复用这些 URL,nodeDownloadMirrors 只在重新解析版本时
+# 生效、救不了 frozen install,无外网构建机六连 ETIMEDOUT。已删除仓根 devEngines
+# 块(版本强制由 engines+engineStrict 等价承担),lockfile 手术清除 node@runtime。
+# 若上游重新引入 devEngines,光配镜像不够,必须让 lockfile 在配好
+# nodeDownloadMirrors 的环境重新生成,把镜像 URL 烤进 lockfile 才行。
 ARG NODE_VERSION=22.23.1
 RUN ok=0; for i in 1 2 3; do \
       curl -fsSL "https://npm.m.jd.com/mirrors/node/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" -o /tmp/node.tar.gz \
@@ -108,15 +115,9 @@ COPY packages /workspace/packages
 # patchedDependencies 引用的补丁目录,缺失则 pnpm install ENOENT(首建实锤)
 COPY patches /workspace/patches
 WORKDIR /workspace
-# 双保险:正常情况下 webbuild 首步已装 node 22.23.1、engines 满足,pnpm 不会拉 node
-# 运行时;若未来 engines 调整/基础镜像 node 回退导致仍需拉取,必须走京东内网镜像。
-# 注意 pnpm 11 起 .npmrc 只读 auth/registry,旧 node-mirror:<channel> 设置已随 v11 删除
-# (2026-11-11 构建 20370857 实锤:写 .npmrc 无效,pnpm 仍直连 nodejs.org 六连 ETIMEDOUT),
-# 官方 migration 口径是 pnpm-workspace.yaml 的 nodeDownloadMirrors.release;
-# npm.m.jd.com/mirrors/node 与 nodejs.org/download/release 同构(v<ver>/node-*.tar.gz
-# 实测 200)。只追加进容器内构建副本,不动仓内 pnpm-workspace.yaml 与本地开发。
-RUN printf 'nodeDownloadMirrors:\n  release: %s\n' "https://npm.m.jd.com/mirrors/node/" >> /workspace/pnpm-workspace.yaml
 # pnpm 全量拉 1444 包,内网源比外网稳但仍兜底三次;pnpm store 增量可幂等重试。
+# --frozen-lockfile:仓内 lockfile 已提交评审,构建期绝不重解析(供应链 policy
+# 与无外网约束双重要求;重解析还会触发 JD 源缺平台 optional 包的非相关问题)。
 # --trust-lockfile:仓内 pnpm-workspace.yaml 配了 minimumReleaseAge/trustPolicy/
 # resolutionMode=time-based 等一系列供应链 policy;cold install 时 pnpm 会对 lockfile
 # 每 entry 重新校验并读取 registry metadata 的逐版本 time 字段,而京东内网源把该字段

@@ -758,9 +758,6 @@ importers:
       eslint-plugin-yml:
         specifier: 'catalog:'
         version: 3.6.0(eslint@10.8.0(jiti@2.7.0)(supports-color@10.2.2))
-      node:
-        specifier: runtime:^22.22.1
-        version: runtime:22.23.1
       typescript:
         specifier: 'catalog:'
         version: '@typescript/typescript6@6.0.2'
@@ -8325,147 +8322,6 @@ packages:
   node-releases@2.0.50:
     resolution: {integrity: sha512-J6l92tKHX6w8Jy5nO1Vuc01NoIiRGi/d6qBKVxh+IQ8Cr3b6HbVNfKiF8ZpFKufTwpwxMmce2W3iQZ861ZRyTg==}
     engines: {node: '>=18'}
-
-  node@runtime:22.23.1:
-    resolution:
-      type: variations
-      variants:
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-r6sHH3cQcyNdwRkeLthyUF16CNI83/UQPGePnsK6RPk=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-aix-ppc64.tar.gz
-          targets:
-            - cpu: ppc64
-              os: aix
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-7yjY+rLA5DFFItS7G3FzJwqjk36TuSy33nnBEqwfqVM=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-darwin-arm64.tar.gz
-          targets:
-            - cpu: arm64
-              os: darwin
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-uNqYG4oLEkG3AkkgSRbadsY1c931gU29LR5BBpEFy4E=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-darwin-x64.tar.gz
-          targets:
-            - cpu: x64
-              os: darwin
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-VD+jnlfUwHhVk5RZoyP03rmnndG7RebplFiw8t4Q240=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-arm64.tar.gz
-          targets:
-            - cpu: arm64
-              os: linux
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-A8VqwL0+88zpZ8L3svesIlmkrnzuqmYSkarfZXKai1M=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-armv7l.tar.gz
-          targets:
-            - cpu: armv7l
-              os: linux
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-dboK1JScyQ/gz18eDCi7fl0Xwe2uzTXb8B9YMPmztVI=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-ppc64le.tar.gz
-          targets:
-            - cpu: ppc64le
-              os: linux
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-lMfFVVOtVSAXL1v70UM4nuvR5qIApeLY0wnp7XPzcOU=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-s390x.tar.gz
-          targets:
-            - cpu: s390x
-              os: linux
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-eoywS0od9Or0MhJTJLgbKaCI5zVwojJZqN4cZdB/wSk=
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-x64.tar.gz
-          targets:
-            - cpu: x64
-              os: linux
-        - resolution:
-            archive: zip
-            bin:
-              node: node.exe
-            integrity: sha256-tHD9/jUCwFFRZW4G1JXj9HVE8u6LHZyHBQkPLdWZa9A=
-            prefix: node-v22.23.1-win-arm64
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-win-arm64.zip
-          targets:
-            - cpu: arm64
-              os: win32
-        - resolution:
-            archive: zip
-            bin:
-              node: node.exe
-            integrity: sha256-ffC8k3VyP0qGs6obfMczQkI9lneo30U4rKMaBJ4wnCk=
-            prefix: node-v22.23.1-win-x64
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-win-x64.zip
-          targets:
-            - cpu: x64
-              os: win32
-        - resolution:
-            archive: zip
-            bin:
-              node: node.exe
-            integrity: sha256-4pizaKrYbFcUR6NlDbPOGQYzc//TnW1z0BSl2a0x3GI=
-            prefix: node-v22.23.1-win-x86
-            type: binary
-            url: https://nodejs.org/download/release/v22.23.1/node-v22.23.1-win-x86.zip
-          targets:
-            - cpu: x86
-              os: win32
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-6TYoUgNGHwVhS7oT+yZatk5cYwSLNVFM7GaumhZmoHs=
-            type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-arm64-musl.tar.gz
-          targets:
-            - cpu: arm64
-              os: linux
-              libc: musl
-        - resolution:
-            archive: tarball
-            bin:
-              node: bin/node
-            integrity: sha256-sEh3zxmhslFc/ZWg6rjzV7LqoGUSjDudoHsLEO/iV3w=
-            type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v22.23.1/node-v22.23.1-linux-x64-musl.tar.gz
-          targets:
-            - cpu: x64
-              os: linux
-              libc: musl
-    version: 22.23.1
 
   normalize-package-data@8.0.0:
     resolution: {integrity: sha512-RWk+PI433eESQ7ounYxIp67CYuVsS1uYSonX3kA6ps/3LWfjVQa/ptEg6Y3T6uAMq1mWpX9PQ+qx+QaHpsc7gQ==}
@@ -17350,8 +17206,6 @@ snapshots:
 
   node-releases@2.0.50: {}
 
-  node@runtime:22.23.1: {}
-
   normalize-package-data@8.0.0:
     dependencies:
       hosted-git-info: 9.0.3
@@ -19664,7 +19518,6 @@ time:
   '@mdx-js/rollup@3.1.1': '2025-08-29T18:03:10.680Z'
   '@mediabunny/mp3-encoder@1.51.0': '2026-07-22T13:39:55.542Z'
   '@monaco-editor/react@4.7.0': '2025-02-13T16:13:41.390Z'
-  '@napi-rs/keyring@1.3.0': '2026-04-30T09:56:44.246Z'
   '@next/mdx@16.2.12': '2026-07-25T20:44:34.328Z'
   '@orpc/client@1.14.10': '2026-07-25T15:25:02.733Z'
   '@orpc/contract@1.14.10': '2026-07-25T15:25:10.708Z'
@@ -19705,7 +19558,6 @@ time:
   '@tsslint/compat-eslint@3.1.4': '2026-06-16T18:21:23.786Z'
   '@tsslint/config@3.1.4': '2026-06-16T18:21:26.545Z'
   '@types/js-cookie@3.0.6': '2023-11-07T08:41:16.889Z'
-  '@types/lockfile@1.0.4': '2023-11-07T20:23:21.070Z'
   '@types/negotiator@0.6.4': '2025-06-07T02:18:17.532Z'
   '@types/node@25.9.5': '2026-07-08T06:47:58.834Z'
   '@types/qs@6.15.1': '2026-05-06T23:46:01.024Z'
@@ -19726,7 +19578,6 @@ time:
   c12@4.0.0-beta.5: '2026-05-06T17:28:34.367Z'
   chokidar@5.0.0: '2025-11-25T23:28:06.854Z'
   class-variance-authority@0.7.1: '2024-11-26T08:20:34.604Z'
-  cli-table3@0.6.5: '2024-05-12T16:36:50.079Z'
   clsx@2.1.1: '2024-04-23T05:26:04.645Z'
   code-inspector-plugin@1.6.6: '2026-07-07T04:00:26.523Z'
   concurrently@10.0.4: '2026-07-24T21:03:29.848Z'
@@ -19787,7 +19638,6 @@ time:
   ky@2.0.2: '2026-04-21T08:58:46.923Z'
   lexical-code-no-prism@0.41.0: '2026-03-08T16:50:40.266Z'
   lexical@0.47.0: '2026-07-09T21:11:46.237Z'
-  lockfile@1.0.4: '2018-04-17T00:36:12.565Z'
   loro-crdt@1.13.8: '2026-07-21T16:19:53.646Z'
   mediabunny@1.51.0: '2026-07-22T13:39:30.951Z'
   mermaid@11.16.0: '2026-06-25T11:30:40.280Z'
@@ -19798,9 +19648,6 @@ time:
   next-themes@0.4.6: '2025-03-11T21:02:05.882Z'
   next@16.2.12: '2026-07-25T20:45:53.940Z'
   nuqs@2.9.2: '2026-07-24T13:59:15.513Z'
-  open@11.0.0: '2025-11-15T08:22:54.225Z'
-  ora@9.4.1: '2026-06-22T12:24:49.225Z'
-  picocolors@1.1.1: '2024-10-16T18:20:03.921Z'
   pinyin-pro@3.28.2: '2026-07-22T03:36:17.563Z'
   playwright@1.62.0: '2026-07-24T21:56:48.823Z'
   postcss@8.5.23: '2026-07-24T17:05:13.876Z'
@@ -19835,7 +19682,6 @@ time:
   tsx@4.23.1: '2026-07-13T03:13:33.471Z'
   typescript@7.0.2: '2026-07-08T15:55:18.431Z'
   uglify-js@3.19.3: '2024-08-29T13:49:01.316Z'
-  undici@7.29.0: '2026-07-24T12:52:58.701Z'
   unist-util-visit@5.1.0: '2026-01-22T19:02:58.977Z'
   use-context-selector@2.0.0: '2024-05-06T11:23:59.259Z'
   uuid@14.0.1: '2026-06-20T11:56:02.499Z'

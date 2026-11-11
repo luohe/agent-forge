@@ -46,13 +46,6 @@
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
-  "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "^22.22.1",
-      "onFail": "download"
-    }
-  },
   "engines": {
     "node": "^22.22.1"
   },
