@@ -75,7 +75,10 @@ def _sso_is_usable() -> bool:
 
 
 def _build_callback_url() -> str:
-    return dify_config.CONSOLE_API_URL + "/api/sso/callback"
+    # 同 console 侧:CONSOLE_API_URL 配置优先,未配置时从请求 host 推导(ProxyFix 已
+    # 还原真实 host/scheme),零配置拼完整回调。
+    base = dify_config.CONSOLE_API_URL or request.host_url.rstrip("/")
+    return base + "/api/sso/callback"
 
 
 def _redirect_signin_with_message(message: str) -> Response:
@@ -139,6 +142,12 @@ class SsoLogin(Resource):
         state = encode_oauth_state(redirect_url=redirect_url)
 
         callback_url = _build_callback_url()
+        # 同 console 侧的最后防线:配置 + host 推导都拿不到完整地址时,ssa 会拒跳并
+        # 打回 /tips 页;web 侧约定失败不回裸 JSON,302 回登录页附明确 message。
+        if not callback_url.startswith(("http://", "https://")):
+            return _redirect_signin_with_message(
+                "SSO 回调地址不完整:无法从请求推导出完整 http(s) 地址,请显式配置 CONSOLE_API_URL(不带末尾斜杠)"
+            )
         if state:
             callback_url = f"{callback_url}?state={urllib.parse.quote(state, safe='')}"
 

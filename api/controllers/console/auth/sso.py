@@ -89,7 +89,11 @@ def _sso_is_usable() -> bool:
 
 
 def _build_callback_url() -> str:
-    return dify_config.CONSOLE_API_URL + "/console/api/sso/callback"
+    # CONSOLE_API_URL 显式配置优先;未配置时回退到当前请求的 host —— ProxyFix 已从
+    # X-Forwarded-Host/Proto 还原出用户真实访问的 host/scheme,零配置即可拼出完整
+    # 回调,换域名/多域名自动适配。多层代理把 scheme 降级成 http 时,显式配置覆盖。
+    base = dify_config.CONSOLE_API_URL or request.host_url.rstrip("/")
+    return base + "/console/api/sso/callback"
 
 
 def _redirect_signin_with_message(message: str) -> Response:
@@ -143,6 +147,18 @@ class SsoLogin(Resource):
         )
 
         callback_url = _build_callback_url()
+        # 最后防线:正常情况下 CONSOLE_API_URL 或请求 host 推导都能拼出完整 http(s)
+        # 地址;只有两者都拿不到(Host 头异常/多层代理 scheme 丢失)才会是相对路径
+        # —— 这种 URL 会被 ssa「任意 URL 跳转漏洞修复」拒跳、打回 /tips 页(报错含糊)。
+        # 这里在发起跳转前拦下,给明确指引。
+        if not callback_url.startswith(("http://", "https://")):
+            return (
+                {
+                    "error": "JD SSO 回调地址不完整(无法从请求推导出完整 http(s) 地址):"
+                    "请显式配置 CONSOLE_API_URL 为实例完整地址(如 http://<实例域名>,不带末尾斜杠)"
+                },
+                500,
+            )
         if state:
             callback_url = f"{callback_url}?state={urllib.parse.quote(state, safe='')}"
 
