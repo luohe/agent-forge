@@ -207,8 +207,8 @@ JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
 JDCLOUD_OSS_SECRET_KEY=<京东云SK>
 # --- squid 对 node 开放监听(§5.1 SSRF_PROXY_* 跨机复用;4.6 放行 3128,见 §7.10) ---
 SSRF_HTTP_PORT=0.0.0.0:3128
-# --- 插件集市反代(前端走控制面 nginx 同源 /marketplace/ → marketplace.dify.ai,见 §7.24) ---
-NEXT_PUBLIC_MARKETPLACE_API_PREFIX=http://<实例入口>/marketplace/api/v1
+# --- 插件集市直连(前端浏览器直接访问官方集市 marketplace.dify.ai,见 §7.24) ---
+NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 # --- JD SSO 登录(可选;四元组缺一视同未开启,登录页隐藏 JD 登录按钮回退邮箱登录;
 #     AppKey/AppToken 走 JoyID 开放平台申请,APP_URL 见 §7.20) ---
 #JD_SSO_ENABLED=true
@@ -237,7 +237,7 @@ NEXT_PUBLIC_MARKETPLACE_API_PREFIX=http://<实例入口>/marketplace/api/v1
 - 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)。**db-decouple 后 :80 同时是 App Node 的 console 中继入口**(`/console/api/agent-nodes/*`,CONTROL_TOKEN Bearer 鉴权),node 机器必须可达
 - 内部:**6379 / 5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 §5.1 `SSRF_PROXY_*`,node 侧模型调 api_base 端点的出网全经它,见 §7.18)。~~3306~~ 已移除(db-decouple:节点不再直连控制面 DB)
 - 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**仅 console 组需要**,db-decouple 后 node 不接触对象存储)
-- 出网:`marketplace.dify.ai:443`(插件集市,见 §7.24;控制面 nginx `/marketplace/` 反代与 api 侧拉 manifest/pkg 都直连它,**不经 squid**;**仅 console 组需要**)
+- 出网:`marketplace.dify.ai:443`(插件集市,见 §7.24;api 侧拉 manifest/pkg 直连它,**不经 squid**;**仅 console 组需要**;前端集市浏览是用户浏览器直连 marketplace.dify.ai,属用户终端网络,不在本放行清单)
 
 **4.7 对象存储(京东云 OSS,2026-11-09 定稿,取代 `/app/api/storage` 持久卷)**
 
@@ -372,7 +372,7 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 21. **runner 镜像缺 WORKDIR 秒死 + 短路逻辑要求「重建」而非「重启」(2026-11-11 实踩)**:agent-runner.Dockerfile 的 `WORKDIR /app/api` 原本只写在 pydeps stage,production stage 缺失——旧 `docker import` 链由 `-c WORKDIR` 兜底故未暴露;pull 化后容器 cwd=/,`python -m entrypoints.agent_runner` 报 `No module named 'entrypoints'`,表现为 ensure 200 但 runner 容器 shim disconnected 循环 + messages 409(a274a2f5 已修, production stage 显式 WORKDIR)。排查法:行云终端进不去时,本地 `crane pull --insecure <tag> --platform linux/amd64` + `docker load`,直接 `docker run -e MODE=agent_runner <tag>` 看退出输出(容器内 stdout 落 dind json-file,日志页看不到)。修复 runner 镜像后必须**重建**实例:import-runner 见本地已有 `agentforge-runner:local` 即跳过,重启不会重 pull,重建才清容器层。
 22. **行云构建往镜像注入 JDOS 启动链,runner create 必须显式覆盖 entrypoint(2026-11-11 实踩)**:行云「镜像构建」产物的 Config.Entrypoint 会被平台改写为 `chmod +x /home/admin/clean_export.sh && sh /home/admin/clean_export.sh && <原 entrypoint>`(报警小助手系平台惯例,crane config 可查);该文件在镜像里不存在,容器以 uid 1001 跑时 chmod 即 Permission denied,`&&` 链短路秒退。旧 docker import 链的镜像 config 由 import 自写、无此注入,pull 化后暴露(症状:ensure 200 + shim disconnected 每 ~2s 循环 + messages 409,容器内 stdout 落 dind json-file 日志页不可见)。修法:node 侧 `containers.create` spec 显式 `entrypoint=["/bin/bash","/app/api/docker/entrypoint.sh"]`(ed414991)。**console/node 镜像同理被注入**——它们能跑是因为行云部署的「启动命令」覆盖了它;排查平台侧启动异常时先用 `crane config --insecure <tag>` 看真实 Entrypoint,别信 Dockerfile 里写的。
 23. **日志双写布局(2026-11-11 起)与 dockerd --iptables=false(待行云验证的假设)**:supervisord 每程序经 `logwrap.sh` 双写——stdout(行云日志页照常)+ 文件(console 落 `/app-data/logs/<程序>.log` 持久卷,node 落 `/var/log/agentforge/<程序>.log` 容器盘);runner 容器日志本就在 dind json-file(`/var/lib/docker/containers/<id>/`,node create 的 log_config 10m×3),`docker logs <runner容器>` 读。注意文件**无轮转**(容器内无 logrotate),别当审计用。另:dockerd 加了 `--iptables=false`,假设是 dockerd 刷的 NAT/filter 规则与行云经 ssh 进容器的终端/目录通道冲突(console 无 dockerd 故终端正常);**此假设待行云重建 node 验证**——若终端仍进不去,或 runner 出现出网异常(容器内访问集群外地址被断,因无 NAT),回滚该 flag 并另查终端原因。
-24. **插件集市反代:前端同源 /marketplace/ → marketplace.dify.ai(2026-11-11)**:前端集市浏览(插件 collections/icon/template)默认 `MARKETPLACE_API_PREFIX` fallback 是 `http://localhost:5002/api`(指向 plugin daemon,非集市服务,线上浏览器也连不到)→ 行云必挂。修法(代码已落地):控制面 nginx 内置 `location /marketplace/` 反代 `MARKETPLACE_UPSTREAM`(默认 `https://marketplace.dify.ai`,剥前缀,Host/SNI 取 `$proxy_host`);配置文件加 `NEXT_PUBLIC_MARKETPLACE_API_PREFIX=http://<实例入口>/marketplace/api/v1`,前端走同源、出网收口到控制面容器(web-entrypoint 已支持该显式值优先,不再只由 `MARKETPLACE_API_URL` 派生)。api 侧拉 manifest/pkg(`core/helper/marketplace.py`)仍直连 `MARKETPLACE_API_URL`(默认 marketplace.dify.ai,httpx 不走 squid),与前端反代独立。依赖:控制面容器能直连 `marketplace.dify.ai:443`;`<实例入口>` = 行云访问入口域名/IP,部署时替换;改完配置文件必须重启实例(loader 只跑一次)。
+24. **插件集市直连 marketplace.dify.ai(2026-11-11)**:前端集市浏览(插件 collections/icon/template)默认 `MARKETPLACE_API_PREFIX` fallback 是 `http://localhost:5002/api`(指向 plugin daemon,非集市服务,线上浏览器也连不到)→ 行云必挂。修法(代码已落地):配置文件加 `NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1`,前端直连官方集市(web-entrypoint 已支持该显式值优先,不再只由 `MARKETPLACE_API_URL` 派生)。api 侧拉 manifest/pkg(`core/helper/marketplace.py`)本就直连 `MARKETPLACE_API_URL`(默认 marketplace.dify.ai,httpx 不走 squid),无需额外配置。依赖:① 用户浏览器能直连 `marketplace.dify.ai:443`(办公网/内网终端需能出公网);② 控制面容器能直连 `marketplace.dify.ai:443`(api 侧拉 pkg)。若浏览器侧出不了公网,改反代方案(控制面 nginx 内置 `/marketplace/` 同源反代,代码见历史 commit 41f0f76f,可回取)。
 
 ## 8. 数据备份
 

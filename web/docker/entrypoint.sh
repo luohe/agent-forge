@@ -16,9 +16,9 @@ export NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 export NEXT_PUBLIC_API_PREFIX=${CONSOLE_API_URL}/console/api
 export NEXT_PUBLIC_PUBLIC_API_PREFIX=${APP_API_URL}/api
 export NEXT_PUBLIC_WEB_PREFIX=${NEXT_PUBLIC_WEB_PREFIX:-${CONSOLE_WEB_URL}}
-# 前端集市入口:优先用显式 NEXT_PUBLIC_MARKETPLACE_API_PREFIX(通常是控制面 nginx 的
-# /marketplace/ 反代同源地址,如 http://<实例入口>/marketplace/api/v1),否则回退
-# MARKETPLACE_API_URL 派生(api 侧集市根地址 + /api/v1)。
+# 前端集市入口:优先用显式 NEXT_PUBLIC_MARKETPLACE_API_PREFIX(直连官方集市
+# https://marketplace.dify.ai/api/v1,见配置文件),否则回退 MARKETPLACE_API_URL
+# 派生(api 侧集市根地址 + /api/v1)。
 # 两者都未配置时保持变量不存在:env.ts 里该字段是 z.url().optional(),
 # createEnv 仅把空串转 undefined,拼出的相对路径 /api/v1 会启动即炸
 # (Invalid environment variables);不设则走 web/config/index.ts 的 fallback
