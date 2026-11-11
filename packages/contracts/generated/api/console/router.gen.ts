@@ -3,6 +3,7 @@
 import { contract as enterpriseContract } from '../../enterprise/orpc.gen'
 import { account } from './account/orpc.gen'
 import { activate } from './activate/orpc.gen'
+import { agentNodes } from './agent-nodes/orpc.gen'
 import { agent } from './agent/orpc.gen'
 import { allWorkspaces } from './all-workspaces/orpc.gen'
 import { apiBasedExtension } from './api-based-extension/orpc.gen'
@@ -46,6 +47,7 @@ const communityContract = {
   account,
   activate,
   agent,
+  agentNodes,
   allWorkspaces,
   apiBasedExtension,
   apiKeyAuth,

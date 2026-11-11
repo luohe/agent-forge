@@ -205,6 +205,7 @@
   "mainNav.webApps.noResults": "لم يتم العثور على تطبيقات ويب",
   "mainNav.webApps.openApp": "فتح تطبيق الويب {{name}}",
   "mainNav.webApps.searchPlaceholder": "البحث في تطبيقات الويب",
+  "mainNav.workspace.copyWorkspaceId": "نسخ معرف فضاء العمل",
   "mainNav.workspace.credits": "{{count}} رصيد",
   "mainNav.workspace.creditsUnit": "أرصدة",
   "mainNav.workspace.inviteMembers": "Invite members",

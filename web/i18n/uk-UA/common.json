@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "Вебзастосунки не знайдено",
   "mainNav.webApps.openApp": "Відкрити вебзастосунок {{name}}",
   "mainNav.webApps.searchPlaceholder": "Пошук вебзастосунків",
+  "mainNav.workspace.copyWorkspaceId": "Копіювати ID робочого простору",
   "mainNav.workspace.credits": "{{count}} кредитів",
   "mainNav.workspace.creditsUnit": "кредити",
   "mainNav.workspace.inviteMembers": "Invite members",

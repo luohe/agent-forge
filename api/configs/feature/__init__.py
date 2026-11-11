@@ -1457,6 +1457,20 @@ class AgentNodeConfig(BaseSettings):
         description="Seconds between Node Agent heartbeats to Redis (TTL is 30s)",
         default=10,
     )
+    # --- placement declaration (agent-node-placement FR-2), reported at
+    # registration; empty/absent = today's behavior (all tenants, unlimited). ---
+    AGENT_NODE_ALLOWED_TENANTS: str = Field(
+        description="Comma-separated tenant ids allowed to bind apps to this Node; empty = all tenants",
+        default="",
+    )
+    AGENT_NODE_MAX_APPS: int | None = Field(
+        description="Max Agent Apps this Node accepts (binding-table quota); unset = unlimited",
+        default=None,
+    )
+    AGENT_NODE_DISPLAY_NAME: str | None = Field(
+        description="Display name for the node selector; unset falls back to node_id",
+        default=None,
+    )
 
 
 class FeatureConfig(

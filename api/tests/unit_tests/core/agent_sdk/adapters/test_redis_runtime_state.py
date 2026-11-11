@@ -187,3 +187,66 @@ def test_get_app_runtime_returns_none_on_redis_error() -> None:
         assert await state.get_app_runtime("app-1") is None
 
     asyncio.run(run())
+
+
+# --- sync reads for the console stack (agent-node-placement) -----------------
+
+
+class _SyncRedis:
+    """Minimal synchronous Redis client double."""
+
+    def __init__(self, *, exists: int = 1, resource: bytes | None = None) -> None:
+        self._exists = exists
+        self._resource = resource
+        self.exists_calls: list[str] = []
+
+    def exists(self, key):
+        self.exists_calls.append(key)
+        return self._exists
+
+    def get(self, key):
+        return self._resource
+
+
+def test_heartbeat_alive_sync_true_when_key_present() -> None:
+    state = RedisRuntimeState(_SyncRedis(exists=1))
+    assert state.heartbeat_alive_sync("node-a") is True
+
+
+def test_heartbeat_alive_sync_false_when_key_missing() -> None:
+    state = RedisRuntimeState(_SyncRedis(exists=0))
+    assert state.heartbeat_alive_sync("node-a") is False
+
+
+def test_heartbeat_alive_sync_fails_closed_on_redis_error() -> None:
+    redis = _SyncRedis(exists=1)
+    redis.exists = lambda key: (_ for _ in ()).throw(RedisError("down"))
+    state = RedisRuntimeState(redis)
+    assert state.heartbeat_alive_sync("node-a") is False
+
+
+def test_heartbeat_alive_sync_rejects_async_client() -> None:
+    state = RedisRuntimeState(AsyncMock())
+    with pytest.raises(TypeError):
+        state.heartbeat_alive_sync("node-a")
+
+
+def test_get_node_resource_sync_parses_snapshot() -> None:
+    resource = _node_resource()
+    state = RedisRuntimeState(_SyncRedis(resource=resource.model_dump_json().encode()))
+    parsed = state.get_node_resource_sync("node-a")
+    assert parsed is not None
+    assert parsed.node_id == "node-a"
+    assert parsed.disk_free_pct == 55.5
+
+
+def test_get_node_resource_sync_none_when_absent() -> None:
+    state = RedisRuntimeState(_SyncRedis(resource=None))
+    assert state.get_node_resource_sync("node-a") is None
+
+
+def test_get_node_resource_sync_degrades_to_none_on_redis_error() -> None:
+    redis = _SyncRedis(resource=b"{}")
+    redis.get = lambda key: (_ for _ in ()).throw(RedisError("down"))
+    state = RedisRuntimeState(redis)
+    assert state.get_node_resource_sync("node-a") is None

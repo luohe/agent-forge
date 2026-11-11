@@ -3,6 +3,9 @@ from .clean_when_document_deleted import handle as handle_clean_when_document_de
 from .create_agent_app_instance_when_app_created import handle as handle_create_agent_app_instance_when_app_created
 from .create_document_index import handle as handle_create_document_index
 from .create_site_record_when_app_created import handle as handle_create_site_record_when_app_created
+from .delete_agent_app_node_binding_when_app_deleted import (
+    handle as handle_delete_agent_app_node_binding_when_app_deleted,
+)
 from .queue_credential_sync_when_tenant_created import handle as handle_queue_credential_sync_when_tenant_created
 from .queue_default_plugin_install_when_tenant_created import (
     handle as handle_queue_default_plugin_install_when_tenant_created,
@@ -17,6 +20,7 @@ __all__ = [
     "handle_create_agent_app_instance_when_app_created",
     "handle_create_document_index",
     "handle_create_site_record_when_app_created",
+    "handle_delete_agent_app_node_binding_when_app_deleted",
     "handle_queue_credential_sync_when_tenant_created",
     "handle_queue_default_plugin_install_when_tenant_created",
     "handle_update_app_dataset_join_when_app_model_config_updated",

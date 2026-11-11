@@ -213,3 +213,43 @@ class RedisRuntimeState:
             if inspect.iscoroutine(result):
                 result.close()
             raise TypeError("clear_app_runtime_sync requires a synchronous Redis client")
+
+    # --- sync reads for the console (gevent) stack (agent-node-placement) ---
+    # ``heartbeat_alive_sync`` fails closed: any Redis error or missing key means
+    # "not selectable", which is what the placement validation needs.
+
+    def heartbeat_alive_sync(self, node_id: str) -> bool:
+        """Return True only if the node's heartbeat key is still alive (sync client).
+
+        Degrades to ``False`` on Redis error — a node we cannot confirm alive is
+        not selectable for new bindings.
+        """
+        try:
+            result = self._redis.exists(self.node_heartbeat_key(node_id))
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise TypeError("heartbeat_alive_sync requires a synchronous Redis client")
+            return bool(result)
+        except RedisError:
+            logger.warning("heartbeat_alive_sync degraded to False due to Redis error", exc_info=True)
+            return False
+
+    def get_node_resource_sync(self, node_id: str) -> NodeResource | None:
+        """Return the node's resource snapshot via the sync client, or ``None``.
+
+        Degrades to ``None`` on Redis error or when the snapshot has aged out;
+        callers treat ``None`` as "no water-mark available".
+        """
+        try:
+            raw_resource = self._redis.get(self.node_resource_key(node_id))
+            if inspect.isawaitable(raw_resource):
+                if inspect.iscoroutine(raw_resource):
+                    raw_resource.close()
+                raise TypeError("get_node_resource_sync requires a synchronous Redis client")
+            if raw_resource is None:
+                return None
+            return NodeResource.model_validate_json(raw_resource)
+        except RedisError:
+            logger.warning("get_node_resource_sync degraded to None due to Redis error", exc_info=True)
+            return None

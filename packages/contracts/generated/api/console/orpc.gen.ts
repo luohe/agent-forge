@@ -4,6 +4,7 @@ export const contractLoaders = {
   account: () => import('./account/orpc.gen').then(({ account }) => ({ account })),
   activate: () => import('./activate/orpc.gen').then(({ activate }) => ({ activate })),
   agent: () => import('./agent/orpc.gen').then(({ agent }) => ({ agent })),
+  agentNodes: () => import('./agent-nodes/orpc.gen').then(({ agentNodes }) => ({ agentNodes })),
   allWorkspaces: () =>
     import('./all-workspaces/orpc.gen').then(({ allWorkspaces }) => ({ allWorkspaces })),
   apiBasedExtension: () =>

@@ -18,6 +18,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.agent.error import AgentModeNotSupportedHereHTTPError
 from controllers.console.app.wraps import agent_manage_required_for_agent_app, get_app_model, with_session
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
@@ -567,6 +568,11 @@ class AppListApi(Resource):
     def post(self, session: Session, current_tenant_id: str, current_user: Account):
         """Create app"""
         args = CreateAppPayload.model_validate(console_ns.payload)
+        if args.mode == "agent":
+            # agent-node-placement: the generic entry no longer auto-picks a
+            # node. Agent apps must go through POST /console/api/agent with an
+            # explicit node_id (breaking change, declared in the interface contract).
+            raise AgentModeNotSupportedHereHTTPError()
         params = CreateAppParams(
             name=args.name,
             description=args.description,

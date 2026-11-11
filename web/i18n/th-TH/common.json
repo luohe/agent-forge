@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "ไม่พบเว็บแอป",
   "mainNav.webApps.openApp": "เปิดเว็บแอป {{name}}",
   "mainNav.webApps.searchPlaceholder": "ค้นหาเว็บแอป",
+  "mainNav.workspace.copyWorkspaceId": "คัดลอก ID ของพื้นที่ทำงาน",
   "mainNav.workspace.credits": "{{count}} เครดิต",
   "mainNav.workspace.creditsUnit": "เครดิต",
   "mainNav.workspace.inviteMembers": "Invite members",

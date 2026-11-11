@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from libs.datetime_utils import naive_utc_now
-from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
+from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus
 
 logger = logging.getLogger(__name__)
 
@@ -296,9 +296,6 @@ class AgentAppInstanceService:
         tenant_id: str,
         runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
     ) -> ResolvedInstance:
-        if self._scheduler is None:
-            raise RuntimeError("create_instance requires a scheduler")
-
         existing = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
         if existing is not None:
             if existing.status in _PROVISIONED_STATUSES:
@@ -309,7 +306,7 @@ class AgentAppInstanceService:
                 reclaim_stale_initializing=True,
             )
 
-        node_id = self._scheduler.pick_node().node_id
+        node_id = self._resolve_node_id(app_id=app_id, tenant_id=tenant_id)
         data_path = self._allocate_data_path(app_id, runtime_role)
         inserted = self._insert_initializing(app_id, tenant_id, runtime_role, node_id, data_path)
         if not inserted:
@@ -337,6 +334,38 @@ class AgentAppInstanceService:
 
     def _allocate_data_path(self, app_id: str, runtime_role: RuntimeRole) -> str:
         return f"{self._apps_root}/{runtime_role.value}/{app_id}"
+
+    def _resolve_node_id(self, *, app_id: str, tenant_id: str) -> str:
+        """Placement decision for a new instance row.
+
+        Bound apps (agent-node-placement FR-1) land on their binding's node so
+        preview and published share it. Apps without a binding (pre-requirement
+        instances) fall back to the legacy scheduler and write the resulting
+        binding back, so the next role picks the same node.
+        """
+        with self._session_factory() as session:
+            binding = session.get(AgentAppNodeBinding, app_id)
+            if binding is not None:
+                return binding.node_id
+        if self._scheduler is None:
+            raise RuntimeError("create_instance requires a scheduler")
+        node_id = self._scheduler.pick_node().node_id
+        self._write_back_binding(app_id=app_id, tenant_id=tenant_id, node_id=node_id)
+        return node_id
+
+    def _write_back_binding(self, *, app_id: str, tenant_id: str, node_id: str) -> None:
+        """Best-effort binding backfill for legacy-fallback instances.
+
+        A conflict means the binding already exists (e.g. the migration
+        backfilled it or another role won the race); the existing binding is
+        authoritative and kept.
+        """
+        with self._session_factory() as session:
+            session.add(AgentAppNodeBinding(app_id=app_id, tenant_id=tenant_id, node_id=node_id))
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
 
     def _insert_initializing(
         self,

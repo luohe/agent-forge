@@ -122,6 +122,62 @@ export const zMemberRoleUpdatePayload = z.object({
 })
 
 /**
+ * ModelConfigResponse
+ *
+ * 契约 DTO：secret 值（api_key / extra_headers 的值）绝不出 console。
+ */
+export const zModelConfigResponse = z.object({
+  api_base: z.string().nullish(),
+  created_at: z.int(),
+  default_model_parameters: z.record(z.string(), z.unknown()).nullish(),
+  extra_header_keys: z.array(z.string()),
+  has_api_key: z.boolean(),
+  id: z.string(),
+  is_active: z.boolean(),
+  litellm_provider: z.string(),
+  model: z.string(),
+  model_info: z.record(z.string(), z.unknown()).nullish(),
+  model_type: z.string(),
+  name: z.string(),
+  updated_at: z.int(),
+})
+
+/**
+ * ModelConfigCreateRequest
+ *
+ * 契约 §2 body。model_type 此处保持 str，由 controller 显式转枚举（非法值 → invalid_model_type）。
+ */
+export const zModelConfigCreateRequest = z.object({
+  api_base: z.string().nullish(),
+  api_key: z.string(),
+  default_model_parameters: z.record(z.string(), z.unknown()).nullish(),
+  extra_headers: z.record(z.string(), z.string()).nullish(),
+  litellm_provider: z.string(),
+  model: z.string(),
+  model_info: z.record(z.string(), z.unknown()).nullish(),
+  model_type: z.string(),
+  name: z.string(),
+})
+
+/**
+ * ModelConfigUpdateRequest
+ *
+ * 契约 §4 body（全可选，至少 1 个字段——由 domain payload 的 model_validator 兜底）。
+ */
+export const zModelConfigUpdateRequest = z.object({
+  api_base: z.string().nullish(),
+  api_key: z.string().nullish(),
+  default_model_parameters: z.record(z.string(), z.unknown()).nullish(),
+  extra_headers: z.record(z.string(), z.string()).nullish(),
+  is_active: z.boolean().nullish(),
+  litellm_provider: z.string().nullish(),
+  model: z.string().nullish(),
+  model_info: z.record(z.string(), z.unknown()).nullish(),
+  model_type: z.string().nullish(),
+  name: z.string().nullish(),
+})
+
+/**
  * ModelProviderPaymentCheckoutUrlResponse
  */
 export const zModelProviderPaymentCheckoutUrlResponse = z.object({
@@ -3289,6 +3345,78 @@ export const zPutWorkspacesCurrentMembersByMemberIdUpdateRolePath = z.object({
  * Success
  */
 export const zPutWorkspacesCurrentMembersByMemberIdUpdateRoleResponse = zSimpleResultResponse
+
+export const zGetWorkspacesCurrentModelConfigsQuery = z.object({
+  model_type: z.string().optional(),
+})
+
+/**
+ * Model configs retrieved successfully
+ */
+export const zGetWorkspacesCurrentModelConfigsResponse = zModelConfigResponse
+
+export const zPostWorkspacesCurrentModelConfigsBody = zModelConfigCreateRequest
+
+/**
+ * Model config created successfully
+ */
+export const zPostWorkspacesCurrentModelConfigsResponse = zModelConfigResponse
+
+export const zDeleteWorkspacesCurrentModelConfigsByConfigIdPath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config deleted successfully
+ */
+export const zDeleteWorkspacesCurrentModelConfigsByConfigIdResponse = zSimpleResultResponse
+
+export const zGetWorkspacesCurrentModelConfigsByConfigIdPath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config retrieved successfully
+ */
+export const zGetWorkspacesCurrentModelConfigsByConfigIdResponse = zModelConfigResponse
+
+export const zPutWorkspacesCurrentModelConfigsByConfigIdBody = zModelConfigUpdateRequest
+
+export const zPutWorkspacesCurrentModelConfigsByConfigIdPath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config updated successfully
+ */
+export const zPutWorkspacesCurrentModelConfigsByConfigIdResponse = zModelConfigResponse
+
+export const zPatchWorkspacesCurrentModelConfigsByConfigIdDisablePath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config disabled successfully
+ */
+export const zPatchWorkspacesCurrentModelConfigsByConfigIdDisableResponse = zSimpleResultResponse
+
+export const zPatchWorkspacesCurrentModelConfigsByConfigIdEnablePath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config enabled successfully
+ */
+export const zPatchWorkspacesCurrentModelConfigsByConfigIdEnableResponse = zSimpleResultResponse
+
+export const zPostWorkspacesCurrentModelConfigsByConfigIdValidatePath = z.object({
+  config_id: z.string(),
+})
+
+/**
+ * Model config validated successfully
+ */
+export const zPostWorkspacesCurrentModelConfigsByConfigIdValidateResponse = zSimpleResultResponse
 
 export const zGetWorkspacesCurrentModelProvidersQuery = z.object({
   model_type: z

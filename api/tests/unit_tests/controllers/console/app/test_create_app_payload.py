@@ -33,3 +33,22 @@ class TestCreateAppPayloadMode:
     def test_rejects_unknown_mode(self):
         with pytest.raises(ValidationError):
             CreateAppPayload.model_validate({"name": "X", "mode": "not-a-mode"})
+
+
+class TestAgentModeRejectedAtGenericEntry:
+    """agent-node-placement: POST /apps no longer auto-picks a node for agent mode."""
+
+    def test_agent_mode_raises_agent_mode_not_supported_here(self, app):
+        from inspect import unwrap
+        from unittest.mock import Mock
+
+        from controllers.console.agent.error import AgentModeNotSupportedHereHTTPError
+        from controllers.console.app.app import AppListApi
+
+        api = AppListApi()
+        with app.test_request_context("/apps", method="POST", json={"name": "X", "mode": "agent"}):
+            with pytest.raises(AgentModeNotSupportedHereHTTPError) as exc:
+                unwrap(api.post)(api, session=Mock(), current_tenant_id="tenant-1", current_user=Mock(id="acc-1"))
+
+        assert exc.value.error_code == "agent_mode_not_supported_here"
+        assert exc.value.code == 422

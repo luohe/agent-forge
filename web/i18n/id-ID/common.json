@@ -205,6 +205,7 @@
   "mainNav.webApps.noResults": "Tidak ada aplikasi web ditemukan",
   "mainNav.webApps.openApp": "Buka aplikasi web {{name}}",
   "mainNav.webApps.searchPlaceholder": "Cari aplikasi web",
+  "mainNav.workspace.copyWorkspaceId": "Salin ID ruang kerja",
   "mainNav.workspace.credits": "{{count}} kredit",
   "mainNav.workspace.creditsUnit": "kredit",
   "mainNav.workspace.inviteMembers": "Invite members",

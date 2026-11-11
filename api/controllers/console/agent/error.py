@@ -1,6 +1,30 @@
 from libs.exception import BaseHTTPException
 
 
+class AgentNodeRequiredHTTPError(BaseHTTPException):
+    error_code = "agent_node_required"
+    description = "Creating an Agent app requires selecting a node (node_id)."
+    code = 400
+
+
+class AgentNodeNotFoundHTTPError(BaseHTTPException):
+    error_code = "agent_node_not_found"
+    description = "The node does not exist or is not visible to this workspace."
+    code = 404
+
+
+class AgentNodeNotAvailableHTTPError(BaseHTTPException):
+    error_code = "agent_node_not_available"
+    description = "The node is offline, unhealthy, or has no remaining app slots."
+    code = 409
+
+
+class AgentModeNotSupportedHereHTTPError(BaseHTTPException):
+    error_code = "agent_mode_not_supported_here"
+    description = "Agent apps must be created via POST /console/api/agent with an explicit node_id."
+    code = 422
+
+
 class AgentConfigNotReadyHTTPError(BaseHTTPException):
     error_code = "agent_config_not_ready"
     description = "The agent configuration cannot produce a runnable agent yet."

@@ -10,6 +10,19 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
+vi.mock('@/service/agent-nodes', () => ({
+  DISK_FREE_PCT_MIN: 10,
+  isAgentNodeSelectable: (node: { online: boolean; heartbeat_alive: boolean; remaining_slots?: number | null; disk_free_pct?: number | null }) =>
+    node.online &&
+    node.heartbeat_alive &&
+    (node.disk_free_pct ?? Number.POSITIVE_INFINITY) >= 10 &&
+    node.remaining_slots !== 0,
+  useAgentNodeList: () => ({
+    data: { nodes: [] },
+    isPending: false,
+  }),
+}))
+
 const renderToolbar = ({
   searchParams = '',
 }: {

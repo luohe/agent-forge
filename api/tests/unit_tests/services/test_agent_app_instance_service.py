@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
-from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
+from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node, NodeStatus
 from services.agent_app_instance_service import AgentAppInstanceService, AppliedConfigIdentity
 
 
@@ -27,6 +27,7 @@ def session_factory():
     engine = create_engine("sqlite://")
     Node.__table__.create(engine)
     AgentAppInstance.__table__.create(engine)
+    AgentAppNodeBinding.__table__.create(engine)
     return sessionmaker(bind=engine, class_=Session)
 
 
@@ -292,6 +293,51 @@ def test_create_instance_persists_ready_after_node_ensure(session_factory) -> No
     assert resolved.status == AppInstanceStatus.READY
     assert resolved.node_id == "node-a"
     assert ensured == [(app_id, "node-a", f"/data/agent-apps/preview/{app_id}")]
+
+
+# --- agent-node-placement: binding-bound node resolution --------------------
+
+
+def _seed_binding(session_factory, *, app_id, tenant_id="t-1", node_id):
+    with session_factory() as session:
+        session.add(AgentAppNodeBinding(app_id=app_id, tenant_id=tenant_id, node_id=node_id))
+        session.commit()
+
+
+def test_create_instance_uses_binding_node_and_skips_scheduler(session_factory) -> None:
+    app_id = "77777777-7777-7777-7777-777777777777"
+    _seed_binding(session_factory, app_id=app_id, node_id="node-bound")
+    ensured: list[str] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-other"),
+        node_ensure=lambda operation: ensured.append(operation.node_id),
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+    assert resolved.node_id == "node-bound"
+    assert ensured == ["node-bound"]  # the scheduler's node-other never surfaced
+
+
+def test_create_instance_legacy_fallback_writes_binding_back(session_factory) -> None:
+    app_id = "78787878-7878-7878-7878-787878787878"
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: None,
+    )
+
+    service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    with session_factory() as session:
+        binding = session.get(AgentAppNodeBinding, app_id)
+    assert binding is not None
+    assert binding.node_id == "node-a"
+    assert binding.tenant_id == "t-1"
 
 
 def test_create_instance_allocates_non_overlapping_paths_by_role(session_factory) -> None:

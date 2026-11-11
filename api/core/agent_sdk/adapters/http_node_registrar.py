@@ -48,6 +48,9 @@ class HttpNodeRegistrar:
         control_plane_url: str,
         control_token: str,
         client: httpx.Client | None = None,
+        allowed_tenants: str | None = None,
+        max_apps: int | None = None,
+        display_name: str | None = None,
     ) -> None:
         if not control_plane_url:
             raise ValueError("AGENT_NODE_CONTROL_PLANE_URL is required for node registration")
@@ -55,6 +58,15 @@ class HttpNodeRegistrar:
             raise ValueError("AGENT_NODE_CONTROL_TOKEN is required for node registration")
         self._register_url = control_plane_url.rstrip("/") + "/console/api/agent-nodes/register"
         self._headers = {"Authorization": f"Bearer {control_token}"}
+        # Placement declaration (agent-node-placement FR-2): only present in the
+        # payload when configured; the console treats absence as current behavior.
+        self._placement: dict[str, str | int] = {}
+        if allowed_tenants:
+            self._placement["allowed_tenants"] = allowed_tenants
+        if max_apps is not None:
+            self._placement["max_apps"] = max_apps
+        if display_name:
+            self._placement["display_name"] = display_name
         # Node reaches the console on the internal network directly; proxies must
         # not intercept this hop (same stance as NodeHttpTransport).
         self._client = client or httpx.Client(
@@ -84,7 +96,7 @@ class HttpNodeRegistrar:
         try:
             response = self._client.post(
                 self._register_url,
-                json={"node_id": node_id, "internal_url": internal_url},
+                json={"node_id": node_id, "internal_url": internal_url, **self._placement},
                 headers=self._headers,
             )
         except httpx.HTTPError as error:

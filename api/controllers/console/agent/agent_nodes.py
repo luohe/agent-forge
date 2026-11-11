@@ -30,10 +30,17 @@ from flask import request
 from flask_restx import Resource
 
 from configs import dify_config
+from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
 from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
+from fields.base import ResponseModel
+from libs.helper import dump_response
+from libs.login import login_required
+from models import Account
+from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
 from services.agent_node_registration_service import register_node
 from services.agent_node_tool_call_service import NodeToolCallError, execute_node_tool_call
@@ -61,10 +68,14 @@ def node_control_token_required(view):
 
 
 class NodeRegisterPayloadValidator:
-    """Minimal payload guard for the register endpoint; kept dependency-free."""
+    """Minimal payload guard for the register endpoint; kept dependency-free.
+
+    Placement fields (agent-node-placement FR-2) are optional; absent means the
+    current behavior (all tenants / unlimited / no display name).
+    """
 
     @staticmethod
-    def parse(body: Any) -> tuple[str, str]:
+    def parse(body: Any) -> tuple[str, str, str, int | None, str | None]:
         if not isinstance(body, dict):
             raise ValueError("invalid_register_request")
         node_id = body.get("node_id")
@@ -73,7 +84,47 @@ class NodeRegisterPayloadValidator:
             raise ValueError("invalid_register_request")
         if not isinstance(internal_url, str) or not internal_url.strip() or len(internal_url) > 255:
             raise ValueError("invalid_register_request")
-        return node_id.strip(), internal_url.strip()
+        return (
+            node_id.strip(),
+            internal_url.strip(),
+            NodeRegisterPayloadValidator._parse_allowed_tenants(body.get("allowed_tenants")),
+            NodeRegisterPayloadValidator._parse_max_apps(body.get("max_apps")),
+            NodeRegisterPayloadValidator._parse_display_name(body.get("display_name")),
+        )
+
+    @staticmethod
+    def _parse_allowed_tenants(value: Any) -> str:
+        """Accept a comma-separated string or a list of tenant ids; '' = all tenants."""
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            tenants = [item.strip() for item in value.split(",")]
+        elif isinstance(value, list):
+            if any(not isinstance(item, str) for item in value):
+                raise ValueError("invalid_register_request")
+            tenants = [item.strip() for item in value]
+        else:
+            raise ValueError("invalid_register_request")
+        if any(not item for item in tenants) or len(",".join(tenants)) > 1024:
+            raise ValueError("invalid_register_request")
+        return ",".join(dict.fromkeys(tenants))
+
+    @staticmethod
+    def _parse_max_apps(value: Any) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("invalid_register_request")
+        return value
+
+    @staticmethod
+    def _parse_display_name(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or len(value) > 255:
+            raise ValueError("invalid_register_request")
+        stripped = value.strip()
+        return stripped or None
 
 
 def _generation_arg(value: Any) -> int:
@@ -286,7 +337,9 @@ class AgentNodeRegisterApi(Resource):
     def post(self):
         """Upsert the node ONLINE and mark its stale live instances UNAVAILABLE."""
         try:
-            node_id, internal_url = NodeRegisterPayloadValidator.parse(request.get_json(silent=True))
+            node_id, internal_url, allowed_tenants, max_apps, display_name = NodeRegisterPayloadValidator.parse(
+                request.get_json(silent=True)
+            )
         except ValueError as error:
             return _error_response(str(error), 400)
         with session_factory.create_session() as session:
@@ -294,7 +347,73 @@ class AgentNodeRegisterApi(Resource):
                 session,
                 node_id=node_id,
                 internal_url=internal_url,
+                allowed_tenants=allowed_tenants,
+                max_apps=max_apps,
+                display_name=display_name,
                 index=RedisNodeInstanceIndex(redis_client),
             )
             session.commit()
         return ("", 204)
+
+
+class AgentNodePlacementItem(ResponseModel):
+    """One node's placement status for the creation-time selector (FR-2).
+
+    ``internal_url`` is deliberately absent — the node selector is an operator
+    UI and the node's network address is control-plane internal.
+    """
+
+    node_id: str
+    display_name: str
+    online: bool
+    heartbeat_alive: bool
+    remaining_slots: int | None = None  # None = unlimited
+    disk_free_pct: float | None = None  # None = no Redis watermark readable
+
+
+class AgentNodeListResponse(ResponseModel):
+    nodes: list[AgentNodePlacementItem]
+
+
+register_response_schema_models(console_ns, AgentNodePlacementItem, AgentNodeListResponse)
+
+
+@console_ns.route("/agent-nodes")
+class AgentNodeListApi(Resource):
+    @console_ns.doc("list_agent_nodes")
+    @console_ns.doc(
+        description=(
+            "List Agent nodes visible to the current workspace with live placement "
+            "status (operator UI for the creation-time node selector)"
+        )
+    )
+    @console_ns.response(200, "Visible agent nodes", console_ns.models[AgentNodeListResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account):
+        # Login + initialization guarantees a current tenant; stay defensive so
+        # the placement view degrades to "no visible nodes" rather than 500.
+        tenant_id = current_user.current_tenant_id or ""
+        with session_factory.create_session() as session:
+            views = AgentAppNodeBindingService(session).list_visible_nodes(tenant_id)
+        return (
+            dump_response(
+                AgentNodeListResponse,
+                {
+                    "nodes": [
+                        {
+                            "node_id": view.node_id,
+                            "display_name": view.display_name,
+                            "online": view.online,
+                            "heartbeat_alive": view.heartbeat_alive,
+                            "remaining_slots": view.remaining_slots,
+                            "disk_free_pct": view.disk_free_pct,
+                        }
+                        for view in views
+                    ]
+                },
+            ),
+            200,
+        )

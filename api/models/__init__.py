@@ -33,6 +33,7 @@ from .agent import (
 )
 from .agent_app_instance import (
     AgentAppInstance,
+    AgentAppNodeBinding,
     AppInstanceStatus,
     Node,
     NodeStatus,
@@ -136,6 +137,7 @@ __all__ = [
     "AccountStepByStepTourState",
     "Agent",
     "AgentAppInstance",
+    "AgentAppNodeBinding",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",

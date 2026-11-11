@@ -28,6 +28,7 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    AgentNodeRequiredHTTPError,
     ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
@@ -101,6 +102,8 @@ class AgentAppCreatePayload(BaseModel):
     icon_type: str | None = Field(default=None, description="Icon type")
     icon: str | None = Field(default=None, description="Icon")
     icon_background: str | None = Field(default=None, description="Icon background color")
+    # agent-node-placement FR-1: the node this Agent App binds to at creation.
+    node_id: str | None = Field(default=None, description="Selected Agent node id", max_length=255)
 
 
 class ComposerSavePayload(BaseModel):
@@ -314,6 +317,8 @@ class RosterAgentListApi(Resource):
     @with_current_user
     def post(self, current_user: Account):
         payload = AgentAppCreatePayload.model_validate(request.get_json() or {})
+        if not payload.node_id:
+            raise AgentNodeRequiredHTTPError()
         params = CreateAppParams(
             name=payload.name,
             description=payload.description,
@@ -322,6 +327,7 @@ class RosterAgentListApi(Resource):
             icon_type=payload.icon_type,
             icon=payload.icon,
             icon_background=payload.icon_background,
+            node_id=payload.node_id,
         )
 
         with session_factory.create_session() as session:

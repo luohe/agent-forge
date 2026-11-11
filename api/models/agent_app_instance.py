@@ -85,6 +85,17 @@ class Node(Base):
         default=NodeStatus.OFFLINE,
         server_default=sa.text("'offline'"),
     )
+    # Placement declaration reported by the Node at registration
+    # (agent-node-placement FR-2/FR-3): comma-separated tenant ids, empty = all
+    # tenants; NULL max_apps = unlimited; NULL display_name falls back to node_id.
+    allowed_tenants: Mapped[str] = mapped_column(
+        String(1024),
+        nullable=False,
+        default="",
+        server_default=sa.text("''"),
+    )
+    max_apps: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,
@@ -149,3 +160,32 @@ class AgentAppInstance(DefaultFieldsMixin, Base):
     applied_config_source_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
     applied_config_source_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     applied_config_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class AgentAppNodeBinding(Base):
+    """App-level placement binding (agent-node-placement FR-1).
+
+    Created synchronously in the app-creation transaction: one app occupies one
+    slot on one node, shared by the preview and published instances (those rows
+    are inserted asynchronously by the provisioning task and read this binding
+    instead of scheduling). ``app_id`` is the primary key — the binding is
+    unique per app and read-only after creation. Deleted when the app is
+    deleted (``app_was_deleted``), releasing the node slot.
+    """
+
+    __tablename__ = "agent_app_node_bindings"
+    __table_args__ = (
+        sa.PrimaryKeyConstraint("app_id", name="agent_app_node_binding_pkey"),
+        Index("agent_app_node_binding_node_idx", "node_id"),
+        Index("agent_app_node_binding_tenant_idx", "tenant_id"),
+    )
+
+    app_id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    node_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=naive_utc_now,
+        server_default=func.current_timestamp(),
+    )

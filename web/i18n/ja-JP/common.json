@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "Webアプリが見つかりません",
   "mainNav.webApps.openApp": "{{name}} のWebアプリを開く",
   "mainNav.webApps.searchPlaceholder": "Webアプリを検索",
+  "mainNav.workspace.copyWorkspaceId": "ワークスペース ID をコピー",
   "mainNav.workspace.credits": "{{count}} クレジット",
   "mainNav.workspace.creditsUnit": "クレジット",
   "mainNav.workspace.inviteMembers": "メンバーを招待",

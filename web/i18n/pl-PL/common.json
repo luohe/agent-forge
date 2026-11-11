@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "Nie znaleziono aplikacji webowych",
   "mainNav.webApps.openApp": "Otwórz aplikację webową {{name}}",
   "mainNav.webApps.searchPlaceholder": "Szukaj aplikacji webowych",
+  "mainNav.workspace.copyWorkspaceId": "Kopiuj identyfikator przestrzeni roboczej",
   "mainNav.workspace.credits": "{{count}} kredytów",
   "mainNav.workspace.creditsUnit": "kredyty",
   "mainNav.workspace.inviteMembers": "Invite members",

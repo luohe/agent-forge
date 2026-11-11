@@ -11,6 +11,7 @@ export const zAgentAppCreatePayload = z.object({
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
   name: z.string().min(1),
+  node_id: z.string().max(255).nullish(),
   role: z.string().max(255).nullish(),
 })
 
@@ -767,13 +768,17 @@ export const zAgentSoulModelSettings = z.object({
  * AgentSoulModelConfig
  *
  * Stable model selection for Agent runtime without storing secret values.
+ *
+ * agent-model-config ADR-4：``plugin_id`` 放宽为 Optional——配置库条目的
+ * ``model_provider`` 是 litellm 字符串（非三段插件 id），无 plugin 归属可记；
+ * 老形态（plugin 三段 id provider）保存时仍由 roster service 反填。
  */
 export const zAgentSoulModelConfig = z.object({
   credential_ref: zAgentSoulModelCredentialRef.nullish(),
   model: z.string().min(1).max(255),
   model_provider: z.string().min(1).max(255),
   model_settings: zAgentSoulModelSettings.optional(),
-  plugin_id: z.string().min(1).max(255),
+  plugin_id: z.string().max(255).nullish(),
 })
 
 /**

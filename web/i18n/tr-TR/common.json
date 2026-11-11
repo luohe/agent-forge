@@ -205,6 +205,7 @@
   "mainNav.webApps.noResults": "Web uygulaması bulunamadı",
   "mainNav.webApps.openApp": "{{name}} web uygulamasını aç",
   "mainNav.webApps.searchPlaceholder": "Web uygulamalarında ara",
+  "mainNav.workspace.copyWorkspaceId": "Çalışma alanı kimliğini kopyala",
   "mainNav.workspace.credits": "{{count}} kredi",
   "mainNav.workspace.creditsUnit": "kredi",
   "mainNav.workspace.inviteMembers": "Invite members",

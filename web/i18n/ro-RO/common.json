@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "Nu s-au găsit aplicații web",
   "mainNav.webApps.openApp": "Deschide aplicația web {{name}}",
   "mainNav.webApps.searchPlaceholder": "Caută aplicații web",
+  "mainNav.workspace.copyWorkspaceId": "Copiază ID-ul spațiului de lucru",
   "mainNav.workspace.credits": "{{count}} credite",
   "mainNav.workspace.creditsUnit": "credite",
   "mainNav.workspace.inviteMembers": "Invite members",

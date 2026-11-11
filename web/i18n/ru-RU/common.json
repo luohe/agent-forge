@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "Веб-приложения не найдены",
   "mainNav.webApps.openApp": "Открыть веб-приложение {{name}}",
   "mainNav.webApps.searchPlaceholder": "Поиск веб-приложений",
+  "mainNav.workspace.copyWorkspaceId": "Копировать ID рабочего пространства",
   "mainNav.workspace.credits": "{{count}} кредитов",
   "mainNav.workspace.creditsUnit": "кредиты",
   "mainNav.workspace.inviteMembers": "Invite members",

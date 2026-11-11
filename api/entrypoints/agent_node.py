@@ -174,6 +174,9 @@ def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, 
         registrar=HttpNodeRegistrar(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+            allowed_tenants=dify_config.AGENT_NODE_ALLOWED_TENANTS or None,
+            max_apps=dify_config.AGENT_NODE_MAX_APPS,
+            display_name=dify_config.AGENT_NODE_DISPLAY_NAME or None,
         ),
         resource_sampler=lambda: sample_resources(apps_root),
     )

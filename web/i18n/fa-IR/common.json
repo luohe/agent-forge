@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "هیچ برنامه وبی یافت نشد",
   "mainNav.webApps.openApp": "باز کردن برنامه وب {{name}}",
   "mainNav.webApps.searchPlaceholder": "جستجوی برنامه‌های وب",
+  "mainNav.workspace.copyWorkspaceId": "کپی شناسه فضای کاری",
   "mainNav.workspace.credits": "{{count}} اعتبار",
   "mainNav.workspace.creditsUnit": "اعتبار",
   "mainNav.workspace.inviteMembers": "Invite members",

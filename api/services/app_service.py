@@ -40,6 +40,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
+from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.openapi.visibility import apply_openapi_gate, is_openapi_visible
@@ -111,6 +112,9 @@ class CreateAppParams(BaseModel):
     api_rph: int = 0
     api_rpm: int = 0
     max_active_requests: int | None = None
+    # agent-node-placement FR-1: required for mode="agent" (the roster entry
+    # validates presence first; this is defense in depth for service callers).
+    node_id: str | None = None
 
 
 class AppModelConfigResponseView:
@@ -574,6 +578,19 @@ class AppService:
 
         session.add(app)
         session.flush()
+
+        if app_mode == AppMode.AGENT:
+            # agent-node-placement FR-1: reserve the node slot atomically with
+            # the app row — the binding is the synchronous quota reservation,
+            # while instance rows are inserted asynchronously by the
+            # provisioning task and read this binding.
+            from controllers.console.agent.error import AgentNodeRequiredHTTPError
+
+            if not params.node_id:
+                raise AgentNodeRequiredHTTPError()
+            AgentAppNodeBindingService(session).validate_and_bind(
+                tenant_id=tenant_id, app_id=app.id, node_id=params.node_id
+            )
 
         if default_model_config:
             app_model_config = AppModelConfig(

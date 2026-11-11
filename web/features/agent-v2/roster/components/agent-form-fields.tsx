@@ -1,17 +1,36 @@
+import type { AgentNodePlacementItem } from '@dify/contracts/api/console/agent-nodes/types.gen'
 import type { AgentIconSelection } from './agent-form'
 import { Field, FieldControl, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import { DISK_FREE_PCT_MIN, isAgentNodeSelectable } from '@/service/agent-nodes'
+
+type AgentNodeOption = Pick<
+  AgentNodePlacementItem,
+  'node_id' | 'display_name' | 'online' | 'heartbeat_alive' | 'remaining_slots' | 'disk_free_pct'
+>
 
 type AgentFormFieldsProps = {
   description: string
   icon: AgentIconSelection
   iconAriaLabel: string
   name: string
+  nodeId: string
+  nodes: AgentNodeOption[]
+  nodesPending: boolean
   onDescriptionChange: (description: string) => void
   onIconClick: () => void
   onNameChange: (name: string) => void
+  onNodeChange: (nodeId: string) => void
   onRoleChange: (role: string) => void
   role: string
 }
@@ -21,14 +40,33 @@ export function AgentFormFields({
   icon,
   iconAriaLabel,
   name,
+  nodeId,
+  nodes,
+  nodesPending,
   onDescriptionChange,
   onIconClick,
   onNameChange,
+  onNodeChange,
   onRoleChange,
   role,
 }: AgentFormFieldsProps) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
+  const selectableNodes = nodes.filter(isAgentNodeSelectable)
+  const selectedNode = nodes.find((node) => node.node_id === nodeId)
+  const slotsLabel = (node: AgentNodeOption) => {
+    if (node.remaining_slots === null || node.remaining_slots === undefined)
+      return t(($) => $['roster.createForm.nodeSlotsUnlimited'])
+
+    return t(($) => $['roster.createForm.nodeSlotsLeft'], { count: node.remaining_slots })
+  }
+  const unavailableLabel = (node: AgentNodeOption) => {
+    if (!node.online) return t(($) => $['roster.createForm.nodeStatusOffline'])
+    if (!node.heartbeat_alive) return t(($) => $['roster.createForm.nodeStatusUnhealthy'])
+    if ((node.disk_free_pct ?? Number.POSITIVE_INFINITY) < DISK_FREE_PCT_MIN)
+      return t(($) => $['roster.createForm.nodeStatusDiskLow'])
+    return t(($) => $['roster.createForm.nodeStatusFull'])
+  }
 
   return (
     <div className="space-y-5 px-6 py-3">
@@ -109,6 +147,73 @@ export function AgentFormFields({
           placeholder={t(($) => $['roster.createForm.descriptionPlaceholder'])}
           value={description}
         />
+      </Field>
+      <Field name="node_id" className="relative">
+        <FieldLabel>{t(($) => $['roster.createForm.nodeLabel'])}</FieldLabel>
+        {nodesPending ? (
+          <div className="flex h-9 items-center px-3 system-sm-regular text-text-tertiary">
+            {t(($) => $['roster.createForm.nodeLoading'])}
+          </div>
+        ) : nodes.length === 0 ? (
+          <div className="flex h-9 items-center px-3 system-sm-regular text-text-tertiary">
+            {t(($) => $['roster.createForm.nodeEmpty'])}
+          </div>
+        ) : (
+          <Select
+            value={nodeId}
+            onValueChange={(nextValue) => {
+              if (nextValue) onNodeChange(nextValue)
+            }}
+          >
+            <SelectTrigger
+              aria-label={t(($) => $['roster.createForm.nodeLabel'])}
+              className="h-9 w-full justify-between px-3 system-sm-regular"
+            >
+              {selectedNode ? (
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{selectedNode.display_name}</span>
+                  <span className="shrink-0 system-xs-regular text-text-tertiary">
+                    {slotsLabel(selectedNode)}
+                  </span>
+                </span>
+              ) : (
+                <span className="system-sm-regular text-components-input-text-placeholder">
+                  {selectableNodes.length > 0
+                    ? t(($) => $['roster.createForm.nodePlaceholder'])
+                    : t(($) => $['roster.createForm.nodeEmpty'])}
+                </span>
+              )}
+            </SelectTrigger>
+            <SelectContent
+              placement="bottom-start"
+              sideOffset={4}
+              popupClassName="w-(--anchor-width)"
+              listProps={{ 'aria-label': t(($) => $['roster.createForm.nodeLabel']) }}
+            >
+              {nodes.map((node) => {
+                const selectable = isAgentNodeSelectable(node)
+                return (
+                  <SelectItem
+                    key={node.node_id}
+                    value={node.node_id}
+                    disabled={!selectable}
+                    className="system-sm-regular"
+                  >
+                    <SelectItemText>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate">{node.display_name}</span>
+                        <span className="shrink-0 system-xs-regular text-text-tertiary">
+                          {selectable ? slotsLabel(node) : unavailableLabel(node)}
+                        </span>
+                      </span>
+                    </SelectItemText>
+                    <SelectItemIndicator />
+                  </SelectItem>
+                )
+              })}
+            </SelectContent>
+          </Select>
+        )}
       </Field>
     </div>
   )

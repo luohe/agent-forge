@@ -162,6 +162,72 @@ def test_register_success_calls_service_and_returns_204(app: Flask, register_ser
     assert kwargs["node_id"] == "node-a"
     assert kwargs["internal_url"] == "http://10.0.0.1:8100"
     assert kwargs["index"] is not None  # ADR-3 reverse index drives the restart sweep
+    # agent-node-placement: absent placement fields mean current behavior.
+    assert kwargs["allowed_tenants"] == ""
+    assert kwargs["max_apps"] is None
+    assert kwargs["display_name"] is None
+
+
+@pytest.mark.usefixtures("_token")
+def test_register_accepts_and_normalizes_placement_fields(app: Flask, register_service: Mock) -> None:
+    api = AgentNodeRegisterApi()
+    payload = {
+        "node_id": "node-a",
+        "internal_url": "http://10.0.0.1:8100",
+        "allowed_tenants": ["tenant-1", " tenant-2 ", "tenant-1"],
+        "max_apps": 7,
+        "display_name": " 生产机-A ",
+    }
+    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 204
+    kwargs = register_service.call_args.kwargs
+    assert kwargs["allowed_tenants"] == "tenant-1,tenant-2"
+    assert kwargs["max_apps"] == 7
+    assert kwargs["display_name"] == "生产机-A"
+
+
+@pytest.mark.usefixtures("_token")
+def test_register_accepts_comma_separated_tenant_string(app: Flask, register_service: Mock) -> None:
+    api = AgentNodeRegisterApi()
+    payload = {
+        "node_id": "node-a",
+        "internal_url": "http://10.0.0.1:8100",
+        "allowed_tenants": "tenant-1, tenant-2",
+    }
+    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
+        _, status = unwrap(api.post)(api)
+
+    assert status == 204
+    assert register_service.call_args.kwargs["allowed_tenants"] == "tenant-1,tenant-2"
+
+
+@pytest.mark.usefixtures("_token", "register_service")
+@pytest.mark.parametrize(
+    "placement",
+    [
+        {"allowed_tenants": 42},
+        {"allowed_tenants": ["tenant-1", 7]},
+        {"allowed_tenants": ["tenant-1", ""]},
+        {"allowed_tenants": {"a": 1}},
+        {"max_apps": 0},
+        {"max_apps": -3},
+        {"max_apps": "7"},
+        {"max_apps": True},
+        {"display_name": 42},
+        {"display_name": "x" * 256},
+    ],
+)
+def test_register_rejects_invalid_placement_fields(app: Flask, register_service: Mock, placement) -> None:
+    api = AgentNodeRegisterApi()
+    payload = {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100", **placement}
+    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 400
+    assert body["error"]["type"] == "invalid_register_request"
+    register_service.assert_not_called()
 
 
 def _binding_request(app: Flask, query_string=None, headers: dict | None = None):
@@ -433,3 +499,61 @@ def test_embedding_warmup_success_is_204(app: Flask, warmup_fn: Mock) -> None:
 
     assert status == 204
     warmup_fn.assert_called_once_with("app-1")
+
+
+# ─────────────── agent-node-placement: operator node list ───────────────
+
+
+@pytest.fixture
+def placement_binding_service(monkeypatch) -> Mock:
+    service = Mock()
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.AgentAppNodeBindingService", lambda session: service)
+    return service
+
+
+def _node_list_request(app: Flask):
+    return app.test_request_context("/agent-nodes", method="GET")
+
+
+def test_agent_node_list_returns_placement_views(app: Flask, placement_binding_service: Mock) -> None:
+    from services.agent_app_node_binding_service import NodePlacementView
+
+    placement_binding_service.list_visible_nodes.return_value = [
+        NodePlacementView(
+            node_id="node-a",
+            display_name="生产机-A",
+            online=True,
+            heartbeat_alive=True,
+            remaining_slots=3,
+            disk_free_pct=82.5,
+        ),
+        NodePlacementView(
+            node_id="node-b",
+            display_name="node-b",
+            online=False,
+            heartbeat_alive=False,
+            remaining_slots=None,
+            disk_free_pct=None,
+        ),
+    ]
+    from controllers.console.agent.agent_nodes import AgentNodeListApi
+
+    api = AgentNodeListApi()
+    current_user = Mock(current_tenant_id="tenant-1")
+    with _node_list_request(app):
+        body, status = unwrap(api.get)(api, current_user=current_user)
+
+    assert status == 200
+    assert body["nodes"][0] == {
+        "node_id": "node-a",
+        "display_name": "生产机-A",
+        "online": True,
+        "heartbeat_alive": True,
+        "remaining_slots": 3,
+        "disk_free_pct": 82.5,
+    }
+    assert body["nodes"][1]["remaining_slots"] is None
+    assert body["nodes"][1]["disk_free_pct"] is None
+    # internal_url must never leak to the operator surface
+    assert "internal_url" not in body["nodes"][0]
+    placement_binding_service.list_visible_nodes.assert_called_once_with("tenant-1")

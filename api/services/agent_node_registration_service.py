@@ -45,9 +45,30 @@ class NodeInstanceIndex(Protocol):
     def discard_many(self, node_id: str, instance_ids: list[str]) -> None: ...
 
 
-def register_node(session: Session, *, node_id: str, internal_url: str, index: NodeInstanceIndex | None = None) -> None:
-    """Upsert the node as ONLINE and invalidate its stale live instances (one transaction)."""
-    _upsert_online(session, node_id=node_id, internal_url=internal_url)
+def register_node(
+    session: Session,
+    *,
+    node_id: str,
+    internal_url: str,
+    allowed_tenants: str = "",
+    max_apps: int | None = None,
+    display_name: str | None = None,
+    index: NodeInstanceIndex | None = None,
+) -> None:
+    """Upsert the node as ONLINE and invalidate its stale live instances (one transaction).
+
+    The placement declaration (agent-node-placement FR-2) travels with each
+    registration: absent fields mean "all tenants / unlimited / no display name"
+    so an un-upgraded Node keeps today's behavior on re-register.
+    """
+    _upsert_online(
+        session,
+        node_id=node_id,
+        internal_url=internal_url,
+        allowed_tenants=allowed_tenants,
+        max_apps=max_apps,
+        display_name=display_name,
+    )
     _invalidate_stale_instances(session, node_id=node_id, index=index)
 
 
@@ -59,15 +80,35 @@ def deregister_node(session: Session, *, node_id: str) -> None:
         session.commit()
 
 
-def _upsert_online(session: Session, *, node_id: str, internal_url: str) -> None:
+def _upsert_online(
+    session: Session,
+    *,
+    node_id: str,
+    internal_url: str,
+    allowed_tenants: str,
+    max_apps: int | None,
+    display_name: str | None,
+) -> None:
     """Insert or refresh the node row as online (safe to repeat on restart)."""
     node = session.get(Node, node_id)
     if node is not None:
         node.internal_url = internal_url
         node.status = NodeStatus.ONLINE
+        node.allowed_tenants = allowed_tenants
+        node.max_apps = max_apps
+        node.display_name = display_name
         session.flush()
         return
-    session.add(Node(node_id=node_id, internal_url=internal_url, status=NodeStatus.ONLINE))
+    session.add(
+        Node(
+            node_id=node_id,
+            internal_url=internal_url,
+            status=NodeStatus.ONLINE,
+            allowed_tenants=allowed_tenants,
+            max_apps=max_apps,
+            display_name=display_name,
+        )
+    )
     try:
         session.flush()
     except IntegrityError:
@@ -77,6 +118,9 @@ def _upsert_online(session: Session, *, node_id: str, internal_url: str) -> None
         if existing is not None:
             existing.internal_url = internal_url
             existing.status = NodeStatus.ONLINE
+            existing.allowed_tenants = allowed_tenants
+            existing.max_apps = max_apps
+            existing.display_name = display_name
             session.flush()
 
 

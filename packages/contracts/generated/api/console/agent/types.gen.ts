@@ -17,6 +17,7 @@ export type AgentAppCreatePayload = {
   icon_background?: string | null
   icon_type?: string | null
   name: string
+  node_id?: string | null
   role?: string | null
 }
 
@@ -396,7 +397,7 @@ export type AgentSoulModelConfig = {
   model: string
   model_provider: string
   model_settings?: AgentSoulModelSettings
-  plugin_id: string
+  plugin_id?: string | null
 }
 
 export type AgentSoulPromptConfig = {

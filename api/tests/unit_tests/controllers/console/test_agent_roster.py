@@ -12,6 +12,7 @@ from controllers.common.errors import InvalidArgumentError
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    AgentNodeRequiredHTTPError,
     ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
@@ -111,6 +112,7 @@ def test_post_agent_creates_agent_app_and_returns_roster_agent(
         "icon_type": "emoji",
         "icon": "🤖",
         "icon_background": "#fff",
+        "node_id": "node-a",
     }
 
     with app.test_request_context("/agent", method="POST", json=payload):
@@ -128,10 +130,28 @@ def test_post_agent_creates_agent_app_and_returns_roster_agent(
     assert params.mode == "agent"
     assert params.name == " Research Agent "
     assert params.agent_role == "analyst"
+    assert params.node_id == "node-a"
     assert get_agent_by_app_id.call_args.kwargs["tenant_id"] == "tenant-a"
     assert get_agent_by_app_id.call_args.kwargs["app_id"] == created_app.id
     replace_whitelist.assert_called_once()
     initialize_rbac.assert_called_once_with("tenant-a", "acc-1", app_id=created_app.id)
+
+
+def test_post_agent_without_node_id_returns_400(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    create_app = Mock()
+    monkeypatch.setattr("controllers.console.agent.roster.AppService.create_app", create_app)
+    api = RosterAgentListApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context("/agent", method="POST", json={"name": "No Node"}):
+        with pytest.raises(AgentNodeRequiredHTTPError) as exc:
+            unwrap(api.post)(api, current_user=current_user)
+
+    assert exc.value.error_code == "agent_node_required"
+    create_app.assert_not_called()
 
 
 def test_get_agent_list_serializes_real_agent(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

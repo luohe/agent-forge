@@ -136,6 +136,63 @@ export type MemberRoleUpdatePayload = {
   role: string
 }
 
+export type ModelConfigResponse = {
+  api_base?: string | null
+  created_at: number
+  default_model_parameters?: {
+    [key: string]: unknown
+  } | null
+  extra_header_keys: Array<string>
+  has_api_key: boolean
+  id: string
+  is_active: boolean
+  litellm_provider: string
+  model: string
+  model_info?: {
+    [key: string]: unknown
+  } | null
+  model_type: string
+  name: string
+  updated_at: number
+}
+
+export type ModelConfigCreateRequest = {
+  api_base?: string | null
+  api_key: string
+  default_model_parameters?: {
+    [key: string]: unknown
+  } | null
+  extra_headers?: {
+    [key: string]: string
+  } | null
+  litellm_provider: string
+  model: string
+  model_info?: {
+    [key: string]: unknown
+  } | null
+  model_type: string
+  name: string
+}
+
+export type ModelConfigUpdateRequest = {
+  api_base?: string | null
+  api_key?: string | null
+  default_model_parameters?: {
+    [key: string]: unknown
+  } | null
+  extra_headers?: {
+    [key: string]: string
+  } | null
+  is_active?: boolean | null
+  litellm_provider?: string | null
+  model?: string | null
+  model_info?: {
+    [key: string]: unknown
+  } | null
+  model_type?: string | null
+  name?: string | null
+}
+
 export type ModelProviderListResponse = {
   data: Array<ProviderResponse>
 }
@@ -2576,6 +2633,132 @@ export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleResponses = {
 
 export type PutWorkspacesCurrentMembersByMemberIdUpdateRoleResponse =
   PutWorkspacesCurrentMembersByMemberIdUpdateRoleResponses[keyof PutWorkspacesCurrentMembersByMemberIdUpdateRoleResponses]
+
+export type GetWorkspacesCurrentModelConfigsData = {
+  body?: never
+  path?: never
+  query?: {
+    model_type?: string
+  }
+  url: '/workspaces/current/model-configs'
+}
+
+export type GetWorkspacesCurrentModelConfigsResponses = {
+  200: ModelConfigResponse
+}
+
+export type GetWorkspacesCurrentModelConfigsResponse =
+  GetWorkspacesCurrentModelConfigsResponses[keyof GetWorkspacesCurrentModelConfigsResponses]
+
+export type PostWorkspacesCurrentModelConfigsData = {
+  body: ModelConfigCreateRequest
+  path?: never
+  query?: never
+  url: '/workspaces/current/model-configs'
+}
+
+export type PostWorkspacesCurrentModelConfigsResponses = {
+  201: ModelConfigResponse
+}
+
+export type PostWorkspacesCurrentModelConfigsResponse =
+  PostWorkspacesCurrentModelConfigsResponses[keyof PostWorkspacesCurrentModelConfigsResponses]
+
+export type DeleteWorkspacesCurrentModelConfigsByConfigIdData = {
+  body?: never
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}'
+}
+
+export type DeleteWorkspacesCurrentModelConfigsByConfigIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteWorkspacesCurrentModelConfigsByConfigIdResponse =
+  DeleteWorkspacesCurrentModelConfigsByConfigIdResponses[keyof DeleteWorkspacesCurrentModelConfigsByConfigIdResponses]
+
+export type GetWorkspacesCurrentModelConfigsByConfigIdData = {
+  body?: never
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}'
+}
+
+export type GetWorkspacesCurrentModelConfigsByConfigIdResponses = {
+  200: ModelConfigResponse
+}
+
+export type GetWorkspacesCurrentModelConfigsByConfigIdResponse =
+  GetWorkspacesCurrentModelConfigsByConfigIdResponses[keyof GetWorkspacesCurrentModelConfigsByConfigIdResponses]
+
+export type PutWorkspacesCurrentModelConfigsByConfigIdData = {
+  body: ModelConfigUpdateRequest
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}'
+}
+
+export type PutWorkspacesCurrentModelConfigsByConfigIdResponses = {
+  200: ModelConfigResponse
+}
+
+export type PutWorkspacesCurrentModelConfigsByConfigIdResponse =
+  PutWorkspacesCurrentModelConfigsByConfigIdResponses[keyof PutWorkspacesCurrentModelConfigsByConfigIdResponses]
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdDisableData = {
+  body?: never
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}/disable'
+}
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdDisableResponses = {
+  200: SimpleResultResponse
+}
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdDisableResponse =
+  PatchWorkspacesCurrentModelConfigsByConfigIdDisableResponses[keyof PatchWorkspacesCurrentModelConfigsByConfigIdDisableResponses]
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdEnableData = {
+  body?: never
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}/enable'
+}
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdEnableResponses = {
+  200: SimpleResultResponse
+}
+
+export type PatchWorkspacesCurrentModelConfigsByConfigIdEnableResponse =
+  PatchWorkspacesCurrentModelConfigsByConfigIdEnableResponses[keyof PatchWorkspacesCurrentModelConfigsByConfigIdEnableResponses]
+
+export type PostWorkspacesCurrentModelConfigsByConfigIdValidateData = {
+  body?: never
+  path: {
+    config_id: string
+  }
+  query?: never
+  url: '/workspaces/current/model-configs/{config_id}/validate'
+}
+
+export type PostWorkspacesCurrentModelConfigsByConfigIdValidateResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostWorkspacesCurrentModelConfigsByConfigIdValidateResponse =
+  PostWorkspacesCurrentModelConfigsByConfigIdValidateResponses[keyof PostWorkspacesCurrentModelConfigsByConfigIdValidateResponses]
 
 export type GetWorkspacesCurrentModelProvidersData = {
   body?: never

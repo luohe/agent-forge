@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "No web apps found",
   "mainNav.webApps.openApp": "Open {{name}} web app",
   "mainNav.webApps.searchPlaceholder": "Search web apps",
+  "mainNav.workspace.copyWorkspaceId": "Copy workspace ID",
   "mainNav.workspace.credits": "{{count}} credits",
   "mainNav.workspace.creditsUnit": "credits",
   "mainNav.workspace.inviteMembers": "Invite members",

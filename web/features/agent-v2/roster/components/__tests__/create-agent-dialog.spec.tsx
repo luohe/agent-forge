@@ -7,6 +7,19 @@ const mutationMock = vi.hoisted(() => ({
   mutate: vi.fn(),
 }))
 
+const agentNodesMock = vi.hoisted(() => ({
+  useAgentNodeList: vi.fn(),
+}))
+
+const selectableNode = {
+  node_id: 'node-a',
+  display_name: 'Node A',
+  online: true,
+  heartbeat_alive: true,
+  remaining_slots: 5,
+  disk_free_pct: 80,
+}
+
 const toastMock = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -21,6 +34,21 @@ vi.mock('@tanstack/react-query', () => ({
     isPending: mutationMock.isPending,
     mutate: mutationMock.mutate,
   }),
+}))
+
+vi.mock('@/service/agent-nodes', () => ({
+  DISK_FREE_PCT_MIN: 10,
+  isAgentNodeSelectable: (node: {
+    online: boolean
+    heartbeat_alive: boolean
+    remaining_slots?: number | null
+    disk_free_pct?: number | null
+  }) =>
+    node.online &&
+    node.heartbeat_alive &&
+    (node.disk_free_pct ?? Number.POSITIVE_INFINITY) >= 10 &&
+    node.remaining_slots !== 0,
+  useAgentNodeList: (enabled: boolean) => agentNodesMock.useAgentNodeList(enabled),
 }))
 
 vi.mock('@langgenius/dify-ui/toast', () => ({
@@ -51,6 +79,10 @@ describe('CreateAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mutationMock.isPending = false
+    agentNodesMock.useAgentNodeList.mockReturnValue({
+      data: { nodes: [selectableNode] },
+      isPending: false,
+    })
   })
 
   it('submits agent app fields and default icon fields when creating an agent', async () => {
@@ -80,6 +112,7 @@ describe('CreateAgentDialog', () => {
           name: 'Research Agent',
           description: 'Find and summarize market materials.',
           role: 'Research Assistant',
+          node_id: 'node-a',
           icon_type: 'emoji',
           icon: '🧸',
           icon_background: '#F5F3FF',
@@ -91,6 +124,57 @@ describe('CreateAgentDialog', () => {
     )
     const mutationOptions = mutationMock.mutate.mock.calls[0]?.[1]
     expect(mutationOptions).not.toHaveProperty('onError')
+  })
+
+  it('auto-selects the first selectable node instead of an unavailable one', async () => {
+    agentNodesMock.useAgentNodeList.mockReturnValue({
+      data: {
+        nodes: [
+          { ...selectableNode, node_id: 'node-off', online: false, heartbeat_alive: false },
+          { ...selectableNode, node_id: 'node-b', display_name: 'Node B' },
+          { ...selectableNode, node_id: 'node-c', display_name: 'Node C' },
+        ],
+      },
+      isPending: false,
+    })
+    const user = userEvent.setup()
+    render(<CreateAgentDialog />)
+
+    await user.click(screen.getByRole('button', { name: /agentV2\.roster\.createAgent/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'agentV2.roster.createDialog.title' })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'agentV2.roster.createForm.nameLabel' }),
+      'Research Agent',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.create' }))
+
+    expect(mutationMock.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ node_id: 'node-b' }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('disables creation while no selectable node exists', async () => {
+    agentNodesMock.useAgentNodeList.mockReturnValue({
+      data: {
+        nodes: [{ ...selectableNode, online: false, heartbeat_alive: false }],
+      },
+      isPending: false,
+    })
+    const user = userEvent.setup()
+    render(<CreateAgentDialog />)
+
+    await user.click(screen.getByRole('button', { name: /agentV2\.roster\.createAgent/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'agentV2.roster.createDialog.title' })
+    // No selectable node: the selector shows the empty hint and creation stays blocked.
+    expect(within(dialog).getByText('agentV2.roster.createForm.nodeEmpty')).toBeInTheDocument()
+    const createButton = within(dialog).getByRole('button', { name: 'common.operation.create' })
+    expect(createButton).toBeDisabled()
+    expect(mutationMock.mutate).not.toHaveBeenCalled()
   })
 
   it('navigates to the new agent configure page after creating an agent', async () => {
@@ -178,6 +262,7 @@ describe('CreateAgentDialog', () => {
           name: 'Research Agent',
           description: '',
           role: '',
+          node_id: 'node-a',
           icon_type: 'emoji',
           icon: '🧸',
           icon_background: '#F5F3FF',

@@ -24,11 +24,17 @@ def _disable_create_app_external_side_effects(monkeypatch: pytest.MonkeyPatch) -
         Mock(),
     )
     monkeypatch.setattr("services.app_service.dify_config.BILLING_ENABLED", False)
+    # agent-node-placement: app creation binds to an explicit node; stub the
+    # reservation so these tests exercise the roster service, not placement.
+    binding_service = Mock()
+    monkeypatch.setattr(
+        "services.app_service.AgentAppNodeBindingService", lambda session: binding_service
+    )
 
 
 def _create_agent_app(session: Session, tenant_id: str, name: str, account_id: str = "account-1") -> Agent:
     account = Mock(id=account_id, current_tenant_id=tenant_id)
-    params = CreateAppParams(name=name, mode="agent")
+    params = CreateAppParams(name=name, mode="agent", node_id="node-a")
     app = AppService().create_app(tenant_id, params, account, session=session)
     return session.query(Agent).filter_by(app_id=app.id).one()
 

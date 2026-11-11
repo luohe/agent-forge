@@ -206,6 +206,7 @@
   "mainNav.webApps.noResults": "未找到 Web 應用",
   "mainNav.webApps.openApp": "開啟 {{name}} Web 應用",
   "mainNav.webApps.searchPlaceholder": "搜尋 Web 應用",
+  "mainNav.workspace.copyWorkspaceId": "複製工作空間 ID",
   "mainNav.workspace.credits": "{{count}} 點額度",
   "mainNav.workspace.creditsUnit": "點額度",
   "mainNav.workspace.inviteMembers": "邀請成員",
