@@ -78,6 +78,23 @@ http {
           include /app/proxy.inc;
         }
 
+        # 插件集市反代:前端浏览器同源访问 /marketplace/ → 外网 marketplace.dify.ai
+        # (剥掉 /marketplace/ 前缀)。出网由控制面容器完成,前端不再直连外网。
+        # 不用 proxy.inc:其 Host $host 会把 Host 设成实例入口域名,marketplace 会拒绝;
+        # 这里 Host/SNI 统一从 $proxy_host(= MARKETPLACE_UPSTREAM 的域名)派生。
+        location /marketplace/ {
+          proxy_pass ${MARKETPLACE_UPSTREAM}/;
+          proxy_ssl_server_name on;
+          proxy_set_header Host $proxy_host;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_http_version 1.1;
+          proxy_set_header Connection "";
+          proxy_buffering off;
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+        }
+
         location / {
           proxy_pass http://127.0.0.1:3000;
           include /app/proxy.inc;

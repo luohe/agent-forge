@@ -107,10 +107,13 @@ chown -R dify:dify /app/api/storage /app-data 2>/dev/null || true
 # 等不同 user 身份的 program 都能写,持久卷上跨重启保留)
 mkdir -p /app-data/logs && chmod 777 /app-data/logs
 
+# 插件集市反代上游(前端 /marketplace/ 出网目标;默认官方集市,可 env 覆盖为自建/内网反代)
+export MARKETPLACE_UPSTREAM=${MARKETPLACE_UPSTREAM:-https://marketplace.dify.ai}
+
 # 渲染单容器 nginx 配置
 export NGINX_PORT=${NGINX_PORT:-80}
 export NGINX_CLIENT_MAX_BODY_SIZE=${NGINX_CLIENT_MAX_BODY_SIZE:-100M}
-envsubst '${NGINX_PORT} ${NGINX_CLIENT_MAX_BODY_SIZE} ${PLUGIN_DAEMON_UPSTREAM}' \
+envsubst '${NGINX_PORT} ${NGINX_CLIENT_MAX_BODY_SIZE} ${PLUGIN_DAEMON_UPSTREAM} ${MARKETPLACE_UPSTREAM}' \
   < /app/nginx.conf.template > /app/nginx.conf
 
 # 平台终端通道:生成缺失的 sshd host key(幂等,已存在则跳过),供 supervisord 的 sshd 使用
