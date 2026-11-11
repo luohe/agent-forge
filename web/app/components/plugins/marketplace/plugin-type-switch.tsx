@@ -9,7 +9,7 @@ import {
   RiPuzzle2Line,
 } from '@remixicon/react'
 import { useSetAtom } from 'jotai'
-import { Fragment } from 'react'
+import { Fragment, useEffect } from 'react'
 import { useTranslation } from '#i18n'
 import { Trigger as TriggerIcon } from '@/app/components/base/icons/src/vender/plugin'
 import PluginIcon from '@/app/components/base/icons/src/vender/plugin/Plugin'
@@ -19,13 +19,38 @@ import { PLUGIN_CATEGORY_WITH_COLLECTIONS, PLUGIN_TYPE_SEARCH_MAP } from './cons
 type PluginTypeSwitchProps = {
   className?: string
   variant?: 'default' | 'hero'
+  /**
+   * Categories hidden from the switch entirely.
+   */
+  excludeCategories?: ActivePluginType[]
+  /**
+   * Categories shown but grayed out and not clickable.
+   */
+  disabledCategories?: ActivePluginType[]
+  /**
+   * When the current category is excluded/disabled, fall back to this one.
+   */
+  fallbackCategory?: ActivePluginType
 }
-const PluginTypeSwitch = ({ className, variant = 'default' }: PluginTypeSwitchProps) => {
+const PluginTypeSwitch = ({
+  className,
+  variant = 'default',
+  excludeCategories,
+  disabledCategories,
+  fallbackCategory,
+}: PluginTypeSwitchProps) => {
   const { t } = useTranslation()
   const [activePluginType, handleActivePluginTypeChange] = useActivePluginType()
   const setSearchMode = useSetAtom(searchModeAtom)
   const isHero = variant === 'hero'
   const iconClassName = 'mr-1.5 size-4'
+
+  // If the current category is excluded/disabled (e.g. via URL param), switch to the fallback.
+  useEffect(() => {
+    if (!fallbackCategory) return
+    const unavailable = new Set([...(excludeCategories ?? []), ...(disabledCategories ?? [])])
+    if (unavailable.has(activePluginType)) handleActivePluginTypeChange(fallbackCategory)
+  }, [activePluginType, excludeCategories, disabledCategories, fallbackCategory, handleActivePluginTypeChange])
 
   const options: Array<{
     value: ActivePluginType
@@ -80,45 +105,54 @@ const PluginTypeSwitch = ({ className, variant = 'default' }: PluginTypeSwitchPr
         className,
       )}
     >
-      {options.map((option, index) => {
-        const isActive = activePluginType === option.value
+      {options
+        .filter((option) => !(excludeCategories ?? []).includes(option.value))
+        .map((option) => {
+          const isActive = activePluginType === option.value
+          const isDisabled = (disabledCategories ?? []).includes(option.value)
 
-        return (
-          <Fragment key={option.value}>
-            <div
-              className={cn(
-                'flex h-8 cursor-pointer items-center rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap',
-                isHero ? 'text-text-primary-on-surface' : 'text-text-tertiary',
-                !isActive &&
-                  (isHero
-                    ? 'hover:bg-white/20'
-                    : 'hover:bg-state-base-hover hover:text-text-secondary'),
-                isActive &&
-                  (isHero
-                    ? 'border-white/95 bg-components-main-nav-nav-button-bg-active text-saas-dify-blue-inverted shadow-md backdrop-blur-[5px]'
-                    : 'border-components-main-nav-nav-button-border bg-components-main-nav-nav-button-bg-active! text-components-main-nav-nav-button-text-active! shadow-xs'),
-              )}
-              onClick={() => {
-                handleActivePluginTypeChange(option.value)
-                if (PLUGIN_CATEGORY_WITH_COLLECTIONS.has(option.value)) {
-                  setSearchMode(null)
-                }
-              }}
-            >
-              {option.icon}
-              {option.text}
-            </div>
-            {isHero && index === 0 && (
+          return (
+            <Fragment key={option.value}>
               <div
-                aria-hidden
-                className="flex h-8 items-center justify-center px-2 system-md-regular text-text-primary-on-surface"
+                className={cn(
+                  'flex h-8 items-center rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap',
+                  isHero ? 'text-text-primary-on-surface' : 'text-text-tertiary',
+                  isDisabled
+                    ? 'cursor-not-allowed opacity-50'
+                    : cn(
+                        'cursor-pointer',
+                        !isActive &&
+                          (isHero
+                            ? 'hover:bg-white/20'
+                            : 'hover:bg-state-base-hover hover:text-text-secondary'),
+                      ),
+                  isActive &&
+                    (isHero
+                      ? 'border-white/95 bg-components-main-nav-nav-button-bg-active text-saas-dify-blue-inverted shadow-md backdrop-blur-[5px]'
+                      : 'border-components-main-nav-nav-button-border bg-components-main-nav-nav-button-bg-active! text-components-main-nav-nav-button-text-active! shadow-xs'),
+                )}
+                onClick={() => {
+                  if (isDisabled) return
+                  handleActivePluginTypeChange(option.value)
+                  if (PLUGIN_CATEGORY_WITH_COLLECTIONS.has(option.value)) {
+                    setSearchMode(null)
+                  }
+                }}
               >
-                ·
+                {option.icon}
+                {option.text}
               </div>
-            )}
-          </Fragment>
-        )
-      })}
+              {isHero && option.value === PLUGIN_TYPE_SEARCH_MAP.all && (
+                <div
+                  aria-hidden
+                  className="flex h-8 items-center justify-center px-2 system-md-regular text-text-primary-on-surface"
+                >
+                  ·
+                </div>
+              )}
+            </Fragment>
+          )
+        })}
     </div>
   )
 }

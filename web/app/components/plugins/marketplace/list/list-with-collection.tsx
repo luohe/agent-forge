@@ -17,9 +17,6 @@ import {
   GRID_CLASS,
 } from './collection-constants'
 
-const BECOME_PARTNER_URL = 'https://share-na2.hsforms.com/1NiS4r9lsSqGcuNBB77DeEQ40s9fk'
-const PARTNERS_COLLECTION_NAMES = new Set(['partners', 'partner-template', 'Partner Template'])
-
 const getViewportWidth = () =>
   typeof window === 'undefined' ? CAROUSEL_BREAKPOINTS.xl : window.innerWidth
 
@@ -104,7 +101,6 @@ const ListWithCollection = ({
           const plugins = marketplaceCollectionPluginsMap[collection.name]!
           const pages = buildCarouselPages(plugins, itemsPerPage)
           const hasMultiplePages = pages.length > 1
-          const isPartnersCollection = PARTNERS_COLLECTION_NAMES.has(collection.name)
 
           return (
             <div key={collection.name} className="py-3">
@@ -115,20 +111,6 @@ const ListWithCollection = ({
                   </div>
                   <div className="flex items-center gap-x-2 system-xs-regular text-text-tertiary">
                     {collection.description[getLanguage(locale)]}
-                    {isPartnersCollection && (
-                      <>
-                        <span className="text-divider-regular">|</span>
-                        <a
-                          href={BECOME_PARTNER_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-x-0.5 text-text-accent hover:underline"
-                        >
-                          <span>{t(($) => $['marketplace.becomePartner'], { ns: 'plugin' })}</span>
-                          <span aria-hidden className="i-ri-external-link-line size-3" />
-                        </a>
-                      </>
-                    )}
                   </div>
                 </div>
                 {collection.searchable && !hasMultiplePages && (

@@ -1,6 +1,11 @@
 'use client'
 
 import { cn } from '@langgenius/dify-ui/cn'
+import {
+  MARKETPLACE_HERO_DISABLED_CATEGORIES,
+  MARKETPLACE_HERO_EXCLUDE_CATEGORIES,
+  MARKETPLACE_HERO_FALLBACK_CATEGORY,
+} from './constants'
 import PluginTypeSwitch from './plugin-type-switch'
 import SearchBoxWrapper from './search-box/search-box-wrapper'
 
@@ -22,7 +27,11 @@ const StickySearchAndSwitchWrapper = ({
       )}
     >
       <SearchBoxWrapper />
-      <PluginTypeSwitch />
+      <PluginTypeSwitch
+        excludeCategories={MARKETPLACE_HERO_EXCLUDE_CATEGORIES}
+        disabledCategories={MARKETPLACE_HERO_DISABLED_CATEGORIES}
+        fallbackCategory={MARKETPLACE_HERO_FALLBACK_CATEGORY}
+      />
     </div>
   )
 }

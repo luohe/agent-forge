@@ -7,6 +7,11 @@ import { useLocale, useTranslation } from '#i18n'
 import Divider from '@/app/components/base/divider'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { SubmitRequestDropdown } from '@/app/components/plugins/plugin-page/nav-operations'
+import {
+  MARKETPLACE_HERO_DISABLED_CATEGORIES,
+  MARKETPLACE_HERO_EXCLUDE_CATEGORIES,
+  MARKETPLACE_HERO_FALLBACK_CATEGORY,
+} from '../constants'
 import PluginTypeSwitch from '../plugin-type-switch'
 import SearchBoxWrapper from '../search-box/search-box-wrapper'
 
@@ -189,27 +194,15 @@ const Description = ({
           )}
           {!isZhHans && <>{t(($) => $['marketplace.discover'])}</>}
           <span className="relative z-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-            {t(($) => $['category.models'])}
-          </span>
-          ,
-          <span className="relative z-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
             {t(($) => $['category.tools'])}
           </span>
           ,
           <span className="relative z-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
             {t(($) => $['category.datasources'])}
           </span>
-          ,
-          <span className="relative z-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-            {t(($) => $['category.triggers'])}
-          </span>
-          ,
-          <span className="relative z-1 mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-            {t(($) => $['category.extensions'])}
-          </span>
           {t(($) => $['marketplace.and'])}
           <span className="relative z-1 mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-            {t(($) => $['category.bundles'])}
+            {t(($) => $['category.triggers'])}
           </span>
           {!isZhHans && (
             <>
@@ -295,7 +288,12 @@ const Description = ({
           </div>
         </motion.div>
         <motion.div style={{ marginTop: tabsMarginTop }}>
-          <PluginTypeSwitch variant="hero" />
+          <PluginTypeSwitch
+            variant="hero"
+            excludeCategories={MARKETPLACE_HERO_EXCLUDE_CATEGORIES}
+            disabledCategories={MARKETPLACE_HERO_DISABLED_CATEGORIES}
+            fallbackCategory={MARKETPLACE_HERO_FALLBACK_CATEGORY}
+          />
         </motion.div>
       </div>
     </motion.div>

@@ -65,27 +65,15 @@ const Marketplace = ({
           <div className="flex items-center text-center body-md-regular text-text-tertiary">
             {t(($) => $['marketplace.discover'], { ns: 'plugin' })}
             <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-              {t(($) => $['category.models'], { ns: 'plugin' })}
-            </span>
-            ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.tools'], { ns: 'plugin' })}
             </span>
             ,
             <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
               {t(($) => $['category.datasources'], { ns: 'plugin' })}
             </span>
-            ,
-            <span className="relative ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-              {t(($) => $['category.triggers'], { ns: 'plugin' })}
-            </span>
-            ,
-            <span className="relative mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-              {t(($) => $['category.extensions'], { ns: 'plugin' })}
-            </span>
             {t(($) => $['marketplace.and'], { ns: 'plugin' })}
             <span className="relative mr-1 ml-1 body-md-medium text-text-secondary after:absolute after:bottom-[1.5px] after:left-0 after:h-2 after:w-full after:bg-text-text-selected after:content-['']">
-              {t(($) => $['category.bundles'], { ns: 'plugin' })}
+              {t(($) => $['category.triggers'], { ns: 'plugin' })}
             </span>
             {t(($) => $['operation.in'], { ns: 'common' })}
             <a
