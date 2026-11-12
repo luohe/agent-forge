@@ -25,6 +25,16 @@ export AGENT_NODE_CONTROL_PLANE_URL="${AGENT_NODE_CONTROL_PLANE_URL:-http://127.
 # api/worker reach this node at INTERNAL_URL; on a single dev box that is localhost.
 export AGENT_NODE_ID="${AGENT_NODE_ID:-node-local}"
 export AGENT_NODE_INTERNAL_URL="${AGENT_NODE_INTERNAL_URL:-http://127.0.0.1:8100}"
+# --- Placement declaration (agent-node-placement FR-2; all optional) ---
+# Reported at registration, stored on the nodes row, and drive the creation-time
+# selector: tenant whitelist / quota / display name. Unset = all tenants,
+# unlimited slots, node_id as display name. Override from your shell, e.g.
+#   AGENT_NODE_MAX_APPS=10 AGENT_NODE_DISPLAY_NAME=宿主机-A bash dev/start-agent-node
+# NB: export only non-empty values — an empty AGENT_NODE_MAX_APPS breaks the
+# pydantic config parse (int_parsing on ''), and '' would shadow api/.env anyway.
+[[ -n "${AGENT_NODE_ALLOWED_TENANTS:-}" ]] && export AGENT_NODE_ALLOWED_TENANTS
+[[ -n "${AGENT_NODE_MAX_APPS:-}" ]] && export AGENT_NODE_MAX_APPS
+[[ -n "${AGENT_NODE_DISPLAY_NAME:-}" ]] && export AGENT_NODE_DISPLAY_NAME
 # G-12: keep the node agent off any public interface. Bind loopback in dev.
 export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
 export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"

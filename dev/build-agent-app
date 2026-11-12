@@ -12,9 +12,10 @@
 #   构建完无论成败都自动还原 Dockerfile，不污染仓库。
 #
 # 用法:
-#   dev/build-agent-app                      # 默认清华源
+#   dev/build-agent-app                      # 默认清华源,构建 App 运行时镜像(agent-runner)
 #   PYPI_MIRROR=https://mirrors.ustc.edu.cn/pypi/simple dev/build-agent-app
 #   TAG=agentforge-app:dev dev/build-agent-app  # 自定义 tag
+#   TARGET=production TAG=agentforge-node:latest dev/build-agent-app  # 构建节点镜像
 
 set -euo pipefail
 
@@ -23,6 +24,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 TAG="${TAG:-agentforge-app:latest}"
+TARGET="${TARGET:-agent-runner}"
 PYPI_MIRROR="${PYPI_MIRROR:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
 DOCKERFILE="api/Dockerfile"
@@ -49,10 +51,10 @@ perl -0pi -e "s{RUN uv sync --frozen --no-dev --no-editable(?! --only-group)}{${
 echo "[$(date '+%H:%M:%S')] 注入后 diff:" | tee -a "$LOG"
 diff "${BACKUP}" "${DOCKERFILE}" | tee -a "$LOG" || true
 
-echo "[$(date '+%H:%M:%S')] 开始 docker build --target agent-runner -t ${TAG} ..." | tee -a "$LOG"
+echo "[$(date '+%H:%M:%S')] 开始 docker build --target ${TARGET} -t ${TAG} ..." | tee -a "$LOG"
 # --progress=plain：逐行输出，终端可滚动看到每层 RUN 进度；
 # 经 tee 落档日志也不会像默认 tty 进度条那样刷成一行 \r。
-if docker build --progress=plain -f "${DOCKERFILE}" --target agent-runner -t "${TAG}" . 2>&1 | tee -a "${LOG}"; then
+if docker build --progress=plain -f "${DOCKERFILE}" --target "${TARGET}" -t "${TAG}" . 2>&1 | tee -a "${LOG}"; then
   trap - EXIT
   restore
   echo "BUILD_SUCCESS" >>"${LOG}"
