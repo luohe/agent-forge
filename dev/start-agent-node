@@ -38,6 +38,17 @@ export AGENT_NODE_INTERNAL_URL="${AGENT_NODE_INTERNAL_URL:-http://127.0.0.1:8100
 # G-12: keep the node agent off any public interface. Bind loopback in dev.
 export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
 export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
+
+# --- Model proxy (per-node on macOS dev-hybrid) ---
+# Host-process nodes are not on the container bridge, so app containers reach
+# the proxy via host.docker.internal; the proxy in turn identifies its caller
+# as the ONLY running container on a node-dedicated network (loopback fallback
+# in docker_identity). Both must therefore be node-scoped: sharing one network
+# or one proxy port across two local nodes breaks identity resolution (409
+# model_runtime_unavailable).
+export AGENT_NODE_MODEL_PROXY_BIND_PORT="${AGENT_NODE_MODEL_PROXY_BIND_PORT:-8110}"
+[[ -z "${AGENT_NODE_MODEL_PROXY_NETWORK:-}" ]] && export AGENT_NODE_MODEL_PROXY_NETWORK="agent-model-proxy-${AGENT_NODE_ID}"
+[[ -z "${AGENT_NODE_MODEL_PROXY_URL:-}" ]] && export AGENT_NODE_MODEL_PROXY_URL="http://host.docker.internal:${AGENT_NODE_MODEL_PROXY_BIND_PORT}"
 export AGENT_WORKSPACE_FILE_MAX_BYTES="${AGENT_WORKSPACE_FILE_MAX_BYTES:-15728640}"
 
 # --- App containers (dev defaults) ---
