@@ -24,6 +24,9 @@ RUN apt-get update \
 # Install Python dependencies (workspace members under providers/vdb/)
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
+# Vendored path deps (flask-restx tarball) referenced by uv.lock; without this
+# copy `uv sync --frozen` fails with "Distribution not found at file:///app/api/vendor/...".
+COPY api/vendor ./vendor
 # Trust the checked-in lock during image builds; local path sources are copied from the repository context.
 RUN uv sync --frozen --no-dev --no-editable
 
