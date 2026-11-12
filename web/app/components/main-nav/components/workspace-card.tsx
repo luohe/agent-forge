@@ -20,6 +20,7 @@ import { useProviderContext } from '@/context/provider-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/client'
+import { writeTextToClipboard } from '@/utils/clipboard'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { formatCredits, getRemainingCredits } from '../utils'
@@ -171,16 +172,20 @@ function WorkspaceMenuHeader({
   showInviteMembers,
   settingsLabel,
   inviteMembersLabel,
+  copyWorkspaceIdLabel,
   onOpenSettings,
   onInviteMembers,
+  onCopyWorkspaceId,
 }: {
   name: string
   status: ReactNode
   showInviteMembers: boolean
   settingsLabel: ReactNode
   inviteMembersLabel: ReactNode
+  copyWorkspaceIdLabel: ReactNode
   onOpenSettings: () => void
   onInviteMembers: () => void
+  onCopyWorkspaceId: () => void
 }) {
   return (
     <div className="p-1">
@@ -207,6 +212,16 @@ function WorkspaceMenuHeader({
               <span aria-hidden className="i-custom-vender-main-nav-workspace-settings h-4 w-4" />
             }
             label={settingsLabel}
+          />
+        </button>
+        <button
+          type="button"
+          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-left outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+          onClick={onCopyWorkspaceId}
+        >
+          <WorkspaceMenuItemContent
+            icon={<span aria-hidden className="i-ri-file-copy-line h-4 w-4" />}
+            label={copyWorkspaceIdLabel}
           />
         </button>
         {showInviteMembers && (
@@ -303,6 +318,15 @@ export function WorkspaceCard() {
     }
   }
 
+  const handleCopyWorkspaceId = async () => {
+    try {
+      await writeTextToClipboard(currentWorkspace.id)
+      toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+    } catch {
+      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    }
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <>
@@ -330,6 +354,7 @@ export function WorkspaceCard() {
             showInviteMembers={showInviteMembers}
             settingsLabel={t(($) => $['mainNav.workspace.settings'], { ns: 'common' })}
             inviteMembersLabel={t(($) => $['mainNav.workspace.inviteMembers'], { ns: 'common' })}
+            copyWorkspaceIdLabel={t(($) => $['mainNav.workspace.copyWorkspaceId'], { ns: 'common' })}
             onOpenSettings={() => {
               setOpen(false)
               setShowAccountSettingModal({
@@ -339,6 +364,10 @@ export function WorkspaceCard() {
             onInviteMembers={() => {
               setOpen(false)
               setShowAccountSettingModal({ payload: ACCOUNT_SETTING_TAB.MEMBERS })
+            }}
+            onCopyWorkspaceId={() => {
+              setOpen(false)
+              void handleCopyWorkspaceId()
             }}
           />
           <WorkspaceSwitcher
