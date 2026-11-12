@@ -7,6 +7,7 @@ from pydantic import (
     AliasChoices,
     Field,
     HttpUrl,
+    NonNegativeFloat,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -1470,6 +1471,10 @@ class AgentNodeConfig(BaseSettings):
     AGENT_NODE_DISPLAY_NAME: str | None = Field(
         description="Display name for the node selector; unset falls back to node_id",
         default=None,
+    )
+    AGENT_NODE_DISK_MIN_FREE_GB: NonNegativeFloat = Field(
+        description="Min free disk (GB) on a node required for app placement; 0 disables the disk guard",
+        default=5.0,
     )
 
 

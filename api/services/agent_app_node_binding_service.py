@@ -8,10 +8,10 @@ the provisioning path and land on the same node.
 
 Selection conditions (FR-3, post-ADR-2): node row ONLINE, tenant whitelist,
 Redis heartbeat alive (30s TTL, fail-closed), disk watermark present and
-``disk_free_pct >= 10``, and bound count below ``max_apps`` (NULL = unlimited).
-The nodes row is locked ``SELECT ... FOR UPDATE`` during validation so
-concurrent creates on one node serialize and the count-vs-max_apps comparison
-cannot overshoot.
+``disk_free_gb >= AGENT_NODE_DISK_MIN_FREE_GB``, and bound count below
+``max_apps`` (NULL = unlimited). The nodes row is locked
+``SELECT ... FOR UPDATE`` during validation so concurrent creates on one node
+serialize and the count-vs-max_apps comparison cannot overshoot.
 """
 
 from __future__ import annotations
@@ -22,15 +22,19 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from extensions.ext_redis import redis_client
 from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus
 
 logger = logging.getLogger(__name__)
 
-# Disk watermark floor on the AGENT_NODE_APPS_ROOT filesystem (FR-3, ADR-2:
-# CPU/memory checks were cut; disk remains the only resource gate).
-DISK_FREE_PCT_MIN = 10.0
+
+def disk_min_free_gb() -> float:
+    """Disk watermark floor on the AGENT_NODE_APPS_ROOT filesystem (FR-3, ADR-2:
+    CPU/memory checks were cut; disk remains the only resource gate). 0 disables
+    the guard. Read per call so tests can monkeypatch the config."""
+    return dify_config.AGENT_NODE_DISK_MIN_FREE_GB
 
 
 @dataclass(frozen=True)
@@ -42,7 +46,7 @@ class NodePlacementView:
     online: bool
     heartbeat_alive: bool
     remaining_slots: int | None  # None = unlimited; clamped to >= 0
-    disk_free_pct: float | None  # None = no Redis watermark readable
+    disk_free_gb: float | None  # None = no Redis watermark readable
 
 
 class AgentAppNodeBindingService:
@@ -76,9 +80,11 @@ class AgentAppNodeBindingService:
             raise AgentNodeNotAvailableHTTPError()
         if not self._runtime_state.heartbeat_alive_sync(node_id):
             raise AgentNodeNotAvailableHTTPError()
-        resource = self._runtime_state.get_node_resource_sync(node_id)
-        if resource is None or resource.disk_free_pct < DISK_FREE_PCT_MIN:
-            raise AgentNodeNotAvailableHTTPError()
+        min_free_gb = disk_min_free_gb()
+        if min_free_gb > 0:
+            resource = self._runtime_state.get_node_resource_sync(node_id)
+            if resource is None or resource.disk_free_gb < min_free_gb:
+                raise AgentNodeNotAvailableHTTPError()
         if node.max_apps is not None and self._bound_count(node_id) >= node.max_apps:
             raise AgentNodeNotAvailableHTTPError()
 
@@ -104,7 +110,7 @@ class AgentAppNodeBindingService:
                     online=node.status == NodeStatus.ONLINE,
                     heartbeat_alive=self._runtime_state.heartbeat_alive_sync(node.node_id),
                     remaining_slots=self.remaining_slots(node),
-                    disk_free_pct=resource.disk_free_pct if resource is not None else None,
+                    disk_free_gb=resource.disk_free_gb if resource is not None else None,
                 )
             )
         return views

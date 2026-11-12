@@ -525,7 +525,7 @@ def test_agent_node_list_returns_placement_views(app: Flask, placement_binding_s
             online=True,
             heartbeat_alive=True,
             remaining_slots=3,
-            disk_free_pct=82.5,
+            disk_free_gb=82.5,
         ),
         NodePlacementView(
             node_id="node-b",
@@ -533,7 +533,7 @@ def test_agent_node_list_returns_placement_views(app: Flask, placement_binding_s
             online=False,
             heartbeat_alive=False,
             remaining_slots=None,
-            disk_free_pct=None,
+            disk_free_gb=None,
         ),
     ]
     from controllers.console.agent.agent_nodes import AgentNodeListApi
@@ -550,10 +550,12 @@ def test_agent_node_list_returns_placement_views(app: Flask, placement_binding_s
         "online": True,
         "heartbeat_alive": True,
         "remaining_slots": 3,
-        "disk_free_pct": 82.5,
+        "disk_free_gb": 82.5,
     }
     assert body["nodes"][1]["remaining_slots"] is None
-    assert body["nodes"][1]["disk_free_pct"] is None
+    assert body["nodes"][1]["disk_free_gb"] is None
+    # Threshold mirrors the backend guard so the selector disables consistently.
+    assert body["disk_min_free_gb"] == 5.0
     # internal_url must never leak to the operator surface
     assert "internal_url" not in body["nodes"][0]
     placement_binding_service.list_visible_nodes.assert_called_once_with("tenant-1")

@@ -37,7 +37,7 @@ class _FakeRuntimeState:
         return self._resource
 
 
-_HEALTHY = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=50.0))
+_HEALTHY = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=50.0, disk_free_gb=100.0))
 
 
 def _seed_node(
@@ -105,7 +105,7 @@ def test_bind_offline_node_raises_unavailable(sqlite_session: Session) -> None:
 
 def test_bind_dead_heartbeat_raises_unavailable(sqlite_session: Session) -> None:
     _seed_node(sqlite_session)
-    dead = _FakeRuntimeState(heartbeat=False, resource=NodeResource(node_id="node-a", disk_free_pct=50.0))
+    dead = _FakeRuntimeState(heartbeat=False, resource=NodeResource(node_id="node-a", disk_free_pct=50.0, disk_free_gb=100.0))
     with pytest.raises(AgentNodeNotAvailableHTTPError):
         _service(sqlite_session, runtime_state=dead).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
 
@@ -120,9 +120,18 @@ def test_bind_missing_resource_watermark_raises_unavailable(sqlite_session: Sess
 
 def test_bind_low_disk_raises_unavailable(sqlite_session: Session) -> None:
     _seed_node(sqlite_session)
-    low = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=9.99))
+    # Default AGENT_NODE_DISK_MIN_FREE_GB = 5.
+    low = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=0.7, disk_free_gb=4.99))
     with pytest.raises(AgentNodeNotAvailableHTTPError):
         _service(sqlite_session, runtime_state=low).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
+
+
+def test_bind_disk_guard_disabled_at_zero_threshold(sqlite_session: Session, monkeypatch) -> None:
+    _seed_node(sqlite_session)
+    monkeypatch.setattr("services.agent_app_node_binding_service.dify_config.AGENT_NODE_DISK_MIN_FREE_GB", 0.0)
+    low = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=0.7, disk_free_gb=0.1))
+    binding = _service(sqlite_session, runtime_state=low).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
+    assert binding.node_id == "node-a"
 
 
 def test_bind_quota_full_raises_unavailable(sqlite_session: Session) -> None:
@@ -175,14 +184,14 @@ def test_list_visible_nodes_filters_by_tenant_and_flattens_status(sqlite_session
     assert views["node-open"].online is True
     assert views["node-open"].heartbeat_alive is True
     assert views["node-open"].remaining_slots is None
-    assert views["node-open"].disk_free_pct == 50.0
+    assert views["node-open"].disk_free_gb == 100.0
 
 
 def test_list_visible_nodes_null_disk_when_no_watermark(sqlite_session: Session) -> None:
     _seed_node(sqlite_session)
     no_watermark = _FakeRuntimeState(resource=None)
     views = _service(sqlite_session, runtime_state=no_watermark).list_visible_nodes(TENANT)
-    assert views[0].disk_free_pct is None
+    assert views[0].disk_free_gb is None
 
 
 def test_delete_binding_releases_slot(sqlite_session: Session) -> None:

@@ -368,11 +368,14 @@ class AgentNodePlacementItem(ResponseModel):
     online: bool
     heartbeat_alive: bool
     remaining_slots: int | None = None  # None = unlimited
-    disk_free_pct: float | None = None  # None = no Redis watermark readable
+    disk_free_gb: float | None = None  # None = no Redis watermark readable
 
 
 class AgentNodeListResponse(ResponseModel):
     nodes: list[AgentNodePlacementItem]
+    # Same threshold the creation path enforces, mirrored so the selector can
+    # disable options consistently with the backend guard.
+    disk_min_free_gb: float = 5.0
 
 
 register_response_schema_models(console_ns, AgentNodePlacementItem, AgentNodeListResponse)
@@ -409,10 +412,11 @@ class AgentNodeListApi(Resource):
                             "online": view.online,
                             "heartbeat_alive": view.heartbeat_alive,
                             "remaining_slots": view.remaining_slots,
-                            "disk_free_pct": view.disk_free_pct,
+                            "disk_free_gb": view.disk_free_gb,
                         }
                         for view in views
-                    ]
+                    ],
+                    "disk_min_free_gb": dify_config.AGENT_NODE_DISK_MIN_FREE_GB,
                 },
             ),
             200,

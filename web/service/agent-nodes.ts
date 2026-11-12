@@ -14,14 +14,16 @@ import { consoleQuery } from '@/service/client'
 
 export const agentNodeListQueryKey = consoleQuery.agentNodes.get.key()
 
-/** Mirrors the console-side disk watermark (agent_app_node_binding_service). */
-export const DISK_FREE_PCT_MIN = 10
-
-export function isAgentNodeSelectable(node: AgentNodePlacementItem): boolean {
+/**
+ * Mirrors the console-side disk guard (agent_app_node_binding_service): a node
+ * is disk-selectable when its watermark free space clears the threshold the
+ * backend enforces (`disk_min_free_gb` in the list response; 0 = guard off).
+ */
+export function isAgentNodeSelectable(node: AgentNodePlacementItem, diskMinFreeGb: number): boolean {
   return (
     node.online &&
     node.heartbeat_alive &&
-    (node.disk_free_pct ?? Number.POSITIVE_INFINITY) >= DISK_FREE_PCT_MIN &&
+    (node.disk_free_gb ?? Number.POSITIVE_INFINITY) >= diskMinFreeGb &&
     node.remaining_slots !== 0
   )
 }

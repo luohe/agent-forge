@@ -12,15 +12,16 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { DISK_FREE_PCT_MIN, isAgentNodeSelectable } from '@/service/agent-nodes'
+import { isAgentNodeSelectable } from '@/service/agent-nodes'
 
 type AgentNodeOption = Pick<
   AgentNodePlacementItem,
-  'node_id' | 'display_name' | 'online' | 'heartbeat_alive' | 'remaining_slots' | 'disk_free_pct'
+  'node_id' | 'display_name' | 'online' | 'heartbeat_alive' | 'remaining_slots' | 'disk_free_gb'
 >
 
 type AgentFormFieldsProps = {
   description: string
+  diskMinFreeGb: number
   icon: AgentIconSelection
   iconAriaLabel: string
   name: string
@@ -37,6 +38,7 @@ type AgentFormFieldsProps = {
 
 export function AgentFormFields({
   description,
+  diskMinFreeGb,
   icon,
   iconAriaLabel,
   name,
@@ -52,7 +54,7 @@ export function AgentFormFields({
 }: AgentFormFieldsProps) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
-  const selectableNodes = nodes.filter(isAgentNodeSelectable)
+  const selectableNodes = nodes.filter((node) => isAgentNodeSelectable(node, diskMinFreeGb))
   const selectedNode = nodes.find((node) => node.node_id === nodeId)
   const slotsLabel = (node: AgentNodeOption) => {
     if (node.remaining_slots === null || node.remaining_slots === undefined)
@@ -63,7 +65,7 @@ export function AgentFormFields({
   const unavailableLabel = (node: AgentNodeOption) => {
     if (!node.online) return t(($) => $['roster.createForm.nodeStatusOffline'])
     if (!node.heartbeat_alive) return t(($) => $['roster.createForm.nodeStatusUnhealthy'])
-    if ((node.disk_free_pct ?? Number.POSITIVE_INFINITY) < DISK_FREE_PCT_MIN)
+    if (diskMinFreeGb > 0 && (node.disk_free_gb ?? 0) < diskMinFreeGb)
       return t(($) => $['roster.createForm.nodeStatusDiskLow'])
     return t(($) => $['roster.createForm.nodeStatusFull'])
   }
@@ -191,7 +193,7 @@ export function AgentFormFields({
               listProps={{ 'aria-label': t(($) => $['roster.createForm.nodeLabel']) }}
             >
               {nodes.map((node) => {
-                const selectable = isAgentNodeSelectable(node)
+                const selectable = isAgentNodeSelectable(node, diskMinFreeGb)
                 return (
                   <SelectItem
                     key={node.node_id}

@@ -17,7 +17,7 @@ const selectableNode = {
   online: true,
   heartbeat_alive: true,
   remaining_slots: 5,
-  disk_free_pct: 80,
+  disk_free_gb: 80,
 }
 
 const toastMock = vi.hoisted(() => ({
@@ -37,16 +37,18 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 vi.mock('@/service/agent-nodes', () => ({
-  DISK_FREE_PCT_MIN: 10,
-  isAgentNodeSelectable: (node: {
-    online: boolean
-    heartbeat_alive: boolean
-    remaining_slots?: number | null
-    disk_free_pct?: number | null
-  }) =>
+  isAgentNodeSelectable: (
+    node: {
+      online: boolean
+      heartbeat_alive: boolean
+      remaining_slots?: number | null
+      disk_free_gb?: number | null
+    },
+    diskMinFreeGb: number,
+  ) =>
     node.online &&
     node.heartbeat_alive &&
-    (node.disk_free_pct ?? Number.POSITIVE_INFINITY) >= 10 &&
+    (node.disk_free_gb ?? Number.POSITIVE_INFINITY) >= diskMinFreeGb &&
     node.remaining_slots !== 0,
   useAgentNodeList: (enabled: boolean) => agentNodesMock.useAgentNodeList(enabled),
 }))
@@ -80,7 +82,7 @@ describe('CreateAgentDialog', () => {
     vi.clearAllMocks()
     mutationMock.isPending = false
     agentNodesMock.useAgentNodeList.mockReturnValue({
-      data: { nodes: [selectableNode] },
+      data: { nodes: [selectableNode], disk_min_free_gb: 5 },
       isPending: false,
     })
   })
@@ -134,6 +136,7 @@ describe('CreateAgentDialog', () => {
           { ...selectableNode, node_id: 'node-b', display_name: 'Node B' },
           { ...selectableNode, node_id: 'node-c', display_name: 'Node C' },
         ],
+        disk_min_free_gb: 5,
       },
       isPending: false,
     })
@@ -161,6 +164,7 @@ describe('CreateAgentDialog', () => {
     agentNodesMock.useAgentNodeList.mockReturnValue({
       data: {
         nodes: [{ ...selectableNode, online: false, heartbeat_alive: false }],
+        disk_min_free_gb: 5,
       },
       isPending: false,
     })

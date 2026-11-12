@@ -46,14 +46,15 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
   const isOpen = open ?? uncontrolledOpen
   const agentNodesQuery = useAgentNodeList(isOpen)
   const agentNodes = agentNodesQuery.data?.nodes ?? []
+  const diskMinFreeGb = agentNodesQuery.data?.disk_min_free_gb ?? 0
 
   // Default-select the first selectable node once the list lands (FR-1);
   // refreshes (staleTime expiry, remount) keep an explicit user choice.
   useEffect(() => {
     if (nodeId || agentNodes.length === 0) return
-    const firstSelectable = agentNodes.find(isAgentNodeSelectable)
+    const firstSelectable = agentNodes.find((node) => isAgentNodeSelectable(node, diskMinFreeGb))
     if (firstSelectable) setNodeId(firstSelectable.node_id)
-  }, [agentNodes, nodeId])
+  }, [agentNodes, nodeId, diskMinFreeGb])
 
   const resetForm = () => {
     setFormKey((key) => key + 1)
@@ -138,6 +139,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
           >
             <AgentFormFields
               description={description}
+              diskMinFreeGb={diskMinFreeGb}
               icon={agentIcon}
               iconAriaLabel={t(($) => $['roster.createForm.changeIcon'])}
               name={name}

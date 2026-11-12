@@ -5,11 +5,12 @@ export type ClientOptions = {
 }
 
 export type AgentNodeListResponse = {
+  disk_min_free_gb?: number
   nodes: Array<AgentNodePlacementItem>
 }
 
 export type AgentNodePlacementItem = {
-  disk_free_pct?: number | null
+  disk_free_gb?: number | null
   display_name: string
   heartbeat_alive: boolean
   node_id: string

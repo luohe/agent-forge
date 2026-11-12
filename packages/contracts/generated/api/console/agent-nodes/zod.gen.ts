@@ -11,7 +11,7 @@ import * as z from 'zod'
  * UI and the node's network address is control-plane internal.
  */
 export const zAgentNodePlacementItem = z.object({
-  disk_free_pct: z.number().nullish(),
+  disk_free_gb: z.number().nullish(),
   display_name: z.string(),
   heartbeat_alive: z.boolean(),
   node_id: z.string(),
@@ -23,6 +23,7 @@ export const zAgentNodePlacementItem = z.object({
  * AgentNodeListResponse
  */
 export const zAgentNodeListResponse = z.object({
+  disk_min_free_gb: z.number().optional().default(5),
   nodes: z.array(zAgentNodePlacementItem),
 })
 

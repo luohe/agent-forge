@@ -11,14 +11,13 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 vi.mock('@/service/agent-nodes', () => ({
-  DISK_FREE_PCT_MIN: 10,
-  isAgentNodeSelectable: (node: { online: boolean; heartbeat_alive: boolean; remaining_slots?: number | null; disk_free_pct?: number | null }) =>
+  isAgentNodeSelectable: (node: { online: boolean; heartbeat_alive: boolean; remaining_slots?: number | null; disk_free_gb?: number | null }, diskMinFreeGb: number) =>
     node.online &&
     node.heartbeat_alive &&
-    (node.disk_free_pct ?? Number.POSITIVE_INFINITY) >= 10 &&
+    (node.disk_free_gb ?? Number.POSITIVE_INFINITY) >= diskMinFreeGb &&
     node.remaining_slots !== 0,
   useAgentNodeList: () => ({
-    data: { nodes: [] },
+    data: { nodes: [], disk_min_free_gb: 5 },
     isPending: false,
   }),
 }))
