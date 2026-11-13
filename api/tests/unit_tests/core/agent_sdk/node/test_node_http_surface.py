@@ -1811,6 +1811,49 @@ def test_list_sessions_returns_empty_when_runner_not_reachable(tmp_path) -> None
     asyncio.run(run())
 
 
+def test_list_sessions_returns_empty_when_runner_starting(tmp_path) -> None:
+    # A running container whose Runner has not accepted a connection yet (still
+    # importing / binding :8080) raises RunnerStartingError — the transient
+    # "started but not ready" state, NOT the terminal container-gone. Enumeration
+    # stays read-only: answer 200 [], never a 409 that would make the Console
+    # treat a healthy-but-booting container as gone.
+    from core.agent_sdk.node.runner_proxy import RunnerStartingError
+
+    async def run() -> None:
+        from core.agent_sdk.node.local_file_store import LocalFileStore
+
+        class StartingProxy(FakeRunnerProxy):
+            async def list_sessions(self, key):
+                raise RunnerStartingError(key.app_id)
+
+        def file_store_factory(app_id: str) -> LocalFileStore:
+            return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
+
+        app = create_node_app(
+            node_id="node-a",
+            container_manager=FakeContainerManager(),
+            runner_proxy=StartingProxy(),
+            file_store_factory=file_store_factory,
+            control_token="control-secret",
+            runner_tokens=RunnerTokenStore(),
+            apps_root=str(tmp_path),
+        )
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions")
+            assert r.status == 200
+            assert await r.json() == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) -> None:
     # A session's history read doubles as the serviceable-session liveness probe.
     # A RunnerNotReachableError here means the container is physically gone (Part 1
@@ -1852,6 +1895,49 @@ def test_get_session_messages_returns_409_when_runner_not_reachable(tmp_path) ->
         try:
             r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
             _assert_container_gone_409(r.status, await r.json())
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_get_session_messages_returns_409_starting_when_runner_starting(tmp_path) -> None:
+    # A serviceable row whose container is still booting (endpoint resolved but
+    # connection refused) must NOT be reported as container-gone — that would
+    # trigger a spurious UNAVAILABLE + rebuild storm. Answer a distinct 409
+    # ``runner_starting``; the Console maps it to initializing and polls, leaving
+    # the healthy-booting container untouched.
+    from core.agent_sdk.node.runner_proxy import RunnerStartingError
+
+    async def run() -> None:
+        from core.agent_sdk.node.local_file_store import LocalFileStore
+
+        class StartingProxy(FakeRunnerProxy):
+            async def get_messages(self, key, session_id):
+                raise RunnerStartingError(key.app_id)
+
+        def file_store_factory(app_id: str) -> LocalFileStore:
+            return LocalFileStore(app_id=app_id, data_path=str(tmp_path / app_id))
+
+        app = create_node_app(
+            node_id="node-a",
+            container_manager=FakeContainerManager(),
+            runner_proxy=StartingProxy(),
+            file_store_factory=file_store_factory,
+            control_token="control-secret",
+            runner_tokens=RunnerTokenStore(),
+            apps_root=str(tmp_path),
+        )
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/roles/preview/sessions/s1/messages")
+            assert r.status == 409
+            assert await r.json() == {"code": "runner_starting"}
         finally:
             await client.close()
 

@@ -155,6 +155,8 @@ class AgentSessionRuntimeFacade:
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             return self._empty_detail(identity, session_id, "initializing")
+        except InstanceInitializing:
+            return self._empty_detail(identity, session_id, "initializing")
         return SessionDetail(
             session_id=session_id,
             instance_status=instance.status,

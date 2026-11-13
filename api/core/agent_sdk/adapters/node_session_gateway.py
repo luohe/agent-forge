@@ -29,6 +29,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     StopTarget,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceInitializing,
     InstanceUnavailable,
     InteractionAlreadyResolved,
     InteractionNotFound,
@@ -94,6 +95,8 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
                 raise RunNotActive("target run is not active") from error
             if code == "interaction_already_resolved":
                 raise InteractionAlreadyResolved("interaction has already been resolved") from error
+            if code == "runner_starting":
+                raise InstanceInitializing("runtime container is starting") from error
         raise
     except httpx.RequestError as error:
         raise InstanceUnavailable("runtime node is unreachable") from error

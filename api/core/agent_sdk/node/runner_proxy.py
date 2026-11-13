@@ -61,6 +61,17 @@ class RunnerNotReachableError(RuntimeError):
     """The App's container has no reachable Runner endpoint yet."""
 
 
+class RunnerStartingError(RuntimeError):
+    """The container is running with a resolved endpoint, but the Runner has not
+    accepted a connection yet (still importing / binding :8080 after start).
+
+    Distinct from :class:`RunnerNotReachableError` — that is the terminal "the
+    container is physically gone" signal (``self_check`` found no endpoint), while
+    this is the transient "started but not ready" state the Node is itself driving.
+    Callers must surface it as "starting", never as "gone".
+    """
+
+
 class RunnerProxy:
     """Resolves each App's Runner endpoint and relays traffic to it."""
 
@@ -122,7 +133,7 @@ class RunnerProxy:
             import aiohttp
 
             if isinstance(exc, aiohttp.ClientConnectionError):
-                raise RunnerNotReachableError(key.app_id) from exc
+                raise RunnerStartingError(key.app_id) from exc
             raise
 
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> RunnerEventStream:
@@ -134,7 +145,7 @@ class RunnerProxy:
             import aiohttp
 
             if isinstance(exc, aiohttp.ClientConnectionError):
-                raise RunnerNotReachableError(key.app_id) from exc
+                raise RunnerStartingError(key.app_id) from exc
             raise
 
     async def stream_events(self, key: RuntimeInstanceKey, session_id: str) -> AsyncIterator[bytes]:
@@ -148,16 +159,26 @@ class RunnerProxy:
 
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """POST a message to the Runner for injection; returns the JSON ack."""
+        import aiohttp
+
         base_url = await self._base_url(key)
-        return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
+        try:
+            return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/messages", body)
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def get_attachment_content(
         self, key: RuntimeInstanceKey, session_id: str, message_uuid: str, block_index: int, *, download: bool
     ) -> tuple[bytes, dict[str, str]]:
+        import aiohttp
+
         base_url = await self._base_url(key)
         query = "?download=true" if download else ""
         path = f"/sessions/{session_id}/messages/{message_uuid}/attachments/{block_index}/content{query}"
-        return await self._runtime_client(key).request_bytes(base_url, path)
+        try:
+            return await self._runtime_client(key).request_bytes(base_url, path)
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def stop(
         self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None, client_message_id: str
@@ -167,10 +188,15 @@ class RunnerProxy:
         The node mints its own command id. The caller's id stays on the control
         request and is not forwarded to the runner.
         """
+        import aiohttp
+
         del client_message_id
         base_url = await self._base_url(key)
         body = {"client_message_id": f"node-stop-{uuid4().hex}", "run_id": run_id}
-        return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
+        try:
+            return await self._runtime_client(key).request_json("POST", base_url, f"/sessions/{session_id}/stop", body)
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def resolve_interaction(
         self, key: RuntimeInstanceKey, session_id: str, request_id: str, decision: dict[str, Any]
@@ -179,26 +205,43 @@ class RunnerProxy:
 
         Returns the Runner's JSON ack; a 404/409 from the Runner (unknown /
         already-resolved interaction) surfaces as the client's HTTP error so the
-        control plane can translate it — it is NOT folded into not-reachable.
+        control plane can translate it — it is NOT folded into not-reachable. A
+        transport-level connection refusal is the "started but not ready" state
+        and folds into :class:`RunnerStartingError` like every other proxy call.
         """
+        import aiohttp
+
         base_url = await self._base_url(key)
-        return await self._runtime_client(key).request_json(
-            "POST", base_url, f"/sessions/{session_id}/interactions/{request_id}/resolve", decision
-        )
+        try:
+            return await self._runtime_client(key).request_json(
+                "POST", base_url, f"/sessions/{session_id}/interactions/{request_id}/resolve", decision
+            )
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def set_permission_mode(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """Forward a permission-mode switch control command to the Runner (§4.2)."""
+        import aiohttp
+
         base_url = await self._base_url(key)
-        return await self._runtime_client(key).request_json(
-            "POST", base_url, f"/sessions/{session_id}/runtime/permission-mode", body
-        )
+        try:
+            return await self._runtime_client(key).request_json(
+                "POST", base_url, f"/sessions/{session_id}/runtime/permission-mode", body
+            )
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def set_model(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any:
         """Forward a model switch control command to the Runner (§4.3)."""
+        import aiohttp
+
         base_url = await self._base_url(key)
-        return await self._runtime_client(key).request_json(
-            "POST", base_url, f"/sessions/{session_id}/runtime/model", body
-        )
+        try:
+            return await self._runtime_client(key).request_json(
+                "POST", base_url, f"/sessions/{session_id}/runtime/model", body
+            )
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
 
     async def drain(self, key: RuntimeInstanceKey, timeout: float) -> dict[str, Any]:
         """Gracefully drain the app's in-flight runs just before container teardown.
@@ -238,9 +281,9 @@ class RunnerProxy:
         # ensure: the endpoint resolves a beat before the Runner accepts
         # connections, so the first call races and the socket is refused or dropped
         # mid-handshake. That race means "no sessions yet", not a fault — fold the
-        # transport-level connection error into the proxy's own not-reachable signal
-        # so the caller answers an empty list (the detail probe drives the
-        # initializing wait). A real HTTP status from a live Runner
+        # transport-level connection error into RunnerStartingError (started but not
+        # ready), which the HTTP surface answers as an empty list. A real HTTP status
+        # from a live Runner
         # (ClientResponseError) is NOT caught here and still surfaces.
         import aiohttp
 
@@ -248,7 +291,7 @@ class RunnerProxy:
         try:
             return await self._runtime_client(key).request_json("GET", base_url, "/sessions")
         except aiohttp.ClientConnectionError as exc:
-            raise RunnerNotReachableError(key.app_id) from exc
+            raise RunnerStartingError(key.app_id) from exc
 
     async def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any:
         # Same first-connect race as list_sessions on the history-hydrate path: a
@@ -256,9 +299,10 @@ class RunnerProxy:
         # a beat before the Runner (just brought up by the control-plane ensure)
         # accepts connections, and this history read is refused / dropped
         # mid-handshake. That means "no readable history yet", not a fault — fold
-        # the transport-level connection error into the not-reachable signal so the
-        # caller answers an empty history (the detail probe re-hydrates once the
-        # container is ready). A real HTTP status (ClientResponseError) from a live
+        # the transport-level connection error into RunnerStartingError (started but
+        # not ready), which the HTTP surface answers as runner_starting so the detail
+        # probe re-hydrates once the container is ready. A real HTTP status
+        # (ClientResponseError) from a live
         # Runner is NOT caught here and still surfaces.
         import aiohttp
 
@@ -266,4 +310,4 @@ class RunnerProxy:
         try:
             return await self._runtime_client(key).request_json("GET", base_url, f"/sessions/{session_id}/messages")
         except aiohttp.ClientConnectionError as exc:
-            raise RunnerNotReachableError(key.app_id) from exc
+            raise RunnerStartingError(key.app_id) from exc

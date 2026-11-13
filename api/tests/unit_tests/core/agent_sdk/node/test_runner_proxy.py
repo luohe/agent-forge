@@ -14,7 +14,7 @@ from typing import Any
 
 from core.agent_sdk.application.contracts import RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
-from core.agent_sdk.node.runner_proxy import RunnerNotReachableError, RunnerProxy
+from core.agent_sdk.node.runner_proxy import RunnerNotReachableError, RunnerProxy, RunnerStartingError
 
 
 class FakeLocator:
@@ -283,13 +283,14 @@ def test_missing_endpoint_raises_not_reachable() -> None:
     asyncio.run(run())
 
 
-def test_list_sessions_folds_cold_start_connection_error_into_not_reachable() -> None:
+def test_list_sessions_folds_cold_start_connection_error_into_starting() -> None:
     # The endpoint resolves (container just cold-started) but the Runner has not
     # begun accepting connections yet, so the first list call is refused/dropped
-    # mid-handshake. That race means "no sessions yet", so the proxy folds the
-    # aiohttp connection error into its own RunnerNotReachableError — which the
-    # HTTP surface answers as an empty list. A live Runner's HTTP status error
-    # (ClientResponseError) is a different type and must still surface.
+    # mid-handshake. That race means "started but not ready", so the proxy folds
+    # the aiohttp connection error into RunnerStartingError — which the HTTP
+    # surface answers as an empty list, never as container-gone. A live Runner's
+    # HTTP status error (ClientResponseError) is a different type and must still
+    # surface.
     import aiohttp
 
     async def run() -> None:
@@ -301,10 +302,10 @@ def test_list_sessions_folds_cold_start_connection_error_into_not_reachable() ->
         client.request_json = _boom  # type: ignore[assignment]
         try:
             await proxy.list_sessions(_key())
-        except RunnerNotReachableError:
+        except RunnerStartingError:
             pass
         else:
-            raise AssertionError("expected RunnerNotReachableError on cold-start connection drop")
+            raise AssertionError("expected RunnerStartingError on cold-start connection drop")
 
     asyncio.run(run())
 
@@ -331,12 +332,13 @@ def test_list_sessions_does_not_swallow_http_status_error() -> None:
     asyncio.run(run())
 
 
-def test_get_messages_folds_cold_start_connection_error_into_not_reachable() -> None:
+def test_get_messages_folds_cold_start_connection_error_into_starting() -> None:
     # Same cold-start race as list_sessions, on the history-hydrate path: a
     # session is selected the instant Preview opens, so the endpoint may resolve
     # a beat before the Runner accepts connections. That race means "no readable
     # history yet", not a fault — fold the connection error into
-    # RunnerNotReachableError so the HTTP surface answers an empty history.
+    # RunnerStartingError so the HTTP surface answers runner_starting (never
+    # container-gone), and the detail probe re-hydrates once the Runner is ready.
     import aiohttp
 
     async def run() -> None:
@@ -348,10 +350,10 @@ def test_get_messages_folds_cold_start_connection_error_into_not_reachable() -> 
         client.request_json = _boom  # type: ignore[assignment]
         try:
             await proxy.get_messages(_key(), "s1")
-        except RunnerNotReachableError:
+        except RunnerStartingError:
             pass
         else:
-            raise AssertionError("expected RunnerNotReachableError on cold-start connection drop")
+            raise AssertionError("expected RunnerStartingError on cold-start connection drop")
 
     asyncio.run(run())
 

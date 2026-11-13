@@ -46,7 +46,7 @@ from core.agent_sdk.application.workspace.errors import (
     WorkspaceRootOperationForbidden,
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
-from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError
+from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError, RunnerStartingError
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +177,10 @@ def _attachment_state_store(app: web.Application) -> _AttachmentStateStoreLike |
 
 def _container_gone_response() -> web.Response:
     return web.json_response({"code": "runner_container_gone"}, status=409)
+
+
+def _runner_starting_response() -> web.Response:
+    return web.json_response({"code": "runner_starting"}, status=409)
 
 
 def _runner_tokens(app: web.Application) -> Any:
@@ -461,6 +465,10 @@ async def _messages(request: web.Request) -> web.Response:
     _record_session_actor(request.app, key, session_id, body)
     try:
         result = await _proxy(request.app).inject_message(key, session_id, runner_body)
+    except RunnerStartingError:
+        if claim is not None:
+            await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
+        return _runner_starting_response()
     except Exception:
         if claim is not None:
             await asyncio.to_thread(state_store.rollback, scope, upload_ids, claim.claim_id)
@@ -673,6 +681,8 @@ async def _runs(request: web.Request) -> web.StreamResponse:
     _record_session_actor(request.app, key, session_id, body)
     try:
         stream = await _proxy(request.app).open_run(key, session_id, body)
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except Exception as error:
@@ -715,6 +725,8 @@ async def _events(request: web.Request) -> web.StreamResponse:
             if tool_caller is not None:
                 await tool_caller.trigger_embedding_warmup(key.app_id)
             stream = await _proxy(request.app).open_events(key, session_id)
+        except RunnerStartingError:
+            return _runner_starting_response()
         except RunnerNotReachableError:
             return _container_gone_response()
         response = web.StreamResponse(
@@ -749,6 +761,8 @@ async def _stop(request: web.Request) -> web.Response:
         result = await _proxy(request.app).stop(
             key, session_id, run_id=body.get("run_id"), client_message_id=client_message_id
         )
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -773,6 +787,8 @@ async def _resolve_interaction(request: web.Request) -> web.Response:
     body = await request.json()
     try:
         result = await _proxy(request.app).resolve_interaction(key, session_id, request_id, body)
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -793,6 +809,8 @@ async def _set_permission_mode(request: web.Request) -> web.Response:
     body = await request.json()
     try:
         result = await _proxy(request.app).set_permission_mode(key, session_id, body)
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -809,6 +827,8 @@ async def _set_model(request: web.Request) -> web.Response:
     body = await request.json()
     try:
         result = await _proxy(request.app).set_model(key, session_id, body)
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
@@ -822,6 +842,8 @@ async def _sessions_list(request: web.Request) -> web.Response:
     key = _key(request)
     try:
         return web.json_response(await _proxy(request.app).list_sessions(key))
+    except RunnerStartingError:
+        return web.json_response([])
     except RunnerNotReachableError:
         return web.json_response([])
 
@@ -830,6 +852,8 @@ async def _session_messages(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     try:
         return web.json_response(await _proxy(request.app).get_messages(key, session_id))
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
 
@@ -858,6 +882,8 @@ async def _attachment_content(request: web.Request) -> web.Response:
             block_index,
             download=raw_download == "true",
         )
+    except RunnerStartingError:
+        return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as error:
