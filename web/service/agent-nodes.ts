@@ -32,5 +32,11 @@ export function useAgentNodeList(enabled: boolean) {
   return useQuery({
     ...consoleQuery.agentNodes.get.queryOptions(),
     enabled,
+    // Placement status (heartbeat/disk/slots) must be fresh each time the creation
+    // dialog opens. The global 5-minute staleTime would otherwise serve cached node
+    // status across a control-plane/node redeploy, leaving the selector stuck on a
+    // stale "心跳异常" until the cache expires.
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 }
