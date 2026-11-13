@@ -13,8 +13,8 @@
 #     dockerd --insecure-registry 定向豁免)。镜像内不再内嵌 rootfs tar——消灭了
 #     runnerroot 与 agent-runner.Dockerfile 的双写隐患,镜像同步减重数 GB
 #   - 持久化(2026-11-09 决策:首次部署先不挂卷,打通后再挂):
-#     /var/lib/docker(dind 数据,未挂则 dockerd 自动退化 vfs driver,功能可用但慢/废盘)
-#     /data/agent-apps(App 工作区)、/data/dify-storage(privkeys 同步入口,777 兜底 crassus 可写)
+#     /export/docker(dind 数据,未挂则 dockerd 自动退化 vfs driver,功能可用但慢/废盘)
+#     /export/agent-apps(App 工作区)、/data/dify-storage(privkeys 同步入口,777 兜底 crassus 可写)
 #
 # 平台重组规则同 console(git stage 置顶、COPY 不带 flag),FROM 写死 base tag。
 # ==================================================================
@@ -102,13 +102,13 @@ COPY docker/agent-node/health-server.py    /app/bin/health-server.py
 RUN chmod +x /app/bin/*.sh
 
 # 运行期目录骨架
-#   /data/agent-apps      每 App 的工作区挂载点(未挂卷时,重建后清空)
+#   /export/agent-apps    每 App 的工作区挂载点(未挂卷时,重建后清空)
 #   /data/dify-storage    控制面 privkeys 同步入口(entrypoint 把 OPENDAL_FS_ROOT 指到它;
 #                        777 让行云终端 crassus 可写——新建租户后要把控制面
 #                        /app/api/storage/privkeys/<tenant>/ 同步到它的 privkeys/<tenant>/)
-#   /var/lib/docker       dind 数据目录(未挂卷时 dockerd 自动退 vfs driver,能跑但慢)
-RUN mkdir -p /app/api/storage /data/agent-apps /data/dify-storage /var/lib/docker \
- && chmod 777 /data/dify-storage /data/agent-apps \
+#   /export/docker        dind 数据目录(未挂卷时 dockerd 自动退 vfs driver,能跑但慢)
+RUN mkdir -p /app/api/storage /export/agent-apps /data/dify-storage /export/docker \
+ && chmod 777 /data/dify-storage /export/agent-apps \
  && chown -R dify:dify /app/api/storage
 
 EXPOSE 22 80 8100 8110

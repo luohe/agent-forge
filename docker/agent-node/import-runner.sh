@@ -2,7 +2,7 @@
 # runner-import:把 Runner 镜像供给成 ${AGENT_APP_IMAGE}(默认 agentforge-runner:local)
 #
 # 供给方式(2026-11-11 起 pull 化,取代「镜像内嵌 rootfs tar + docker import」):
-#   - 本地已有 ${AGENT_APP_IMAGE} → 跳过(挂了 /var/lib/docker 卷的常态,重启秒过)
+#   - 本地已有 ${AGENT_APP_IMAGE} → 跳过(挂了数据盘 /export/docker 的常态,重启秒过)
 #   - 否则 docker pull ${AGENT_RUNNER_PULL_IMAGE} + retag。
 #     AGENT_RUNNER_PULL_IMAGE = 行云任务四(agent-runner.Dockerfile)产物 tag;
 #     Harbor 在运行集群是内置 mirror(自签占位 CA,匿名可读),TLS 豁免由 dockerd

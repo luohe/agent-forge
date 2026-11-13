@@ -29,9 +29,11 @@ if [ -z "${AGENT_NODE_INTERNAL_URL:-}" ]; then
   [ -n "$host_ip" ] && export AGENT_NODE_INTERNAL_URL="http://${host_ip}:8100"
 fi
 
+export AGENT_NODE_DOCKER_DATA_ROOT="${AGENT_NODE_DOCKER_DATA_ROOT:-/export/docker}"
+
 mkdir -p /run/sshd \
-         /var/lib/docker \
-         "${AGENT_NODE_APPS_ROOT:-/data/agent-apps}" \
+         "${AGENT_NODE_DOCKER_DATA_ROOT}" \
+         "${AGENT_NODE_APPS_ROOT:-/export/agent-apps}" \
          /data/dify-storage \
          /var/log/agentforge
 chmod 777 /var/log/agentforge
