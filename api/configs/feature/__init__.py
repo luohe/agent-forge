@@ -283,7 +283,11 @@ class EndpointConfig(BaseSettings):
         description="Template url for endpoint plugin", default="http://localhost:5002/e/{hook_id}"
     )
 
-    TRIGGER_URL: str = Field(description="Template url for triggers", default="http://localhost:5001")
+    TRIGGER_URL: str = Field(
+        description="Template url for plugin trigger endpoints only; webhook URLs resolve "
+        "from SERVICE_API_URL/CONSOLE_API_URL or the incoming request host instead",
+        default="http://localhost:5001",
+    )
 
 
 class FileAccessConfig(BaseSettings):
