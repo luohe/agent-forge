@@ -391,6 +391,9 @@ def build_provisioning_instance_service():
         scheduler=PgNodeScheduler(session_factory=session_factory.create_session),
         node_ensure=_make_node_ensure(client_factory=client_factory),
         node_recreate=_make_node_recreate(client_factory=client_factory),
+        # Worker side of the shared AGENT_NODE_APPS_ROOT contract: computes each App's
+        # local_data_path as {apps_root}/{runtime_role}/{app_id}. It MUST match the node's
+        # value — the node validates the sent path stays inside its own root, else rejects.
         apps_root=dify_config.AGENT_NODE_APPS_ROOT,
         desired_fingerprint=lambda refresh_app_id, refresh_tenant_id, runtime_role: resolve_desired_config_fingerprint(
             app_id=refresh_app_id, tenant_id=refresh_tenant_id, runtime_role=runtime_role

@@ -4,7 +4,7 @@ The Node Agent reads and writes an App's workspace/claude directories directly o
 the host, without going through the Runner container, so it works even in
 maintenance mode (contract §4). This makes containment the security boundary:
 every path is resolved with ``os.path.realpath`` and must land inside
-``/data/agent-apps/{app_id}`` — traversal (``../``), absolute paths, and symlink
+``/export/agent-apps/{app_id}`` — traversal (``../``), absolute paths, and symlink
 escapes all raise :class:`PathOutsideApp`.
 
 Upload naming (§3.5): uploads go under ``workspace/uploads`` with the sanitized

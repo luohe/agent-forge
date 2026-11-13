@@ -81,7 +81,10 @@ def build_node_app(
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
-    apps_root = getattr(dify_config, "AGENT_NODE_APPS_ROOT", "/data/agent-apps")
+    # Node side of the shared AGENT_NODE_APPS_ROOT contract (see AgentNodeConfig):
+    # used here for disk sampling and as the containment root that validates worker-sent
+    # data_path. MUST match the worker's value, or provisioning is rejected (invalid_data_path).
+    apps_root = getattr(dify_config, "AGENT_NODE_APPS_ROOT", "/export/agent-apps")
     image = getattr(dify_config, "AGENT_APP_IMAGE", "agentforge-app:latest")
     layer_size = getattr(dify_config, "AGENT_APP_DEFAULT_LAYER_SIZE", "2G")
 

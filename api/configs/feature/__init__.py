@@ -1427,8 +1427,18 @@ class AgentNodeConfig(BaseSettings):
         default=8100,
     )
     AGENT_NODE_APPS_ROOT: str = Field(
-        description="Host root for App data directories: {root}/{app_id}/{workspace,claude}",
-        default="/data/agent-apps",
+        description=(
+            "Root dir (inside the Node container) for App data: {root}/{runtime_role}/{app_id}/{workspace,claude}. "
+            "Shared worker<->node contract, MUST be identical on both sides: the worker computes each App's "
+            "local_data_path from it (create_agent_app_instance_task), while the node uses the same value as the "
+            "containment/validation root (http_surface._trusted_data_path) and disk-sampling root (sample_resources). "
+            "A mismatch makes the node reject provisioning (invalid_data_path)."
+        ),
+        default="/export/agent-apps",
+    )
+    AGENT_NODE_DOCKER_DATA_ROOT: str = Field(
+        description="dockerd --data-root inside the Node container (DinD image/container layer store)",
+        default="/export/docker",
     )
     AGENT_APP_IMAGE: str = Field(
         description="Docker image for the App container (Runner entrypoint)",

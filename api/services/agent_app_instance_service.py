@@ -116,7 +116,7 @@ class AgentAppInstanceService:
         node_ensure: Callable[[RuntimeLifecycleOperation], AppliedConfigIdentity | None] | None = None,
         node_recreate: Callable[[RuntimeLifecycleOperation], None] | None = None,
         node_cleanup: Callable[[RuntimeLifecycleOperation], None] | None = None,
-        apps_root: str = "/data/agent-apps",
+        apps_root: str = "/export/agent-apps",
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
         desired_fingerprint: Callable[[str, str, RuntimeRole], str | None] | None = None,
