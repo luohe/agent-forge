@@ -65,8 +65,16 @@ def _db_session():
     return session
 
 
-def _session_factory(db_session=None):
+def _session_factory(db_session=None, dialect="postgresql"):
     db_session = db_session or _db_session()
+    # _acquire_trigger_advisory_lock branches on the bind dialect; default to PG so
+    # the legacy advisory-lock tests see the transaction-scoped path.
+    db_session.get_bind.return_value.dialect.name = dialect
+    # MySQL GET_LOCK is connection-scoped; the lock runs on a dedicated connection
+    # (session.get_bind().connect()) so GET_LOCK and RELEASE_LOCK hit the same conn
+    # across the anchor commit. Expose that connection for assertions.
+    db_session.lock_conn = MagicMock()  # type: ignore[attr-defined]
+    db_session.get_bind.return_value.connect.return_value = db_session.lock_conn
     # 两阶段审计模型:run() 锁内 add RUNNING 锚点 → 锁外 finalize 用 session.get 取回
     # 同一行做 UPDATE。这里模拟"add 之后 get 能读回同一行(PK=id)"的最小语义,
     # 同时快照每次 add 时的 status 供断言"锚点确实先以 RUNNING 提交"。
@@ -517,6 +525,65 @@ class TestAdvisoryLock:
 
         execute_calls = [c for c in db_session.execute.call_args_list if "pg_advisory_xact_lock" in str(c.args[0])]
         assert not execute_calls
+
+    def test_mysql_uses_get_lock_and_releases_after_commit(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory(dialect="mysql")
+        # GET_LOCK returns 1 (acquired) so the run proceeds under the lock.
+        db_session.lock_conn.execute.return_value.scalar.return_value = 1
+        service = self._service(facade, factory)
+
+        ctx = TriggerContext(
+            trigger_type="schedule",
+            text="hello",
+            metadata={"trigger_id": "tid-42"},
+            timeout=60.0,
+        )
+        service.run(_app(), _account(), ctx)
+
+        get_calls = [c for c in db_session.lock_conn.execute.call_args_list if "GET_LOCK" in str(c.args[0])]
+        release_calls = [c for c in db_session.lock_conn.execute.call_args_list if "RELEASE_LOCK" in str(c.args[0])]
+        assert get_calls, "expected GET_LOCK call"
+        assert release_calls, "expected RELEASE_LOCK call"
+        # GET_LOCK name is a bounded hash (MySQL caps lock names at 64 chars) and the
+        # timeout is the configured safety valve.
+        get_params = get_calls[0].args[1]
+        assert len(get_params["name"]) <= 64
+        assert get_params["timeout"] == 30
+        # Release targets the same lock name that was acquired.
+        release_params = release_calls[0].args[1]
+        assert release_params["name"] == get_params["name"]
+        # Regression: the lock must run on the dedicated connection, never on the
+        # session's own pooled connection — otherwise the anchor commit returns the
+        # session conn to the pool and RELEASE_LOCK lands on a different conn, leaking
+        # the lock (GET_LOCK is connection-scoped).
+        session_lock_calls = [
+            c for c in db_session.execute.call_args_list
+            if "GET_LOCK" in str(c.args[0]) or "RELEASE_LOCK" in str(c.args[0])
+        ]
+        assert not session_lock_calls, "lock must not use the session's pooled connection"
+        # The dedicated connection is closed after release (no leak).
+        db_session.lock_conn.close.assert_called()
+
+    def test_mysql_lock_timeout_proceeds_unserialized(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, db_session = _session_factory(dialect="mysql")
+        # GET_LOCK returns 0 (timeout): the run proceeds without the lock, no release.
+        db_session.lock_conn.execute.return_value.scalar.return_value = 0
+        service = self._service(facade, factory)
+
+        ctx = TriggerContext(
+            trigger_type="schedule",
+            text="hello",
+            metadata={"trigger_id": "tid-42"},
+            timeout=60.0,
+        )
+        service.run(_app(), _account(), ctx)
+
+        release_calls = [c for c in db_session.lock_conn.execute.call_args_list if "RELEASE_LOCK" in str(c.args[0])]
+        assert not release_calls
+        # The dedicated connection is still closed on timeout (no leak).
+        db_session.lock_conn.close.assert_called()
 
 
 class TestBridgeLoginBinding:

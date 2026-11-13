@@ -157,6 +157,11 @@ _TRIGGER_TYPE = {
     "plugin": AppTriggerType.PLUGIN,
 }
 
+# MySQL GET_LOCK timeout (seconds). The anchor lock is narrow (released on anchor
+# commit, millisecond-scale); this is only a safety valve against a stuck/leaked
+# holder so a trigger run is never blocked indefinitely.
+_TRIGGER_LOCK_TIMEOUT_SECONDS = 30
+
 
 def _write_trigger_log(
     session: Session,
@@ -255,46 +260,54 @@ class SystemTriggeredSessionService:
         # 但 conversation_key 存在时锚点必须先行(并发分配原子性),该行无论如何都留下。
         write_anchor = bool(trigger_context.conversation_key) or log_failure
         with self._session_factory.create_session() as anchor_session:
+            release_lock: Callable[[], None] | None = None
             if trigger_id:
-                self._acquire_trigger_advisory_lock(anchor_session, trigger_id)
+                release_lock = self._acquire_trigger_advisory_lock(anchor_session, trigger_id)
 
-            if trigger_context.conversation_key:
-                last_sid: str | None = None
-                try:
-                    last_sid = find_session_by_conversation_key(
+            try:
+                if trigger_context.conversation_key:
+                    last_sid: str | None = None
+                    try:
+                        last_sid = find_session_by_conversation_key(
+                            anchor_session,
+                            scope="trigger",
+                            conversation_key=trigger_context.conversation_key,
+                            tenant_id=str(app_model.tenant_id),
+                            app_id=str(app_model.id),
+                            within_seconds=trigger_context.continuity_window_seconds,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "find_session_by_conversation_key failed tenant=%s app=%s key=%s",
+                            app_model.tenant_id,
+                            app_model.id,
+                            trigger_context.conversation_key,
+                        )
+
+                    if last_sid:
+                        session_id = last_sid
+                        did_resume = True
+
+                if session_id is None:
+                    session_id = self._facade.create_session(runtime_request).session_id
+
+                if write_anchor:
+                    anchor_log_id = _write_trigger_log(
                         anchor_session,
-                        scope="trigger",
-                        conversation_key=trigger_context.conversation_key,
-                        tenant_id=str(app_model.tenant_id),
-                        app_id=str(app_model.id),
-                        within_seconds=trigger_context.continuity_window_seconds,
-                    )
-                except Exception:
-                    logger.exception(
-                        "find_session_by_conversation_key failed tenant=%s app=%s key=%s",
-                        app_model.tenant_id,
-                        app_model.id,
-                        trigger_context.conversation_key,
-                    )
-
-                if last_sid:
-                    session_id = last_sid
-                    did_resume = True
-
-            if session_id is None:
-                session_id = self._facade.create_session(runtime_request).session_id
-
-            if write_anchor:
-                anchor_log_id = _write_trigger_log(
-                    anchor_session,
-                    app_model=app_model,
-                    account=account,
-                    trigger_context=trigger_context,
-                    status=WorkflowTriggerStatus.RUNNING,
-                    session_id=session_id,
-                    celery_meta=celery_meta,
-                ).id
-            anchor_session.commit()
+                        app_model=app_model,
+                        account=account,
+                        trigger_context=trigger_context,
+                        status=WorkflowTriggerStatus.RUNNING,
+                        session_id=session_id,
+                        celery_meta=celery_meta,
+                    ).id
+                anchor_session.commit()
+            finally:
+                # MySQL GET_LOCK is connection-scoped, not transaction-scoped: the
+                # anchor commit does NOT release it, so release here on both the
+                # commit and exception paths (PG returns None, nothing to release).
+                if release_lock is not None:
+                    release_lock()
 
         # ── Phase 2(锁外):login-binding 注入 + execute + 终态回填 ──
         login_binding_audit = self._prepare_login_binding(
@@ -435,14 +448,70 @@ class SystemTriggeredSessionService:
             execution.close()
 
     @staticmethod
-    def _acquire_trigger_advisory_lock(session: Session, trigger_id: str) -> None:
-        """PG advisory xact lock,与事务同生命周期。同 trigger_id 并发串行化。"""
-        lock_id = int.from_bytes(
-            hashlib.sha256(f"trigger:{trigger_id}".encode()).digest()[:8],
-            "big",
-            signed=True,
-        )
-        session.execute(text("SELECT pg_advisory_xact_lock(:lid)"), {"lid": lock_id})
+    def _acquire_trigger_advisory_lock(session: Session, trigger_id: str) -> Callable[[], None] | None:
+        """Cross-dialect advisory lock held only for the anchor transaction.
+
+        PostgreSQL: ``pg_advisory_xact_lock`` — transaction-scoped, auto-released
+        on commit/rollback, so nothing is returned.
+
+        MySQL: ``GET_LOCK`` — connection-scoped, so the caller MUST release it
+        explicitly after the anchor commit; the returned callable does that
+        (best-effort). A bounded timeout is a safety valve: on timeout it logs and
+        proceeds un-serialized rather than blocking a stuck holder forever.
+
+        Unknown dialect: best-effort no-op. The lock only guards narrow
+        conversation_key → session_id allocation atomicity, never the correctness
+        of a single run, so a missing lock degrades to a rare duplicate session.
+        """
+        digest = hashlib.sha256(f"trigger:{trigger_id}".encode()).hexdigest()
+        dialect = session.get_bind().dialect.name
+        if dialect == "postgresql":
+            lock_id = int.from_bytes(bytes.fromhex(digest[:16]), "big", signed=True)
+            session.execute(text("SELECT pg_advisory_xact_lock(:lid)"), {"lid": lock_id})
+            return None
+        if dialect == "mysql":
+            name = digest[:60]
+            # MySQL GET_LOCK is connection-scoped, not transaction-scoped: the
+            # anchor commit returns the session's connection to the pool, so a
+            # later ``session.execute(RELEASE_LOCK)`` would land on a *different*
+            # pooled connection and never release the lock (leaking it until the
+            # holder connection is recycled, which makes every concurrent trigger
+            # block 30s and then proceed un-serialized). Hold a dedicated
+            # connection across the commit so GET_LOCK and RELEASE_LOCK hit the
+            # same connection.
+            lock_conn = session.get_bind().connect()
+            try:
+                acquired = lock_conn.execute(
+                    text("SELECT GET_LOCK(:name, :timeout)"),
+                    {"name": name, "timeout": _TRIGGER_LOCK_TIMEOUT_SECONDS},
+                ).scalar()
+            except Exception:
+                lock_conn.close()
+                raise
+            if acquired != 1:
+                lock_conn.close()
+                logger.warning(
+                    "trigger advisory lock timed out for trigger_id=%s (acquired=%r); proceeding un-serialized",
+                    trigger_id,
+                    acquired,
+                )
+                return None
+
+            def _release() -> None:
+                try:
+                    lock_conn.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
+                except Exception:
+                    logger.warning(
+                        "failed to release trigger advisory lock for trigger_id=%s",
+                        trigger_id,
+                        exc_info=True,
+                    )
+                finally:
+                    lock_conn.close()
+
+            return _release
+        logger.warning("no advisory lock support for dialect=%s; skipping trigger serialization", dialect)
+        return None
 
     @staticmethod
     def _prepare_login_binding(
