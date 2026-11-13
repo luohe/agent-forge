@@ -61,8 +61,6 @@ _MEM_LIMIT = "2g"
 _NANO_CPUS = 1_000_000_000
 _PIDS_LIMIT = 256
 _DEFAULT_LAYER_SIZE = "2G"  # default writable layer write ceiling (storage-opt)
-# dockerd 对不支持 storage-opt 的 driver(非 xfs+pquota 底、vfs 回落等)的报错特征串
-_STORAGE_OPT_UNSUPPORTED_MARKER = "--storage-opt is supported only"
 
 _RUNTIME_BACKEND = "docker"
 
@@ -124,10 +122,10 @@ class DockerAppRuntime:
         self._legacy_runner_token = runner_token
         self._runner_tokens = runner_tokens or RunnerTokenStore()
         self._default_layer_size = default_layer_size
-        # storage-opt size 仅在 xfs+pquota / devicemapper / zfs 等 driver 可用;
-        # DinD(overlay2 on overlayfs / vfs 回落)会被 dockerd 拒。先假定可用,
-        # 首次 ensure 实测被拒后进程内降级关闭(见 _create_container)。
-        self._storage_opt_usable = True
+        # storage-opt size 是否可用:None = 未探测。首次组 spec 时按 docker info
+        # 判定(Driver/Backing Filesystem,vfs 与 overlay 底直接排除),create 盲重试
+        # 兜底剩余组合(overlay2+xfs 未挂 pquota 等 info 看不出的场景)。
+        self._storage_opt_usable: bool | None = None
         if not model_proxy_network or not model_proxy_url or not model_proxy_default_model:
             raise ValueError("model proxy network, url, and logical model are required")
         self._node_callback_url = node_callback_url
@@ -257,30 +255,74 @@ class DockerAppRuntime:
         }
         if self._runner_network:
             spec["network"] = self._runner_network
-        # storage_opt.size 只有部分 driver 支持;空值 = 显式关闭;被拒后进程内不再携带
-        if self._default_layer_size and self._storage_opt_usable:
+        # storage_opt.size 只有部分 driver 支持;空值 = 显式关闭;探测到不支持的
+        # driver(vfs / overlay 底)后进程内不再携带
+        if self._default_layer_size and self._storage_opt_supported():
             spec["storage_opt"] = {"size": self._default_layer_size}
         return spec
 
-    def _create_container(self, spec: dict[str, Any]) -> Any:
-        """Create with storage-opt fallback: dockerd 不支持时降级重试一次。
+    # -- capability probe -----------------------------------------------------
 
-        DinD / 非 xfs+pquota 底 / vfs 回落的 daemon 会以 ``--storage-opt is
-        supported only ...`` 拒绝 create;那层限制一落就是进程级事实,记住并
-        从后续 spec 里摘掉,而不是让每个 ensure 先炸一次。
+    def _storage_opt_supported(self) -> bool:
+        """storage-opt size 是否可用(进程内缓存,首次组 spec 时探测一次)。"""
+        if self._storage_opt_usable is None:
+            self._storage_opt_usable = self._probe_storage_opt_support()
+        return self._storage_opt_usable
+
+    def _probe_storage_opt_support(self) -> bool:
+        """用 docker info 判定,不依赖任何报错文案。
+
+        返回 False 的是确定不支持组合(vfs driver;overlay2 但底层是 overlayfs/
+        tmpfs);返回 True 只是"可能支持"——overlay2+xfs 是否挂 pquota、ext4 是否
+        开 project quota,docker info 看不出来,留给 _create_container 的盲重试
+        在首次真实 create 时裁决。info 本身不可用(daemon 未就绪等)时不预判。
+        """
+        try:
+            info = self.client.info()
+        except Exception:
+            return True
+        driver = str((info or {}).get("Driver") or "").lower()
+        if driver == "vfs":
+            return False
+        if driver == "overlay2":
+            backing = ""
+            for pair in (info or {}).get("DriverStatus") or []:
+                if (
+                    isinstance(pair, (list, tuple))
+                    and len(pair) == 2
+                    and str(pair[0]).strip().lower() == "backing filesystem"
+                ):
+                    backing = str(pair[1]).strip().lower()
+            if backing in ("overlayfs", "tmpfs"):
+                return False
+        # devicemapper / zfs / btrfs / windowsfilter / 未知 driver:按支持处理,
+        # 不支持的由 create 盲重试兜底。
+        return True
+
+    def _create_container(self, spec: dict[str, Any]) -> Any:
+        """Create with storage-opt fallback: 失败时摘除该键重试一次(不依赖报错文案)。
+
+        带 storage_opt 的 create 失败即摘掉重试:重试成功说明失败由 storage_opt
+        引起(dockerd 对不支持的 driver 必然拒绝该项),进程内降级不再携带;重试
+        也失败说明根因与 storage_opt 无关(镜像缺失/网络不存在/资源不足等),
+        不降级、抛出重试错误(与首错同根因,链上首错)。误伤面仅剩"瞬时故障下
+        偶发降级"——代价是丢可写层软上限,内存/CPU/PID 与软配额仍然生效。
         """
         try:
             return self.client.containers.create(**spec)
         except Exception as error:
-            if "storage_opt" not in spec or _STORAGE_OPT_UNSUPPORTED_MARKER not in str(error):
+            if "storage_opt" not in spec:
                 raise
+            degraded = {k: v for k, v in spec.items() if k != "storage_opt"}
+            try:
+                created = self.client.containers.create(**degraded)
+            except Exception as retry_error:
+                raise retry_error from error
             self._storage_opt_usable = False
             _LOGGER.warning(
-                "docker storage driver 不支持 storage-opt size,本进程后续 ensure 不再携带该限制: %s",
-                error,
+                "docker storage driver 不支持 storage-opt size,本进程后续 ensure 不再携带该限制",
             )
-            spec = {k: v for k, v in spec.items() if k != "storage_opt"}
-            return self.client.containers.create(**spec)
+            return created
 
     def _mounts(self, data_path: str) -> list[Any]:
         from docker.types import Mount

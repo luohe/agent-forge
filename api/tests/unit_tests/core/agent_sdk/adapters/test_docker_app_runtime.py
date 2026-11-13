@@ -108,9 +108,16 @@ class FakeNetworksApi:
 
 
 class FakeDockerClient:
-    def __init__(self) -> None:
+    """默认伪装 overlay2+xfs(支持 storage-opt);driver/backing 可覆盖。"""
+
+    def __init__(self, *, driver: str = "overlay2", backing_fs: str = "xfs") -> None:
         self.containers = FakeContainersApi()
         self.networks = FakeNetworksApi()
+        self._driver = driver
+        self._backing_fs = backing_fs
+
+    def info(self) -> dict:
+        return {"Driver": self._driver, "DriverStatus": [["Backing Filesystem", self._backing_fs]]}
 
 
 def _key(role: RuntimeRole = RuntimeRole.PREVIEW) -> RuntimeInstanceKey:
@@ -200,9 +207,9 @@ def test_ensure_instance_security_and_resource_spec(tmp_path) -> None:
 
 
 class _StorageOptRejectingContainers(FakeContainersApi):
-    """dockerd 不支持 storage-opt 的 driver(xfs 之外 / vfs)的 create 行为。"""
+    """不支持 storage-opt 的 dockerd:create 带 storage_opt 即以任意文案 500。"""
 
-    _MARKER = "--storage-opt is supported only for overlay over xfs with 'pquota' mount option"
+    _ERROR = "500 Server Error: filesystem does not support, or has not enabled quotas"
 
     def __init__(self) -> None:
         super().__init__()
@@ -211,7 +218,7 @@ class _StorageOptRejectingContainers(FakeContainersApi):
     def create(self, **kwargs) -> FakeContainer:
         self.specs.append(kwargs)
         if "storage_opt" in kwargs:
-            raise Exception(f"500 Server Error ({self._MARKER!r})")
+            raise Exception(self._ERROR)
         return super().create(**kwargs)
 
 
@@ -222,7 +229,7 @@ def test_ensure_instance_degrades_storage_opt_when_driver_rejects(tmp_path) -> N
         rt.client.containers = rejecting
 
         ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
-        # 首次带 storage_opt 被拒 → 同一 ensure 内摘 weight 重试成功
+        # 首次带 storage_opt 被拒 → 同一 ensure 内摘除重试成功(不依赖报错文案)
         assert ref.runtime_id is not None
         assert len(rejecting.specs) == 2
         assert "storage_opt" in rejecting.specs[0]
@@ -237,7 +244,88 @@ def test_ensure_instance_degrades_storage_opt_when_driver_rejects(tmp_path) -> N
     asyncio.run(run())
 
 
-def test_ensure_instance_omits_storage_opt_when_layer_size_disabled(tmp_path) -> None:
+def test_ensure_instance_skips_storage_opt_when_probe_sees_vfs(tmp_path) -> None:
+    """vfs driver 由 docker info 探测直接排除,连一次失败 create 都不付出。"""
+
+    async def run() -> None:
+        client = FakeDockerClient(driver="vfs")
+        rt = DockerAppRuntime(
+            client=client,
+            image="agentforge-app:latest",
+            model_proxy_network="agent-model",
+            model_proxy_url="http://172.22.0.1:8110",
+            model_proxy_default_model="agentforge-model",
+        )
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        assert ref.runtime_id is not None
+        assert client.containers.create_calls == 1  # 无重试
+        assert "storage_opt" not in client.containers.created_spec
+        assert rt._storage_opt_usable is False
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_skips_storage_opt_when_overlay_backing_is_overlayfs(tmp_path) -> None:
+    """overlay2 on overlayfs(DinD 常态)同为确定不支持组合。"""
+
+    async def run() -> None:
+        client = FakeDockerClient(driver="overlay2", backing_fs="overlayfs")
+        rt = DockerAppRuntime(
+            client=client,
+            image="agentforge-app:latest",
+            model_proxy_network="agent-model",
+            model_proxy_url="http://172.22.0.1:8110",
+            model_proxy_default_model="agentforge-model",
+        )
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        assert client.containers.create_calls == 1
+        assert "storage_opt" not in client.containers.created_spec
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_attempts_storage_opt_when_info_unavailable(tmp_path) -> None:
+    """info() 抛错(daemon 未就绪等)时不预判,按支持处理、盲重试兜底。"""
+
+    async def run() -> None:
+        rt = _runtime()
+        rejecting = _StorageOptRejectingContainers()
+        rt.client.containers = rejecting
+
+        def _boom() -> dict:
+            raise Exception("daemon not ready")
+
+        rt.client.info = _boom  # type: ignore[method-assign]
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        assert ref.runtime_id is not None
+        assert len(rejecting.specs) == 2  # 带 → 拒 → 摘除重试成功
+        assert rt._storage_opt_usable is False
+
+    asyncio.run(run())
+
+
+def test_create_failure_unrelated_to_storage_opt_does_not_degrade(tmp_path) -> None:
+    """带/不带 storage_opt 都失败(镜像缺失等):不降级,错误原样上抛。"""
+
+    async def run() -> None:
+        rt = _runtime()
+
+        class _AlwaysFail(FakeContainersApi):
+            def create(self, **kwargs) -> FakeContainer:
+                raise Exception("No such image: agentforge-app:latest")
+
+        rt.client.containers = _AlwaysFail()
+        try:
+            await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+            raise AssertionError("expected create to fail")
+        except Exception as error:
+            assert "No such image" in str(error)
+        assert rt._storage_opt_usable is True  # 未降级
+
+    asyncio.run(run())
+
+
+def test_ensure_instance_honors_empty_layer_size_as_explicit_off(tmp_path) -> None:
     async def run() -> None:
         rt = _runtime(default_layer_size="")
         await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
