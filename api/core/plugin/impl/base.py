@@ -44,7 +44,7 @@ from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 plugin_daemon_inner_api_baseurl = URL(str(dify_config.PLUGIN_DAEMON_URL))
 _plugin_daemon_timeout_config = cast(
     float | httpx.Timeout | None,
-    getattr(dify_config, "PLUGIN_DAEMON_TIMEOUT", 600.0),
+    dify_config.PLUGIN_DAEMON_TIMEOUT,
 )
 plugin_daemon_request_timeout: httpx.Timeout | None
 match _plugin_daemon_timeout_config:

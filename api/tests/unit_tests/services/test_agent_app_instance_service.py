@@ -15,11 +15,16 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node, NodeStatus
 from services.agent_app_instance_service import AgentAppInstanceService, AppliedConfigIdentity
+
+# Expected freshly-allocated paths derive from config (the single source of truth),
+# not a hardcoded default — the service resolves apps_root from AGENT_NODE_APPS_ROOT.
+_APPS_ROOT = dify_config.AGENT_NODE_APPS_ROOT
 
 
 @pytest.fixture
@@ -292,7 +297,7 @@ def test_create_instance_persists_ready_after_node_ensure(session_factory) -> No
     resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
     assert resolved.status == AppInstanceStatus.READY
     assert resolved.node_id == "node-a"
-    assert ensured == [(app_id, "node-a", f"/export/agent-apps/preview/{app_id}")]
+    assert ensured == [(app_id, "node-a", f"{_APPS_ROOT}/preview/{app_id}")]
 
 
 # --- agent-node-placement: binding-bound node resolution --------------------
@@ -356,8 +361,8 @@ def test_create_instance_allocates_non_overlapping_paths_by_role(session_factory
     preview = service.create_instance(app_id=app_id, tenant_id="t-1")
     published = service.create_instance(app_id=app_id, tenant_id="t-1", runtime_role=RuntimeRole.PUBLISHED)
 
-    assert preview.local_data_path == f"/export/agent-apps/preview/{app_id}"
-    assert published.local_data_path == f"/export/agent-apps/published/{app_id}"
+    assert preview.local_data_path == f"{_APPS_ROOT}/preview/{app_id}"
+    assert published.local_data_path == f"{_APPS_ROOT}/published/{app_id}"
     assert not preview.local_data_path.startswith(f"{published.local_data_path}/")
     assert not published.local_data_path.startswith(f"{preview.local_data_path}/")
     assert service.get_instance(app_id).runtime_role is RuntimeRole.PREVIEW
@@ -625,7 +630,7 @@ def test_create_instance_is_idempotent_on_repeat(session_factory) -> None:
     assert first.status == AppInstanceStatus.READY
     assert second.status == AppInstanceStatus.READY
     # The second call is a no-op: no duplicate node ensure, single row.
-    assert ensured == [(app_id, "node-a", f"/export/agent-apps/preview/{app_id}")]
+    assert ensured == [(app_id, "node-a", f"{_APPS_ROOT}/preview/{app_id}")]
     with session_factory() as session:
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
 
@@ -760,7 +765,7 @@ def test_refresh_config_provisions_when_no_instance_yet(session_factory) -> None
         (
             "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
             "node-a",
-            "/export/agent-apps/preview/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            f"{_APPS_ROOT}/preview/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
         )
     ]
 

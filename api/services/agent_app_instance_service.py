@@ -18,6 +18,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
 from libs.datetime_utils import naive_utc_now
@@ -116,7 +117,9 @@ class AgentAppInstanceService:
         node_ensure: Callable[[RuntimeLifecycleOperation], AppliedConfigIdentity | None] | None = None,
         node_recreate: Callable[[RuntimeLifecycleOperation], None] | None = None,
         node_cleanup: Callable[[RuntimeLifecycleOperation], None] | None = None,
-        apps_root: str = "/export/agent-apps",
+        # No hardcoded default: derive from config so AGENT_NODE_APPS_ROOT stays the single
+        # source of truth (worker passes it explicitly; resolve-only callers/tests may omit).
+        apps_root: str | None = None,
         clock: Callable[[], datetime] = naive_utc_now,
         initializing_lease: timedelta = _DEFAULT_INITIALIZING_LEASE,
         desired_fingerprint: Callable[[str, str, RuntimeRole], str | None] | None = None,
@@ -130,7 +133,7 @@ class AgentAppInstanceService:
         self._node_ensure = node_ensure
         self._node_recreate = node_recreate
         self._node_cleanup = node_cleanup
-        self._apps_root = apps_root.rstrip("/")
+        self._apps_root = (apps_root or dify_config.AGENT_NODE_APPS_ROOT).rstrip("/")
         self._clock = clock
         self._initializing_lease = initializing_lease
         self._desired_fingerprint = desired_fingerprint
