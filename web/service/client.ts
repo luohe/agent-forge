@@ -498,6 +498,20 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
                   context.client.invalidateQueries({
                     queryKey: consoleQuery.agent.get.key(),
                   })
+                  // The access-point section reads `has_published_config` from the
+                  // agent-detail query, and publish flips it. The roster list above
+                  // doesn't cover the detail query, so invalidate it too — otherwise
+                  // the access page keeps the pre-publish "unpublished" state until
+                  // the 5-minute staleTime elapses.
+                  context.client.invalidateQueries({
+                    queryKey: consoleQuery.agent.byAgentId.get.queryKey({
+                      input: {
+                        params: {
+                          agent_id: variables.params.agent_id,
+                        },
+                      },
+                    }),
+                  })
                 },
               },
             },
