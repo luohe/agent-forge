@@ -138,14 +138,14 @@ def _notify_node_destroy(
     runtime_role,
     instance_id: str,
     generation: int,
-    local_data_path: str,
 ) -> None:
     """Tell the bound node to tear down the App's container + local dir.
 
     Resolves the node's ``internal_url`` from the trusted ``nodes`` row (falling
     back to the configured default) and drives the sync ``NodeAgentClient`` — the
-    same worker→node pattern as provisioning's ``node_ensure``. Failures propagate
-    so the durable binding and trusted path remain available to the Celery retry.
+    same worker→node pattern as provisioning's ``node_ensure``. The node derives
+    its own data layout, so no path is sent. Failures propagate so the durable
+    binding remains available to the Celery retry.
     """
     from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
     from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
@@ -163,7 +163,6 @@ def _notify_node_destroy(
         RuntimeInstanceKey(app_id=app_id, role=runtime_role),
         instance_id=instance_id,
         generation=generation,
-        local_data_path=local_data_path,
     )
 
 
@@ -183,6 +182,11 @@ def _cleanup_agent_app_instances(service, *, tenant_id: str, app_id: str) -> Non
                     instance.runtime_role.value,
                     exc_info=True,
                 )
+        # Back off between passes: a transient node outage must not turn cleanup
+        # into a tight retry storm (the pre-fix failure mode was ~6ms between
+        # destroy attempts). Only the next pass benefits, so a trailing sleep on
+        # the non-converged path is harmless.
+        time.sleep(1)
 
     remaining = service.list_instances_for_app(app_id=app_id, tenant_id=tenant_id)
     if remaining:
@@ -207,7 +211,6 @@ def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
             operation.key.role,
             operation.instance_id,
             operation.generation,
-            operation.local_data_path,
         )
 
     service = AgentAppInstanceService(

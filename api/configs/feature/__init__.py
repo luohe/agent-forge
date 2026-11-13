@@ -1429,10 +1429,9 @@ class AgentNodeConfig(BaseSettings):
     AGENT_NODE_APPS_ROOT: str = Field(
         description=(
             "Root dir (inside the Node container) for App data: {root}/{runtime_role}/{app_id}/{workspace,claude}. "
-            "Shared worker<->node contract, MUST be identical on both sides: the worker computes each App's "
-            "local_data_path from it (create_agent_app_instance_task), while the node uses the same value as the "
-            "containment/validation root (http_surface._trusted_data_path) and disk-sampling root (sample_resources). "
-            "A mismatch makes the node reject provisioning (invalid_data_path)."
+            "The node derives each App's local_data_path itself from this root; the worker no longer sends a path "
+            "on the wire, so there is no cross-node value to match or reject. The console still writes the same "
+            "formula into the durable instance row for observability only."
         ),
         default="/export/agent-apps",
     )

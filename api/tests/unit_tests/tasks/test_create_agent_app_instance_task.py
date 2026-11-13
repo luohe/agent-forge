@@ -151,7 +151,6 @@ def _operation(*, is_current=lambda: True) -> RuntimeLifecycleOperation:
         tenant_id="tenant-9",
         node_id="node-a",
         generation=1,
-        local_data_path="/data/agent-apps/app-1",
         is_current=is_current,
     )
 

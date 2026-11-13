@@ -20,6 +20,7 @@ from core.agent_sdk.application.attachments.errors import (
 )
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRequest, RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -94,6 +95,8 @@ def upload_agent_attachment(request: RuntimeRequest, *, filename: str, media_typ
         raise InstanceInitializing("runtime instance is being provisioned")
     if instance.status == "maintenance":
         raise InstanceMaintenance("runtime instance is in maintenance mode")
+    if instance.status == "unavailable" and instance.fault_code:
+        raise InstanceConfigFault(f"runtime instance has a terminal fault: {instance.fault_code}")
     if instance.status not in {"ready", "running", "stopped"}:
         raise InstanceUnavailable("runtime instance is not serviceable")
     if not instance.node_id:
@@ -177,10 +180,13 @@ def _resolve_app_id(tenant_id: str, agent_id: str) -> str | None:
 
 
 def _queue_provision(app_id: str, runtime_role: RuntimeRole) -> None:
-    from tasks.create_agent_app_instance_task import create_agent_app_instance_task
+    from tasks.create_agent_app_instance_task import queue_agent_app_instance_refresh
 
     try:
-        create_agent_app_instance_task.delay(app_id, runtime_role.value)
+        # Provision shares the rebuild single-flight slot (decision 5): refresh_config
+        # internally delegates to create_instance when no serviceable row exists, so
+        # a cold provision is rate-limited the same way a rebuild is.
+        queue_agent_app_instance_refresh(app_id, runtime_role.value)
     except Exception:
         logger.exception("Failed to queue lazy provisioning for app %s (role %s)", app_id, runtime_role.value)
 

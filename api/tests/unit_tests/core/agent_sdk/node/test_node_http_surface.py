@@ -45,14 +45,12 @@ class FakeContainerManager:
 
         return _Ref()
 
-    async def destroy(self, key, *, instance_id=None, generation=None, expected_data_path=None):
+    async def destroy(self, key, *, instance_id=None, generation=None):
         from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 
         binding = self.bindings.get(key)
         if binding is None or binding[:2] != (instance_id, generation):
             return None
-        if expected_data_path is not None and expected_data_path != binding[2]:
-            raise RuntimeIdentityConflictError("path mismatch")
         self.destroyed.append((key, instance_id, generation))
         self.bindings.pop(key, None)
         if self._order_log is not None:
@@ -242,8 +240,12 @@ class FakeToolCaller:
 
 def _bind(manager: FakeContainerManager, tmp_root, *, app_id: str = "app-1", role=RuntimeRole.PREVIEW) -> None:
     key = RuntimeInstanceKey(app_id=app_id, role=role)
-    (tmp_root / app_id / "workspace").mkdir(parents=True, exist_ok=True)
-    manager.bindings[key] = ("instance-1", 3, str(tmp_root / app_id))
+    # The node derives each app's data dir as {apps_root}/{role}/{app_id}; the
+    # binding pre-seeds what a prior ensure would have recorded. The workspace
+    # subdir is created so the file store can lstat its root.
+    data_dir = tmp_root / role.value / app_id
+    (data_dir / "workspace").mkdir(parents=True, exist_ok=True)
+    manager.bindings[key] = ("instance-1", 3, str(data_dir))
 
 
 def _file_query(scope: str = "workspace", path: str | None = None) -> str:
@@ -412,12 +414,12 @@ def test_health_is_public_but_node_resources_require_bearer_before_routing(tmp_p
 
             missing = await client.post(
                 "/nodes/apps/app-1/roles/admin/ensure",
-                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+                json={"instance_id": "instance-1", "generation": 1},
             )
             invalid = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
                 headers={"Authorization": "Bearer wrong"},
-                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+                json={"instance_id": "instance-1", "generation": 1},
             )
             assert missing.status == 401
             assert invalid.status == 401
@@ -460,7 +462,7 @@ def test_invalid_runtime_role_is_rejected(tmp_path) -> None:
         try:
             response = await client.post(
                 "/nodes/apps/app-1/roles/admin/ensure",
-                json={"instance_id": "instance-1", "generation": 1, "local_data_path": str(tmp_path / "app-1")},
+                json={"instance_id": "instance-1", "generation": 1},
             )
             assert response.status == 400
             assert manager.ensured == []
@@ -475,8 +477,8 @@ def test_invalid_runtime_role_is_rejected(tmp_path) -> None:
 
 def test_files_work_without_running_container(tmp_path) -> None:
     async def run() -> None:
-        (tmp_path / "app-1" / "workspace").mkdir(parents=True)
-        (tmp_path / "app-1" / "workspace" / "session.json").write_text("{}")
+        (tmp_path / "preview" / "app-1" / "workspace").mkdir(parents=True)
+        (tmp_path / "preview" / "app-1" / "workspace" / "session.json").write_text("{}")
 
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
@@ -497,7 +499,10 @@ def test_files_work_without_running_container(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_destroy_cannot_remove_another_apps_bound_path(tmp_path) -> None:
+def test_destroy_removes_only_the_nodes_derived_path(tmp_path) -> None:
+    # The worker can no longer send a data path: the node derives it from
+    # {apps_root}/{role}/{app_id}. A stray local_data_path in the body is ignored,
+    # so a destroy can never be pointed at another app's directory.
     async def run() -> None:
         victim = tmp_path / "victim"
         victim.mkdir()
@@ -519,10 +524,12 @@ def test_destroy_cannot_remove_another_apps_bound_path(tmp_path) -> None:
                     "local_data_path": str(victim),
                 },
             )
-            assert response.status == 409
+            assert response.status == 200
             assert (victim / "keep.txt").read_text() == "safe"
-            assert manager.destroyed == []
-            assert RuntimeInstanceKey(app_id="attacker", role=RuntimeRole.PREVIEW) in manager.bindings
+            assert manager.destroyed == [
+                (RuntimeInstanceKey(app_id="attacker", role=RuntimeRole.PREVIEW), "instance-1", 3)
+            ]
+            assert RuntimeInstanceKey(app_id="attacker", role=RuntimeRole.PREVIEW) not in manager.bindings
         finally:
             await client.close()
 
@@ -571,7 +578,6 @@ def test_ensure_conflicting_instance_returns_409(tmp_path) -> None:
                 json={
                     "instance_id": "other-instance",
                     "generation": 0,
-                    "local_data_path": str(tmp_path / "app-1"),
                 },
             )
             assert response.status == 409
@@ -582,7 +588,10 @@ def test_ensure_conflicting_instance_returns_409(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_ensure_rejects_data_path_outside_configured_root(tmp_path) -> None:
+def test_ensure_derives_data_path_and_ignores_client_sent_path(tmp_path) -> None:
+    # The node owns its data layout: it derives {apps_root}/{role}/{app_id} itself
+    # and ignores any worker-sent local_data_path, so a skewed/outside path can no
+    # longer produce a containment rejection.
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         client = TestClient(
@@ -600,12 +609,50 @@ def test_ensure_rejects_data_path_outside_configured_root(tmp_path) -> None:
                     "local_data_path": str(tmp_path.parent / "outside"),
                 },
             )
-            assert response.status == 400
-            assert manager.ensured == []
+            assert response.status == 200
+            assert manager.ensured == [
+                (
+                    RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
+                    "instance-1",
+                    "node-a",
+                    str(tmp_path / "preview" / "app-1"),
+                    3,
+                )
+            ]
         finally:
             await client.close()
 
     asyncio.run(run())
+
+
+def test_derived_data_path_rejects_traversal_and_unsafe_app_id(tmp_path) -> None:
+    # app_id is an untrusted URL segment; the node must not let a crafted value
+    # ("..", separators) escape apps_root, or a later destroy's shutil.rmtree could
+    # remove the parent directory (regression vs. the old _trusted_data_path).
+    import json as _json
+
+    from aiohttp import web
+
+    app = web.Application()
+    app[http_surface._APPS_ROOT_KEY] = str(tmp_path)
+
+    class _Request:
+        def __init__(self, app):
+            self.app = app
+
+    for bad in ("..", ".", "", "a/b", "a\\b"):
+        key = RuntimeInstanceKey(app_id=bad, role=RuntimeRole.PREVIEW)
+        try:
+            http_surface._derived_data_path(_Request(app), key)
+        except web.HTTPBadRequest as error:
+            assert error.status == 400
+            assert _json.loads(error.text)["code"] == "invalid_data_path"
+        else:
+            raise AssertionError(f"app_id={bad!r} must be rejected")
+
+    # A normal id still resolves to {apps_root}/{role}/{app_id}.
+    key = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+    assert http_surface._derived_data_path(_Request(app), key) == str(tmp_path / "preview" / "app-1")
 
 
 def test_ensure_triggers_container_manager(tmp_path) -> None:
@@ -620,7 +667,7 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
         try:
             r = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
-                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "app-1")},
+                json={"instance_id": "instance-1", "generation": 3},
             )
             assert r.status == 200
             assert manager.ensured == [
@@ -628,7 +675,7 @@ def test_ensure_triggers_container_manager(tmp_path) -> None:
                     RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW),
                     "instance-1",
                     "node-a",
-                    str(tmp_path / "app-1"),
+                    str(tmp_path / "preview" / "app-1"),
                     3,
                 )
             ]
@@ -655,7 +702,6 @@ def test_ensure_forwards_runtime_env_from_body(tmp_path) -> None:
                 json={
                     "instance_id": "instance-1",
                     "generation": 3,
-                    "local_data_path": str(tmp_path / "app-1"),
                     "runtime_env": env,
                 },
             )
@@ -683,7 +729,6 @@ def test_ensure_rejects_any_unapproved_or_secret_runtime_env(tmp_path) -> None:
                     json={
                         "instance_id": "instance-1",
                         "generation": 3,
-                        "local_data_path": str(tmp_path / "app-1"),
                         "runtime_env": {name: "forbidden"},
                     },
                 )
@@ -707,7 +752,7 @@ def test_ensure_tolerates_empty_or_missing_body(tmp_path) -> None:
         try:
             r = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
-                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "app-1")},
+                json={"instance_id": "instance-1", "generation": 3},
             )
             assert r.status == 200
             assert manager.ensured_env == [None]
@@ -722,7 +767,7 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
         # Seed the app's local dir (workspace + claude) as if it had been provisioned.
-        app_dir = tmp_path / "app-1"
+        app_dir = tmp_path / "preview" / "app-1"
         (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
@@ -736,7 +781,7 @@ def test_destroy_removes_container_and_local_dir(tmp_path) -> None:
         try:
             r = await client.post(
                 "/nodes/apps/app-1/roles/preview/destroy",
-                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(app_dir)},
+                json={"instance_id": "instance-1", "generation": 3},
             )
             assert r.status == 200
             assert manager.destroyed == [
@@ -757,7 +802,7 @@ def test_recreate_removes_container_but_keeps_local_dir(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        app_dir = tmp_path / "app-1"
+        app_dir = tmp_path / "preview" / "app-1"
         (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
         (app_dir / "claude").mkdir(parents=True)
         (app_dir / "claude" / "session.jsonl").write_text("history")
@@ -859,7 +904,7 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
         try:
             r = await client.post(
                 "/nodes/apps/ghost-app/roles/preview/destroy",
-                json={"instance_id": "instance-1", "generation": 3, "local_data_path": str(tmp_path / "ghost-app")},
+                json={"instance_id": "instance-1", "generation": 3},
             )
             assert r.status == 200
             assert manager.destroyed == [
@@ -1266,7 +1311,7 @@ def test_attachment_upload_fences_runtime_and_returns_validated_metadata(tmp_pat
 
         def factory(key, data_path, scope):
             assert key == RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
-            assert data_path == str(tmp_path / "app-1")
+            assert data_path == str(tmp_path / "preview" / "app-1")
             assert (scope.tenant_id, scope.app_id, scope.runtime_role) == (
                 "tenant-1",
                 "app-1",
@@ -1323,7 +1368,7 @@ def test_attachment_upload_fences_runtime_and_returns_validated_metadata(tmp_pat
 
 def test_file_upload_writes_under_uploads(tmp_path) -> None:
     async def run() -> None:
-        (tmp_path / "app-1" / "workspace" / "uploads").mkdir(parents=True)
+        (tmp_path / "preview" / "app-1" / "workspace" / "uploads").mkdir(parents=True)
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
         client = TestClient(
@@ -1339,7 +1384,7 @@ def test_file_upload_writes_under_uploads(tmp_path) -> None:
             assert r.status == 200
             result = await r.json()
             assert result["name"] == "report.pdf"
-            assert (tmp_path / "app-1" / "workspace" / "uploads" / "report.pdf").read_bytes() == b"data"
+            assert (tmp_path / "preview" / "app-1" / "workspace" / "uploads" / "report.pdf").read_bytes() == b"data"
         finally:
             await client.close()
 
@@ -1480,7 +1525,7 @@ def test_workspace_upload_writes_requested_path_without_overwrite(tmp_path) -> N
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
         _bind(manager, tmp_path)
-        (tmp_path / "app-1" / "workspace" / "assets").mkdir()
+        (tmp_path / "preview" / "app-1" / "workspace" / "assets").mkdir()
         client = TestClient(
             TestServer(app),
             loop=asyncio.get_running_loop(),
@@ -1497,14 +1542,14 @@ def test_workspace_upload_writes_requested_path_without_overwrite(tmp_path) -> N
             response = await client.post(url, data=form)
             assert response.status == 200
             assert (await response.json())["path"] == "assets/report.txt"
-            assert (tmp_path / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
+            assert (tmp_path / "preview" / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
 
             duplicate = FormData()
             duplicate.add_field("file", b"replacement", filename="report.txt", content_type="text/plain")
             response = await client.post(url, data=duplicate)
             assert response.status == 409
             assert (await response.json())["code"] == "workspace_entry_exists"
-            assert (tmp_path / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
+            assert (tmp_path / "preview" / "app-1" / "workspace" / "assets" / "report.txt").read_bytes() == b"payload"
         finally:
             await client.close()
 
@@ -1552,7 +1597,7 @@ def test_workspace_configured_limit_applies_to_write_upload_metadata_and_raw(tmp
             assert oversized.status == 413
             assert await oversized.json() == {"code": "workspace_file_too_large"}
 
-            (tmp_path / "app-1" / "workspace" / "raw-too-large.bin").write_bytes(b"x" * (limit + 1))
+            (tmp_path / "preview" / "app-1" / "workspace" / "raw-too-large.bin").write_bytes(b"x" * (limit + 1))
             metadata = await client.get(f"{base}/file?{identity}&path=raw-too-large.bin")
             assert metadata.status == 200
             assert (await metadata.json())["editable"] is False
@@ -1643,7 +1688,7 @@ def test_workspace_routes_reject_stale_generation(tmp_path) -> None:
 
 def test_file_delete_removes_file(tmp_path) -> None:
     async def run() -> None:
-        wdir = tmp_path / "app-1" / "workspace"
+        wdir = tmp_path / "preview" / "app-1" / "workspace"
         wdir.mkdir(parents=True)
         (wdir / "x.txt").write_text("x")
         app, manager, _ = _make_app(tmp_path)

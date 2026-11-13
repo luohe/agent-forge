@@ -181,6 +181,7 @@ class InstanceBinding(BaseModel):
     applied_config_source_id: str | None = None
     applied_config_fingerprint: str | None = None
     local_data_path: str | None = None
+    fault_code: str | None = None
 
     @property
     def key(self) -> RuntimeInstanceKey:

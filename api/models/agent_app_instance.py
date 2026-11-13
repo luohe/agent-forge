@@ -160,6 +160,11 @@ class AgentAppInstance(DefaultFieldsMixin, Base):
     applied_config_source_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
     applied_config_source_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True)
     applied_config_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Terminal lifecycle fault observed from the node (e.g. a rejected lifecycle
+    # body / runtime env). Non-null marks the row permanently unserviceable until
+    # an explicit user action re-arms one attempt; retrying on its own cannot
+    # succeed. Cleared by claim_generation (explicit rebuild) or a READY transition.
+    fault_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class AgentAppNodeBinding(Base):

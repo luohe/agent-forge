@@ -31,6 +31,16 @@ class InstanceUnavailable(SessionRuntimeError):  # noqa: N818
     """The instance cannot currently serve runtime requests."""
 
 
+class InstanceConfigFault(SessionRuntimeError):  # noqa: N818
+    """The instance is permanently unserviceable due to a terminal lifecycle fault.
+
+    Distinct from ``InstanceUnavailable``: the node permanently rejected the
+    lifecycle request, so retrying cannot succeed until the deployment is fixed.
+    Only an explicit user action (config save / publish / manual restart) re-arms
+    one attempt. The UI maps this to a terminal failure notice, not a spinner.
+    """
+
+
 class UnsupportedRuntimeCommand(SessionRuntimeError):  # noqa: N818
     """The requested command is outside the currently supported capability set."""
 

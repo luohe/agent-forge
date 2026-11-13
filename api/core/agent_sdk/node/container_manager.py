@@ -104,8 +104,6 @@ class ContainerManager:
 
             existing = None if replaced_existing else await self._index.find(key, instance_id, generation)
             if existing is not None:
-                if existing.data_path != data_path:
-                    raise RuntimeIdentityConflictError(f"runtime path mismatch for {key.app_id}/{key.role.value}")
                 ref = RuntimeRef(runtime_backend="docker", runtime_id=existing.runtime_id)
                 self._refs[key] = _GenerationRef(
                     ref=ref, instance_id=instance_id, generation=generation, data_path=data_path
@@ -167,7 +165,6 @@ class ContainerManager:
         *,
         instance_id: str | None = None,
         generation: int | None = None,
-        expected_data_path: str | None = None,
     ) -> str | None:
         async with self._lock_for(key):
             cached = self._refs.get(key)
@@ -188,8 +185,6 @@ class ContainerManager:
                 return
             if generation is not None and cached.generation > generation:
                 return
-            if expected_data_path is not None and cached.data_path != expected_data_path:
-                raise RuntimeIdentityConflictError(f"runtime path mismatch for {key.app_id}/{key.role.value}")
             if (
                 indexed := await self._index.find(key, cached.instance_id, cached.generation)
             ) is None or indexed.runtime_id != cached.ref.runtime_id:

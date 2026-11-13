@@ -21,10 +21,23 @@ from typing import Any
 
 import httpx
 
-from core.agent_sdk.exceptions import RunnerContainerGone
+from core.agent_sdk.exceptions import NodeConfigFault, NodeStaleOperation, RunnerContainerGone
 from core.helper.http_client_pooling import get_pooled_http_client
 
 logger = logging.getLogger(__name__)
+
+# Lifecycle endpoint suffixes whose node error codes classify lifecycle faults.
+_LIFECYCLE_PATH_SUFFIXES = ("/ensure", "/destroy", "/recreate")
+# Permanent 400s: retrying cannot succeed until the deployment is fixed.
+_CONFIG_FAULT_CODES = frozenset(
+    {"invalid_lifecycle_body", "forbidden_runtime_env", "invalid_runtime_role", "invalid_data_path"}
+)
+# 409s that mean "superseded or unknown": the operation is a no-op, not a failure.
+# ``runner_container_gone`` is translated separately (physical fact) and
+# ``runner_starting`` is transient cold-start protection — neither maps here.
+# Note: 401/403 (control-token mismatch) are deployment config errors but stay
+# transient (bounded by the task's max_retries) — no dedicated class, by design.
+_STALE_OPERATION_CODES = frozenset({"runtime_identity_conflict", "stale_runtime_instance"})
 
 # A message turn can idle between SSE deltas while the model thinks, so the read
 # timeout is derived from the application Run deadline plus a shutdown buffer.
@@ -191,6 +204,7 @@ class NodeHttpTransport:
     def post(self, url: str, json: dict[str, Any]) -> dict[str, Any]:
         response = self._client.post(url, json=json, headers=self._headers)
         _raise_container_gone_if_signalled(response)
+        _raise_lifecycle_fault_if_signalled(response, url)
         response.raise_for_status()
         return response.json()
 
@@ -270,3 +284,26 @@ def _raise_container_gone_if_signalled(response: httpx.Response) -> None:
         return
     if code == RunnerContainerGone.code:
         raise RunnerContainerGone(response.request.url.path if response.request else "")
+
+
+def _raise_lifecycle_fault_if_signalled(response: httpx.Response, url: str) -> None:
+    """Translate node lifecycle rejections (ensure/destroy/recreate) into domain faults.
+
+    Only lifecycle endpoints classify: other console POSTs (messages/stop/set_model/
+    workspace…) carry their own 400/409 codes and must keep raising the raw
+    ``HTTPStatusError``. ``runner_container_gone`` was already checked first, so a
+    surviving 409 here is either a superseded operation or an unknown instance.
+    """
+    if response.status_code not in (400, 409) or not url.endswith(_LIFECYCLE_PATH_SUFFIXES):
+        return
+    try:
+        code = response.json().get("code")
+    except Exception:
+        return
+    if not isinstance(code, str):
+        return
+    path = response.request.url.path if response.request else ""
+    if code in _CONFIG_FAULT_CODES:
+        raise NodeConfigFault(code, path)
+    if code in _STALE_OPERATION_CODES:
+        raise NodeStaleOperation(code, path)

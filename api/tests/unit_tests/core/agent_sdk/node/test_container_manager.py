@@ -359,7 +359,7 @@ def test_cache_empty_but_other_identity_container_fails_closed() -> None:
     asyncio.run(run())
 
 
-def test_destroy_path_mismatch_does_not_remove_container() -> None:
+def test_destroy_instance_id_mismatch_does_not_remove_container() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
         index = FakeContainerIndex()
@@ -373,13 +373,11 @@ def test_destroy_path_mismatch_does_not_remove_container() -> None:
             data_path="/data/preview/app-1",
         )
 
-        with pytest.raises(RuntimeIdentityConflictError):
-            await manager.destroy(
-                _key(),
-                instance_id="instance-1",
-                generation=3,
-                expected_data_path="/data/victim",
-            )
+        # The worker no longer sends a path on the wire — the node derives its own
+        # {apps_root}/{role}/{app_id} layout, so the cross-instance fence is the
+        # instance_id, not a matched path: a destroy under a different instance_id
+        # must not touch the bound container.
+        await manager.destroy(_key(), instance_id="instance-other", generation=3)
 
         assert runtime.destroyed == []
         assert manager._refs[_key()].ref == ref

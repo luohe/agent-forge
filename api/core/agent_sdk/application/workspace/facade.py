@@ -4,6 +4,7 @@ from typing import Any
 
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRequest
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -126,7 +127,11 @@ class AgentWorkspaceFacade:
         if instance.status == "maintenance":
             if not allow_maintenance:
                 raise InstanceMaintenance("workspace is read-only during maintenance")
-        elif instance.status in {"unavailable", "deleting"}:
+        elif instance.status == "unavailable":
+            if instance.fault_code:
+                raise InstanceConfigFault(f"workspace instance has a terminal fault: {instance.fault_code}")
+            raise InstanceUnavailable("workspace node is unavailable")
+        elif instance.status == "deleting":
             raise InstanceUnavailable("workspace node is unavailable")
         elif instance.status == "initializing":
             raise InstanceInitializing("workspace instance is still initializing")

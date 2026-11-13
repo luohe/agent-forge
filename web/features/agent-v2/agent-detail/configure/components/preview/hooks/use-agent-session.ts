@@ -103,6 +103,7 @@ export type UseAgentSessionResult = {
 
 const INSTANCE_FAULT_STATUS: Record<string, PreviewInstanceStatus> = {
   app_instance_unavailable: 'unavailable',
+  app_instance_config_fault: 'unavailable',
   app_instance_maintenance: 'maintenance',
   app_instance_initializing: 'initializing',
 }
@@ -483,7 +484,11 @@ export function useAgentSession({
       // Re-arm the detail probe: it stopped polling once the session was ready,
       // so a mid-session loss needs an explicit restart to poll back to ready.
       setReprobeNonce((n) => n + 1)
-    } else if (code === 'app_instance_unavailable' || code === 'unavailable')
+    } else if (
+      code === 'app_instance_unavailable' ||
+      code === 'app_instance_config_fault' ||
+      code === 'unavailable'
+    )
       setInstanceStatus('unavailable')
     else if (code === 'app_instance_maintenance') setInstanceStatus('maintenance')
     else {

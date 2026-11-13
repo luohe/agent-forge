@@ -47,6 +47,7 @@ async function workspaceLoadError(error: unknown): Promise<WorkspaceLoadError> {
     .catch(() => ({}))) as { code?: unknown }
   if (body.code === 'app_instance_initializing') return 'initializing'
   if (body.code === 'app_instance_unavailable') return 'unavailable'
+  if (body.code === 'app_instance_config_fault') return 'unavailable'
   return 'generic'
 }
 

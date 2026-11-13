@@ -219,13 +219,13 @@ def test_stop_posts_control_call() -> None:
 def test_ensure_posts_to_ensure_endpoint() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.ensure(_key(), instance_id="instance-1", generation=3, local_data_path="/data/preview/app-1")
+    result = client.ensure(_key(), instance_id="instance-1", generation=3)
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/ensure")
+    # local_data_path is no longer sent: the node derives its own data layout.
     assert transport.posted[0][1] == {
         "instance_id": "instance-1",
         "generation": 3,
-        "local_data_path": "/data/preview/app-1",
     }
 
 
@@ -237,7 +237,6 @@ def test_ensure_forwards_runtime_env_in_body() -> None:
         _key(),
         instance_id="instance-1",
         generation=3,
-        local_data_path="/data/preview/app-1",
         runtime_env=env,
     )
     assert result == {"accepted": True}
@@ -245,7 +244,6 @@ def test_ensure_forwards_runtime_env_in_body() -> None:
     assert transport.posted[0][1] == {
         "instance_id": "instance-1",
         "generation": 3,
-        "local_data_path": "/data/preview/app-1",
         "runtime_env": env,
     }
 
@@ -253,13 +251,12 @@ def test_ensure_forwards_runtime_env_in_body() -> None:
 def test_destroy_posts_to_destroy_endpoint() -> None:
     transport = FakeTransport()
     client = _client(transport)
-    result = client.destroy(_key(), instance_id="instance-1", generation=3, local_data_path="/data/preview/app-1")
+    result = client.destroy(_key(), instance_id="instance-1", generation=3)
     assert result == {"accepted": True}
     assert transport.posted[0][0].endswith("/nodes/apps/app-1/roles/preview/destroy")
     assert transport.posted[0][1] == {
         "instance_id": "instance-1",
         "generation": 3,
-        "local_data_path": "/data/preview/app-1",
     }
 
 

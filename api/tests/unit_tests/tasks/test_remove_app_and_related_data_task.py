@@ -136,7 +136,7 @@ class TestDeleteAgentAppInstance:
 
         events: list[str] = []
 
-        def fake_notify(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
+        def fake_notify(node_id, app_id, runtime_role, instance_id, generation) -> None:
             # Row must still exist when the node is notified (ordering guarantee).
             with factory() as session:
                 still_present = session.query(AgentAppInstance).filter_by(app_id="app-1").count()
@@ -170,8 +170,8 @@ class TestDeleteAgentAppInstance:
         monkeypatch.setattr("extensions.ext_redis.redis_client", redis)
         notified: list[tuple] = []
 
-        def fake_notify(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
-            notified.append((node_id, runtime_role, instance_id, generation, local_data_path))
+        def fake_notify(node_id, app_id, runtime_role, instance_id, generation) -> None:
+            notified.append((node_id, runtime_role, instance_id, generation))
             if runtime_role is RuntimeRole.PREVIEW:
                 raise RuntimeError("preview node unavailable")
 
@@ -232,7 +232,7 @@ asyncio.run(main())
         monkeypatch.setattr("extensions.ext_redis.redis_client", MagicMock())
         inserted = False
 
-        def fake_notify(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
+        def fake_notify(node_id, app_id, runtime_role, instance_id, generation) -> None:
             nonlocal inserted
             if not inserted:
                 inserted = True
@@ -302,7 +302,7 @@ asyncio.run(main())
         redis = MagicMock()
         monkeypatch.setattr("extensions.ext_redis.redis_client", redis)
 
-        def boom(node_id, app_id, runtime_role, instance_id, generation, local_data_path) -> None:
+        def boom(node_id, app_id, runtime_role, instance_id, generation) -> None:
             raise RuntimeError("node unreachable")
 
         monkeypatch.setattr(task_module, "_notify_node_destroy", boom)

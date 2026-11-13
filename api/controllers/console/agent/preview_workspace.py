@@ -31,6 +31,7 @@ from controllers.common.fields import BinaryFileResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    AppInstanceConfigFaultHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
@@ -52,6 +53,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeRole,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -122,6 +124,8 @@ def _translate_workspace_fault(call: Callable[[], Any]) -> Any:
         return call()
     except RuntimeTargetNotFound as error:
         raise NotFound("Agent not found") from error
+    except InstanceConfigFault as error:
+        raise AppInstanceConfigFaultHTTPError() from error
     except InstanceInitializing as error:
         raise AppInstanceInitializingHTTPError() from error
     except InstanceMaintenance as error:

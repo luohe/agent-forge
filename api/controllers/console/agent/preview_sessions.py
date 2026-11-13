@@ -33,6 +33,7 @@ from controllers.common.fields import BinaryFileResponse, EventStreamResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    AppInstanceConfigFaultHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
@@ -75,6 +76,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     ApprovalAuthorityTransferred,
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -226,6 +228,8 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         return call()
     except RuntimeTargetNotFound as exc:
         raise NotFound("Agent not found") from exc
+    except InstanceConfigFault as exc:
+        raise AppInstanceConfigFaultHTTPError() from exc
     except InstanceInitializing as exc:
         raise AppInstanceInitializingHTTPError() from exc
     except InstanceMaintenance as exc:

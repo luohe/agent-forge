@@ -13,6 +13,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeRole,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -113,7 +114,7 @@ def _identity() -> ResolvedRuntimeIdentity:
     )
 
 
-def _instance(status: str = "ready") -> InstanceBinding:
+def _instance(status: str = "ready", fault_code: str | None = None) -> InstanceBinding:
     return InstanceBinding(
         instance_id="instance-1",
         app_id="app-1",
@@ -123,12 +124,13 @@ def _instance(status: str = "ready") -> InstanceBinding:
         status=status,
         generation=7,
         local_data_path="/data/app-1",
+        fault_code=fault_code,
     )
 
 
-def _facade(status: str = "ready", *, instance=True):
+def _facade(status: str = "ready", *, instance=True, fault_code: str | None = None):
     gateway = FakeGateway()
-    instances = FakeInstances(_instance(status) if instance else None)
+    instances = FakeInstances(_instance(status, fault_code) if instance else None)
     facade = AgentWorkspaceFacade(
         resolver=FakeResolver(_identity()),
         instances=instances,
@@ -210,6 +212,18 @@ def test_unavailable_instance_does_not_rebuild_runner(status: str) -> None:
     facade, _, instances = _facade(status)
 
     with pytest.raises(InstanceUnavailable):
+        facade.list_dir(_request(), WorkspacePath.root())
+
+    assert instances.provisioned == []
+
+
+def test_unavailable_instance_with_fault_code_is_terminal() -> None:
+    # A terminal fault (node permanently rejected a lifecycle request) must surface
+    # as InstanceConfigFault, not a retryable InstanceUnavailable, so the workspace
+    # UI shows a "needs repair" notice instead of a temporary-unavailable spinner.
+    facade, _, instances = _facade("unavailable", fault_code="invalid_data_path")
+
+    with pytest.raises(InstanceConfigFault):
         facade.list_dir(_request(), WorkspacePath.root())
 
     assert instances.provisioned == []

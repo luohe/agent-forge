@@ -20,6 +20,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
 )
 from core.agent_sdk.application.session_runtime.errors import (
     ApprovalAuthorityTransferred,
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -147,6 +148,11 @@ class AgentSessionRuntimeFacade:
             return self._empty_detail(identity, session_id, instance.status)
         if instance.status not in _SERVICEABLE_STATUSES:
             if instance.status == "unavailable":
+                if instance.fault_code:
+                    # Terminal fault: the detail probe must show unavailable, NOT
+                    # trigger a rebuild — a rebuild would clear the fault and re-land
+                    # it, resuming the 2s probe loop.
+                    return self._empty_detail(identity, session_id, "unavailable")
                 self._instances.request_rebuild(identity)
             return self._empty_detail(identity, session_id, "initializing")
         self._maybe_refresh_on_drift(identity, instance)
@@ -363,6 +369,10 @@ class AgentSessionRuntimeFacade:
         if instance.status == "maintenance":
             raise InstanceMaintenance("runtime instance is in maintenance mode")
         if instance.status == "unavailable":
+            if instance.fault_code:
+                raise InstanceConfigFault(
+                    f"runtime instance has a terminal fault: {instance.fault_code}"
+                )
             self._instances.request_rebuild(identity)
             raise InstanceInitializing("runtime instance is being rebuilt")
         if instance.status not in _SERVICEABLE_STATUSES:

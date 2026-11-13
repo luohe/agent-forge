@@ -10,6 +10,7 @@ from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from controllers.console.agent.error import (
+    AppInstanceConfigFaultHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
@@ -20,7 +21,12 @@ from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
-from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import (
+    AppInstanceConfigFault,
+    AppInstanceInitializing,
+    AppInstanceMaintenance,
+    AppInstanceUnavailable,
+)
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from models import Account
@@ -42,6 +48,8 @@ def upload_preview_file(*, current_user: Account, agent_id: UUID) -> tuple[dict[
             runtime_role=RuntimeRole.PREVIEW,
             require_serviceable=True,
         )
+    except AppInstanceConfigFault as exc:
+        raise AppInstanceConfigFaultHTTPError() from exc
     except AppInstanceUnavailable as exc:
         raise AppInstanceUnavailableHTTPError() from exc
     except AppInstanceMaintenance as exc:

@@ -68,6 +68,19 @@ class AppInstanceUnavailable(AppInstanceError):  # noqa: N818
     code = "app_instance_unavailable"
 
 
+class AppInstanceConfigFault(AppInstanceError):  # noqa: N818
+    """The bound node permanently rejected the lifecycle request (HTTP 409).
+
+    The instance row carries a terminal ``fault_code`` (the node rejected the
+    lifecycle body or runtime env). Retrying cannot succeed until the deployment
+    is fixed; only an explicit user action (config save / publish / manual
+    restart) re-arms one attempt. Distinct from ``AppInstanceUnavailable`` so the
+    UI can show a terminal failure notice instead of a starting spinner.
+    """
+
+    code = "app_instance_config_fault"
+
+
 class AppInstanceMaintenance(AppInstanceError):  # noqa: N818
     """Over-quota maintenance mode; only file deletion is allowed (HTTP 409)."""
 
@@ -110,3 +123,36 @@ class RunnerContainerGone(AgentSDKError):  # noqa: N818
     """
 
     code = "runner_container_gone"
+
+
+class NodeLifecycleFault(AgentSDKError):
+    """Base for Node Agent lifecycle endpoint (ensure/destroy/recreate) rejections.
+
+    Raised by ``NodeAgentClient``/``NodeHttpTransport`` after translating the
+    node's stable wire ``code``, so lifecycle callers can tell permanent faults
+    and superseded operations apart from transient ones (network, 5xx,
+    ``runner_starting``) which keep their original retry semantics.
+    """
+
+    def __init__(self, code: str, path: str = "") -> None:
+        super().__init__(f"node lifecycle rejected ({code}) {path}".rstrip())
+        self.code = code
+        self.path = path
+
+
+class NodeConfigFault(NodeLifecycleFault):  # noqa: N818
+    """Permanent node-side rejection; retrying cannot succeed until the deployment is fixed.
+
+    Wire sources: 400 ``invalid_lifecycle_body`` / ``forbidden_runtime_env`` /
+    ``invalid_runtime_role`` / ``invalid_data_path`` (legacy code, mapped so a
+    stale node during lockstep deploy still classifies correctly).
+    """
+
+
+class NodeStaleOperation(NodeLifecycleFault):  # noqa: N818
+    """The target instance is superseded or unknown server-side; the operation is a no-op.
+
+    Wire sources: 409 ``runtime_identity_conflict`` / ``stale_runtime_instance``.
+    For ensure this means another generation won the race; for destroy/cleanup it
+    means there is nothing left on the node to remove.
+    """

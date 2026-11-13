@@ -105,6 +105,7 @@ const WORKSPACE_ERROR_MESSAGE_KEYS = {
   app_instance_initializing: 'agentDetail.configure.workspaceFiles.errorInitializing',
   app_instance_maintenance: 'agentDetail.configure.workspaceFiles.errorReadonly',
   app_instance_unavailable: 'agentDetail.configure.workspaceFiles.errorUnavailable',
+  app_instance_config_fault: 'agentDetail.configure.workspaceFiles.errorUnavailable',
   workspace_entry_exists: 'agentDetail.configure.workspaceFiles.errorEntryExists',
   workspace_entry_type_conflict: 'agentDetail.configure.workspaceFiles.errorTypeConflict',
   workspace_operation_too_large: 'agentDetail.configure.workspaceFiles.errorTooLarge',

@@ -88,7 +88,6 @@ class _ContainerManagerLike(Protocol):
         *,
         instance_id: str | None = None,
         generation: int | None = None,
-        expected_data_path: str | None = None,
     ) -> str | None: ...
     async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
 
@@ -269,9 +268,7 @@ def _is_forbidden_runtime_env(name: str) -> bool:
     return normalized not in _ALLOWED_RUNTIME_ENV
 
 
-async def _lifecycle_body(
-    request: web.Request, *, require_path: bool
-) -> tuple[str, int, str | None, dict[str, str] | None]:
+async def _lifecycle_body(request: web.Request) -> tuple[str, int, dict[str, str] | None]:
     try:
         body = await request.json()
     except (ValueError, json.JSONDecodeError) as error:
@@ -284,9 +281,6 @@ async def _lifecycle_body(
         or not isinstance(body.get("generation"), int)
     ):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
-    path = body.get("local_data_path")
-    if require_path and (not isinstance(path, str) or not path):
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
     runtime_env = body.get("runtime_env")
     if runtime_env is not None and (
         not isinstance(runtime_env, dict)
@@ -296,26 +290,41 @@ async def _lifecycle_body(
     normalized_env = dict(runtime_env) if runtime_env else None
     if normalized_env and any(_is_forbidden_runtime_env(name) for name in normalized_env):
         raise web.HTTPBadRequest(text=json.dumps({"code": "forbidden_runtime_env"}), content_type="application/json")
-    return body["instance_id"], body["generation"], _trusted_data_path(request, path), normalized_env
+    return body["instance_id"], body["generation"], normalized_env
 
 
-def _trusted_data_path(request: web.Request, value: object) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
-    root = Path(request.app[_APPS_ROOT_KEY]).resolve()
-    path = Path(value).resolve()
-    if path == root or root not in path.parents:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
-    return str(path)
+def _derived_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
+    """The node owns its data layout: derive the role's path from its own apps_root.
+
+    The worker no longer sends ``local_data_path`` — the node lays out
+    ``{apps_root}/{runtime_role}/{app_id}`` itself, so a root/role skew between
+    console and node can never produce a containment rejection. The value is
+    passed to the container runtime as the bind-mount source and recorded by the
+    container index, which later resolve paths for runtime/file routes.
+
+    ``app_id`` is an untrusted URL path segment, so it is validated as a safe leaf
+    name before joining: ``.``/``..``/separators are rejected, and the real path
+    must stay under apps_root. Otherwise a crafted id could make ensure mount, and
+    a later destroy ``rmtree``, a path above the app dir (regression vs. the old
+    ``_trusted_data_path`` containment).
+    """
+    if key.app_id in {"", ".", ".."} or "/" in key.app_id or "\\" in key.app_id:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
+        )
+    root = Path(os.path.realpath(request.app[_APPS_ROOT_KEY]))
+    candidate = Path(os.path.realpath(root / key.role.value / key.app_id))
+    if candidate != root and root not in candidate.parents:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
+        )
+    return str(candidate)
 
 
 async def _ensure(request: web.Request) -> web.Response:
     key = _key(request)
-    instance_id, generation, data_path, runtime_env = await _lifecycle_body(request, require_path=True)
-    if data_path is None:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_lifecycle_body"}), content_type="application/json")
+    instance_id, generation, runtime_env = await _lifecycle_body(request)
+    data_path = _derived_data_path(request, key)
     manager = _manager(request.app)
     try:
         await manager.ensure(
@@ -335,14 +344,13 @@ async def _ensure(request: web.Request) -> web.Response:
 
 async def _destroy(request: web.Request) -> web.Response:
     key = _key(request)
-    instance_id, generation, data_path, _ = await _lifecycle_body(request, require_path=True)
+    instance_id, generation, _ = await _lifecycle_body(request)
     manager = _manager(request.app)
     try:
         trusted_data_path = await manager.destroy(
             key,
             instance_id=instance_id,
             generation=generation,
-            expected_data_path=data_path,
         )
     except RuntimeIdentityConflictError as error:
         raise web.HTTPConflict(
@@ -359,7 +367,7 @@ async def _destroy(request: web.Request) -> web.Response:
 
 async def _recreate(request: web.Request) -> web.Response:
     key = _key(request)
-    instance_id, generation, _, _ = await _lifecycle_body(request, require_path=False)
+    instance_id, generation, _ = await _lifecycle_body(request)
     manager = _manager(request.app)
     proxy = _proxy(request.app)
     try:

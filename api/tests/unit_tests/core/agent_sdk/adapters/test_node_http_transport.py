@@ -353,3 +353,56 @@ def test_stream_post_closes_response_after_consumption() -> None:
     transport = NodeHttpTransport(control_token="control-secret", client=_client(handler))
     assert b"".join(transport.stream_post("http://node/x", {})) == b"data: {}\n\n"
     assert b"".join(transport.stream_post("http://node/y", {})) == b"data: {}\n\n"
+
+
+# --- lifecycle fault classification (wire code → domain exception) ----------
+
+
+def _lifecycle_response(status: int, code: str, path: str) -> httpx.Response:
+    return httpx.Response(status, json={"code": code}, request=httpx.Request("POST", f"http://node{path}"))
+
+
+def test_lifecycle_fault_config_codes_raise_node_config_fault() -> None:
+    from core.agent_sdk.adapters.node_http_transport import _raise_lifecycle_fault_if_signalled
+    from core.agent_sdk.exceptions import NodeConfigFault
+
+    for code in ("invalid_lifecycle_body", "forbidden_runtime_env", "invalid_runtime_role", "invalid_data_path"):
+        url = "http://node/nodes/apps/a/roles/preview/ensure"
+        response = _lifecycle_response(400, code, "/nodes/apps/a/roles/preview/ensure")
+        with pytest.raises(NodeConfigFault) as excinfo:
+            _raise_lifecycle_fault_if_signalled(response, url)
+        assert excinfo.value.code == code
+        assert excinfo.value.path == "/nodes/apps/a/roles/preview/ensure"
+
+
+def test_lifecycle_fault_stale_codes_raise_node_stale_operation() -> None:
+    from core.agent_sdk.adapters.node_http_transport import _raise_lifecycle_fault_if_signalled
+    from core.agent_sdk.exceptions import NodeStaleOperation
+
+    for code in ("runtime_identity_conflict", "stale_runtime_instance"):
+        url = "http://node/nodes/apps/a/roles/preview/destroy"
+        response = _lifecycle_response(409, code, "/nodes/apps/a/roles/preview/destroy")
+        with pytest.raises(NodeStaleOperation) as excinfo:
+            _raise_lifecycle_fault_if_signalled(response, url)
+        assert excinfo.value.code == code
+
+
+def test_lifecycle_fault_ignores_non_lifecycle_path_and_unknown_codes() -> None:
+    from core.agent_sdk.adapters.node_http_transport import _raise_lifecycle_fault_if_signalled
+
+    # A config-fault code on a NON-lifecycle path (messages/workspace) must not
+    # classify — those carry their own 400/409 semantics.
+    response = _lifecycle_response(400, "invalid_data_path", "/nodes/apps/a/sessions/s/messages")
+    assert _raise_lifecycle_fault_if_signalled(response, "http://node/nodes/apps/a/sessions/s/messages") is None
+
+    # A 409 that is neither stale nor config-fault (transient) must not classify.
+    response = _lifecycle_response(409, "app_instance_unavailable", "/nodes/apps/a/roles/preview/ensure")
+    assert _raise_lifecycle_fault_if_signalled(response, "http://node/nodes/apps/a/roles/preview/ensure") is None
+
+    # Non-400/409 statuses (transient 5xx, runner_starting) must not classify.
+    response = _lifecycle_response(500, "invalid_data_path", "/nodes/apps/a/roles/preview/ensure")
+    assert _raise_lifecycle_fault_if_signalled(response, "http://node/nodes/apps/a/roles/preview/ensure") is None
+
+    # A non-JSON or code-less 409 body must not classify (stays a raw HTTPStatusError).
+    response = httpx.Response(409, request=httpx.Request("POST", "http://node/nodes/apps/a/roles/preview/ensure"))
+    assert _raise_lifecycle_fault_if_signalled(response, "http://node/nodes/apps/a/roles/preview/ensure") is None

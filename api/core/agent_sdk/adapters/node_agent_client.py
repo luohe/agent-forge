@@ -116,13 +116,13 @@ class NodeAgentClient:
         *,
         instance_id: str,
         generation: int,
-        local_data_path: str,
         runtime_env: dict[str, str] | None = None,
     ) -> dict[str, Any]:
+        # The node derives its own data layout ({apps_root}/{role}/{app_id});
+        # the console no longer sends local_data_path over the wire.
         body: dict[str, Any] = {
             "instance_id": instance_id,
             "generation": generation,
-            "local_data_path": local_data_path,
         }
         if runtime_env:
             body["runtime_env"] = runtime_env
@@ -134,11 +134,10 @@ class NodeAgentClient:
         *,
         instance_id: str,
         generation: int,
-        local_data_path: str,
     ) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, "/destroy"),
-            {"instance_id": instance_id, "generation": generation, "local_data_path": local_data_path},
+            {"instance_id": instance_id, "generation": generation},
         )
 
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:

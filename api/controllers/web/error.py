@@ -39,6 +39,12 @@ class AppInstanceUnavailableHTTPError(BaseHTTPException):
     code = 409
 
 
+class AppInstanceConfigFaultHTTPError(BaseHTTPException):
+    error_code = "app_instance_config_fault"
+    description = "The bound node permanently rejected the lifecycle request; the instance cannot start until the deployment is fixed."
+    code = 409
+
+
 class AppInstanceMaintenanceHTTPError(BaseHTTPException):
     error_code = "app_instance_maintenance"
     description = "The App is in over-quota maintenance mode; only file deletion is allowed."

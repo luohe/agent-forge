@@ -30,6 +30,7 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.web import web_ns
 from controllers.web.agent_workspace_audit import emit_published_workspace_mutation
 from controllers.web.error import (
+    AppInstanceConfigFaultHTTPError,
     AppInstanceInitializingHTTPError,
     AppInstanceMaintenanceHTTPError,
     AppInstanceUnavailableHTTPError,
@@ -48,6 +49,7 @@ from controllers.web.wraps import WebApiResource
 from core.agent_sdk.application.session_runtime.contracts import RuntimePrincipal, RuntimeRequest, RuntimeRole
 from core.agent_sdk.application.session_runtime.errors import (
     AgentNotPublished,
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -119,6 +121,8 @@ def _translate_workspace_fault(call: Callable[[], Any]) -> Any:
         return call()
     except (RuntimeTargetNotFound, AgentNotPublished) as error:
         raise NotFound("Agent not found") from error
+    except InstanceConfigFault as error:
+        raise AppInstanceConfigFaultHTTPError() from error
     except InstanceInitializing as error:
         raise AppInstanceInitializingHTTPError() from error
     except InstanceMaintenance as error:

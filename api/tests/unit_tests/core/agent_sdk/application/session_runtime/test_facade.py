@@ -17,6 +17,7 @@ from core.agent_sdk.application.session_runtime.contracts import (
     StopTarget,
 )
 from core.agent_sdk.application.session_runtime.errors import (
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     PublishedRuntimeUnsupported,
@@ -73,6 +74,7 @@ def _instance(
     generation: int = 3,
     *,
     applied_config_fingerprint: str | None = "fingerprint-a",
+    fault_code: str | None = None,
 ) -> InstanceBinding:
     return InstanceBinding(
         instance_id="instance-a",
@@ -82,6 +84,7 @@ def _instance(
         status=status,
         generation=generation,
         applied_config_fingerprint=applied_config_fingerprint,
+        fault_code=fault_code,
     )
 
 
@@ -198,6 +201,25 @@ def test_send_unavailable_requests_rebuild_and_reports_initializing() -> None:
     gateways.for_node.assert_not_called()
 
 
+def test_send_unavailable_with_terminal_fault_short_circuits_rebuild() -> None:
+    # A terminal fault must NOT re-enqueue a rebuild (which would clear the fault,
+    # re-land it, and resume the request→ensure→re-fault loop). It surfaces a
+    # distinct config fault instead.
+    facade, _, _, instances, gateways, _ = _facade(
+        instance=_instance("unavailable", fault_code="invalid_lifecycle_body")
+    )
+
+    with pytest.raises(InstanceConfigFault):
+        facade.send(
+            _request(),
+            "session-a",
+            RuntimeInput(client_message_id="message-a", text="hello"),
+        )
+
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
 def test_send_initializing_does_not_enqueue_duplicate_lifecycle_task() -> None:
     facade, _, _, instances, gateways, _ = _facade(instance=_instance("initializing"))
 
@@ -245,6 +267,22 @@ def test_detail_maintenance_returns_maintenance_without_rebuild() -> None:
     detail = facade.get_session(_request(), "session-a")
 
     assert detail.instance_status == "maintenance"
+    instances.request_rebuild.assert_not_called()
+    gateways.for_node.assert_not_called()
+
+
+def test_detail_unavailable_with_terminal_fault_does_not_rebuild() -> None:
+    # The detail probe is the hot 2s loop: on a terminal fault it must show
+    # "unavailable" directly instead of request_rebuild, or the probe would
+    # resume the clear-fault → ensure → re-fault cycle.
+    facade, _, _, instances, gateways, _ = _facade(
+        instance=_instance("unavailable", fault_code="forbidden_runtime_env")
+    )
+
+    detail = facade.get_session(_request(), "session-a")
+
+    assert detail.instance_status == "unavailable"
+    assert detail.messages == []
     instances.request_rebuild.assert_not_called()
     gateways.for_node.assert_not_called()
 

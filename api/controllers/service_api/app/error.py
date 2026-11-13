@@ -37,6 +37,12 @@ class AppInstanceUnavailableError(BaseHTTPException):
     code = 409
 
 
+class AppInstanceConfigFaultError(BaseHTTPException):
+    error_code = "app_instance_config_fault"
+    description = "The bound node permanently rejected the lifecycle request; the instance cannot start until the deployment is fixed."
+    code = 409
+
+
 class SessionBusyError(BaseHTTPException):
     error_code = "session_busy"
     description = "The session already has an active run."

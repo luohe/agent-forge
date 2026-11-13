@@ -12,6 +12,7 @@ from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     AgentNotFoundError,
     AgentRunError,
+    AppInstanceConfigFaultError,
     AppInstanceInitializingError,
     AppInstanceMaintenanceError,
     AppInstanceUnavailableError,
@@ -29,6 +30,7 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimePrincipa
 from core.agent_sdk.application.session_runtime.errors import (
     AgentNotPublished,
     ApprovalAuthorityTransferred,
+    InstanceConfigFault,
     InstanceInitializing,
     InstanceMaintenance,
     InstanceUnavailable,
@@ -68,6 +70,8 @@ def _translate_agent_runtime_fault(call: Callable[[], Any]) -> Any:
         return call()
     except (RuntimeTargetNotFound, AgentNotPublished) as exc:
         raise AgentNotFoundError() from exc
+    except InstanceConfigFault as exc:
+        raise AppInstanceConfigFaultError() from exc
     except InstanceInitializing as exc:
         raise AppInstanceInitializingError() from exc
     except InstanceMaintenance as exc:

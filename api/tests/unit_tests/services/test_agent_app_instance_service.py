@@ -18,7 +18,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
-from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import (
+    AppInstanceConfigFault,
+    AppInstanceInitializing,
+    AppInstanceMaintenance,
+    AppInstanceUnavailable,
+    NodeConfigFault,
+    NodeStaleOperation,
+)
 from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node, NodeStatus
 from services.agent_app_instance_service import AgentAppInstanceService, AppliedConfigIdentity
 
@@ -47,6 +54,7 @@ def _seed_instance(
     runtime_role=RuntimeRole.PREVIEW,
     local_data_path=None,
     applied_config_fingerprint=None,
+    fault_code=None,
 ):
     with session_factory() as session:
         inst = AgentAppInstance(
@@ -58,6 +66,7 @@ def _seed_instance(
             generation=generation,
             local_data_path=local_data_path or f"/data/agent-apps/{app_id}",
             applied_config_fingerprint=applied_config_fingerprint,
+            fault_code=fault_code,
         )
         session.add(inst)
         if session.get(Node, node_id) is None:
@@ -291,13 +300,14 @@ def test_create_instance_persists_ready_after_node_ensure(session_factory) -> No
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(node_id="node-a"),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
     )
     resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
     assert resolved.status == AppInstanceStatus.READY
     assert resolved.node_id == "node-a"
-    assert ensured == [(app_id, "node-a", f"{_APPS_ROOT}/preview/{app_id}")]
+    assert resolved.local_data_path == f"{_APPS_ROOT}/preview/{app_id}"
+    assert ensured == [(app_id, "node-a")]
 
 
 # --- agent-node-placement: binding-bound node resolution --------------------
@@ -354,7 +364,7 @@ def test_create_instance_allocates_non_overlapping_paths_by_role(session_factory
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(node_id="node-a"),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
     )
 
@@ -406,7 +416,7 @@ def test_resolve_and_lifecycle_methods_default_to_preview_with_two_roles(session
         runtime=_FakeRuntime(),
         app_resolver=lambda tenant_id, agent_id: app_id,
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
         node_recreate=lambda operation: destroyed.append(operation.key.app_id),
     )
@@ -613,7 +623,7 @@ def _provisioning_service(session_factory, ensured: list[tuple]):
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(node_id="node-a"),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
     )
 
@@ -630,7 +640,7 @@ def test_create_instance_is_idempotent_on_repeat(session_factory) -> None:
     assert first.status == AppInstanceStatus.READY
     assert second.status == AppInstanceStatus.READY
     # The second call is a no-op: no duplicate node ensure, single row.
-    assert ensured == [(app_id, "node-a", f"{_APPS_ROOT}/preview/{app_id}")]
+    assert ensured == [(app_id, "node-a")]
     with session_factory() as session:
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
 
@@ -646,7 +656,7 @@ def test_create_instance_redrives_an_unavailable_row(session_factory) -> None:
 
     assert resolved.status == AppInstanceStatus.READY
     # Reused the existing row's node/path, re-drove ensure once.
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    assert ensured == [(app_id, "node-a")]
     with session_factory() as session:
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
 
@@ -660,7 +670,7 @@ def _refreshable_service(session_factory, ensured: list[tuple], destroyed: list[
         redis_state=_FakeRedis(),
         runtime=_FakeRuntime(),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
         node_recreate=lambda operation: destroyed.append(operation.key.app_id),
     )
@@ -678,9 +688,10 @@ def test_refresh_config_destroys_then_reensures_keeping_row(session_factory) -> 
     resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
 
     assert destroyed == [app_id]  # stale container torn down first
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]  # persisted legacy path is preserved
+    assert ensured == [(app_id, "node-a")]  # same instance row re-ensured
     assert resolved is not None
     assert resolved.status == AppInstanceStatus.READY
+    assert resolved.local_data_path == f"/data/agent-apps/{app_id}"  # persisted legacy path is preserved
     with session_factory() as session:
         # The instance row survives — only the container is replaced.
         assert session.query(AgentAppInstance).filter_by(app_id=app_id).count() == 1
@@ -760,14 +771,9 @@ def test_refresh_config_provisions_when_no_instance_yet(session_factory) -> None
 
     assert resolved is not None
     assert resolved.status == AppInstanceStatus.READY
+    assert resolved.local_data_path == f"{_APPS_ROOT}/preview/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
     # A container was ensured (created), not recreated against a missing one.
-    assert ensured == [
-        (
-            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-            "node-a",
-            f"{_APPS_ROOT}/preview/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-        )
-    ]
+    assert ensured == [("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "node-a")]
 
 
 def test_refresh_config_provisions_when_instance_unavailable(session_factory) -> None:
@@ -793,6 +799,33 @@ def test_refresh_config_provisions_when_instance_unavailable(session_factory) ->
     assert resolved.status == AppInstanceStatus.READY
     assert ensured == [app_id]  # ensured a fresh container
     assert destroyed == []  # never recreated the swept container
+
+
+def test_refresh_config_ensures_when_recreate_is_stale(session_factory) -> None:
+    # recreate's destroy found nothing on the node (stale_runtime_instance): the
+    # container was already gone, so recreate is a no-op. refresh must still ensure
+    # a fresh container rather than leaving the row INITIALIZING with nothing.
+    app_id = "cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY, generation=5)
+
+    def _stale_recreate(operation):
+        raise NodeStaleOperation("stale_runtime_instance")
+
+    ensured: list[tuple] = []
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_ensure=lambda operation: ensured.append(operation.key.app_id),
+        node_recreate=_stale_recreate,
+    )
+
+    resolved = service.refresh_config(app_id=app_id, tenant_id="t-1")
+
+    assert ensured == [app_id]  # fell through to ensure, not stuck INITIALIZING
+    assert resolved is not None
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.generation == 6
 
 
 def test_refresh_config_marks_unavailable_when_recreate_fails(session_factory) -> None:
@@ -832,7 +865,7 @@ def test_fresh_initializing_generation_cannot_be_claimed_again(session_factory) 
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
         clock=lambda: now + timedelta(minutes=4),
         initializing_lease=timedelta(minutes=5),
@@ -860,7 +893,7 @@ def test_stale_initializing_generation_is_reclaimed_and_ensured(session_factory)
         runtime=_FakeRuntime(),
         scheduler=_FakeScheduler(),
         node_ensure=lambda operation: ensured.append(
-            (operation.key.app_id, operation.node_id, operation.local_data_path)
+            (operation.key.app_id, operation.node_id)
         ),
         clock=lambda: now,
         initializing_lease=timedelta(minutes=5),
@@ -870,7 +903,7 @@ def test_stale_initializing_generation_is_reclaimed_and_ensured(session_factory)
 
     assert resolved.generation == 9
     assert resolved.status == AppInstanceStatus.READY
-    assert ensured == [(app_id, "node-a", f"/data/agent-apps/{app_id}")]
+    assert ensured == [(app_id, "node-a")]
     assert (
         service.transition(
             app_id,
@@ -1174,3 +1207,130 @@ def test_index_failure_never_breaks_the_lifecycle(session_factory) -> None:
 
     assert service.transition(app_id, AppInstanceStatus.RUNNING, instance_id=instance.instance_id, generation=0)
     assert service.get_instance(app_id).status == AppInstanceStatus.RUNNING
+
+
+# --- terminal fault classification (decision 2/4) ---------------------------
+
+
+def test_create_instance_persists_fault_code_on_node_config_fault(session_factory) -> None:
+    # A permanent node rejection must not raise past create_instance (which would
+    # loop the Celery task); it lands the terminal fault_code and returns UNAVAILABLE.
+    app_id = "cf000000-0000-0000-0000-000000000001"
+
+    def _config_fault(operation):
+        raise NodeConfigFault("invalid_lifecycle_body")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=_config_fault,
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.UNAVAILABLE
+    assert resolved.fault_code == "invalid_lifecycle_body"
+
+
+def test_create_instance_returns_current_row_on_stale_operation(session_factory) -> None:
+    # A superseded/unknown ensure is a no-op, not a failure: no state change.
+    app_id = "cf000000-0000-0000-0000-000000000002"
+
+    def _stale(operation):
+        raise NodeStaleOperation("stale_runtime_instance")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=_stale,
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.INITIALIZING
+    assert resolved.fault_code is None
+
+
+def test_resolve_maps_terminal_fault_to_config_fault(session_factory) -> None:
+    app_id = "cf000000-0000-0000-0000-000000000003"
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        status=AppInstanceStatus.UNAVAILABLE,
+        fault_code="forbidden_runtime_env",
+    )
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        app_resolver=lambda tenant_id, agent_id: app_id,
+    )
+    with pytest.raises(AppInstanceConfigFault):
+        service.resolve_for_request(agent_id="a-1", tenant_id="t-1", require_serviceable=True)
+
+
+def test_explicit_rebuild_clears_terminal_fault(session_factory) -> None:
+    # claim_generation re-arms one attempt by clearing fault_code; reaching READY
+    # also clears it, so a working rebuild fully recovers a faulted row.
+    app_id = "cf000000-0000-0000-0000-000000000004"
+    _seed_instance(
+        session_factory,
+        app_id=app_id,
+        status=AppInstanceStatus.UNAVAILABLE,
+        fault_code="invalid_runtime_role",
+    )
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        scheduler=_FakeScheduler(node_id="node-a"),
+        node_ensure=lambda operation: None,
+    )
+
+    resolved = service.create_instance(app_id=app_id, tenant_id="t-1")
+
+    assert resolved.status == AppInstanceStatus.READY
+    assert resolved.fault_code is None
+
+
+def test_cleanup_drops_row_on_stale_operation(session_factory) -> None:
+    # The node already holds nothing for this instance; the binding drops silently.
+    app_id = "cf000000-0000-0000-0000-000000000005"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+
+    def _stale_cleanup(operation):
+        raise NodeStaleOperation("stale_runtime_instance")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_cleanup=_stale_cleanup,
+    )
+
+    assert service.delete_instance(app_id=app_id) is True
+    assert service.get_instance(app_id) is None
+
+
+def test_cleanup_drops_row_on_config_fault(session_factory) -> None:
+    # Teardown rejected: the row is still deleted (a correct console never sends a
+    # malformed destroy); only a warning is logged for the orphaned node resources.
+    app_id = "cf000000-0000-0000-0000-000000000006"
+    _seed_instance(session_factory, app_id=app_id, status=AppInstanceStatus.READY)
+
+    def _config_fault_cleanup(operation):
+        raise NodeConfigFault("invalid_lifecycle_body")
+
+    service = AgentAppInstanceService(
+        session_factory=session_factory,
+        redis_state=_FakeRedis(),
+        runtime=_FakeRuntime(),
+        node_cleanup=_config_fault_cleanup,
+    )
+
+    assert service.delete_instance(app_id=app_id) is True
+    assert service.get_instance(app_id) is None

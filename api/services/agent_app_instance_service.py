@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
-from core.agent_sdk.exceptions import AppInstanceInitializing, AppInstanceMaintenance, AppInstanceUnavailable
+from core.agent_sdk.exceptions import (
+    AppInstanceConfigFault,
+    AppInstanceInitializing,
+    AppInstanceMaintenance,
+    AppInstanceUnavailable,
+    NodeConfigFault,
+    NodeStaleOperation,
+)
 from libs.datetime_utils import naive_utc_now
 from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus
 
@@ -50,7 +57,6 @@ class RuntimeLifecycleOperation:
     tenant_id: str
     node_id: str
     generation: int
-    local_data_path: str
     is_current: Callable[[], bool]
 
 
@@ -66,6 +72,7 @@ class ResolvedInstance:
     status: AppInstanceStatus
     generation: int
     local_data_path: str
+    fault_code: str | None
     applied_config_source_kind: str | None
     applied_config_source_id: str | None
     applied_config_fingerprint: str | None
@@ -178,6 +185,10 @@ class AgentAppInstanceService:
         if resolved.status == AppInstanceStatus.INITIALIZING:
             raise AppInstanceInitializing(f"app {resolved.app_id} instance is still initializing")
         if resolved.status in _UNAVAILABLE_STATUSES:
+            if resolved.fault_code:
+                raise AppInstanceConfigFault(
+                    f"app {resolved.app_id} instance has a terminal fault: {resolved.fault_code}"
+                )
             raise AppInstanceUnavailable(f"app {resolved.app_id} instance is not serviceable: {resolved.status}")
 
     def transition(
@@ -189,9 +200,18 @@ class AgentAppInstanceService:
         instance_id: str,
         runtime_role: RuntimeRole = RuntimeRole.PREVIEW,
         applied_config: AppliedConfigIdentity | None = None,
+        fault_code: str | None = None,
     ) -> bool:
         key = _instance_key(app_id, runtime_role)
         values: dict[str, object] = {"status": to, "updated_at": self._clock()}
+        # READY is the terminal good state: reaching it clears any prior fault.
+        # UNAVAILABLE carries a terminal fault_code when the node permanently
+        # rejected the request; a transient UNAVAILABLE leaves fault_code untouched
+        # (it is already None after claim_generation cleared it).
+        if to == AppInstanceStatus.READY:
+            values["fault_code"] = None
+        elif fault_code is not None:
+            values["fault_code"] = fault_code
         if applied_config is not None:
             values.update(
                 applied_config_source_kind=applied_config.source_kind,
@@ -256,6 +276,10 @@ class AgentAppInstanceService:
                     generation=next_generation,
                     status=status,
                     container_id=None,
+                    # An explicit rebuild (config save / publish / manual restart)
+                    # re-arms one attempt: any terminal fault is cleared here and
+                    # re-lands only if the node rejects the new attempt.
+                    fault_code=None,
                     updated_at=self._clock(),
                 )
             )
@@ -331,7 +355,6 @@ class AgentAppInstanceService:
             runtime_role=created.runtime_role,
             instance_id=created.instance_id,
             node_id=created.node_id,
-            data_path=created.local_data_path,
             generation=created.generation,
         )
 
@@ -426,7 +449,6 @@ class AgentAppInstanceService:
             runtime_role=instance.runtime_role,
             instance_id=instance.instance_id,
             node_id=instance.node_id,
-            data_path=instance.local_data_path,
             generation=generation,
         )
 
@@ -438,7 +460,6 @@ class AgentAppInstanceService:
         tenant_id: str,
         node_id: str,
         generation: int,
-        local_data_path: str,
     ) -> RuntimeLifecycleOperation:
         return RuntimeLifecycleOperation(
             instance_id=instance_id,
@@ -446,7 +467,6 @@ class AgentAppInstanceService:
             tenant_id=tenant_id,
             node_id=node_id,
             generation=generation,
-            local_data_path=local_data_path,
             is_current=lambda: self._is_current_operation(instance_id, key, generation),
         )
 
@@ -472,7 +492,6 @@ class AgentAppInstanceService:
         runtime_role: RuntimeRole,
         instance_id: str,
         node_id: str,
-        data_path: str,
         generation: int,
     ) -> ResolvedInstance:
         operation = self._operation(
@@ -481,12 +500,34 @@ class AgentAppInstanceService:
             tenant_id=tenant_id,
             node_id=node_id,
             generation=generation,
-            local_data_path=data_path,
         )
         applied_config: AppliedConfigIdentity | None = None
         try:
             if self._node_ensure is not None and operation.is_current():
                 applied_config = self._node_ensure(operation)
+        except NodeConfigFault as fault:
+            # Permanent node-side rejection: retrying cannot succeed until the
+            # deployment is fixed. Record the terminal fault and return the now
+            # UNAVAILABLE row WITHOUT raising, so the task ends cleanly instead of
+            # re-queuing forever.
+            self.transition(
+                app_id,
+                AppInstanceStatus.UNAVAILABLE,
+                runtime_role=runtime_role,
+                instance_id=instance_id,
+                generation=generation,
+                fault_code=fault.code,
+            )
+            resolved = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
+            assert resolved is not None
+            return resolved
+        except NodeStaleOperation:
+            # Superseded or unknown server-side (another generation won, or the
+            # instance is gone there): the operation is effectively complete, so
+            # leave state alone and return the current row.
+            resolved = self.get_instance(app_id, runtime_role=runtime_role, tenant_id=tenant_id)
+            assert resolved is not None
+            return resolved
         except Exception:
             self.transition(
                 app_id,
@@ -525,19 +566,42 @@ class AgentAppInstanceService:
         return self.cleanup_instance(instance)
 
     def cleanup_instance(self, instance: ResolvedInstance) -> bool:
-        """Clean one exact instance generation; stale operations are no-ops."""
+        """Clean one exact instance generation; classified faults still delete the row.
+
+        Fault classification (decision 4): a ``NodeStaleOperation`` means the node
+        already holds nothing for this instance (superseded or unknown), so the
+        binding is dropped silently. A ``NodeConfigFault`` means teardown was
+        rejected before running, so the container and local directory may remain on
+        the node; the row is still deleted (a correct console never sends a
+        malformed destroy) but with an explicit warning. Transient failures
+        propagate so the caller's bounded retry re-attempts cleanup.
+        """
         operation = self._operation(
             instance_id=instance.instance_id,
             key=instance.key,
             tenant_id=instance.tenant_id,
             node_id=instance.node_id,
             generation=instance.generation,
-            local_data_path=instance.local_data_path,
         )
         if not operation.is_current():
             return False
         if self._node_cleanup is not None:
-            self._node_cleanup(operation)
+            try:
+                self._node_cleanup(operation)
+            except NodeStaleOperation:
+                logger.info(
+                    "agent app runtime already absent on node for app %s role %s; dropping binding",
+                    instance.app_id,
+                    instance.runtime_role.value,
+                )
+            except NodeConfigFault as fault:
+                logger.warning(
+                    "agent app runtime teardown rejected (%s) for app %s role %s; "
+                    "the container and local directory may remain on the node",
+                    fault.code,
+                    instance.app_id,
+                    instance.runtime_role.value,
+                )
         if not operation.is_current():
             return False
 
@@ -593,12 +657,23 @@ class AgentAppInstanceService:
             tenant_id=instance.tenant_id,
             node_id=instance.node_id,
             generation=generation,
-            local_data_path=instance.local_data_path,
         )
         applied_config: AppliedConfigIdentity | None = None
         try:
             if self._node_ensure is not None and operation.is_current():
                 applied_config = self._node_ensure(operation)
+        except NodeConfigFault as fault:
+            self.transition(
+                app_id,
+                AppInstanceStatus.UNAVAILABLE,
+                runtime_role=runtime_role,
+                instance_id=instance.instance_id,
+                generation=generation,
+                fault_code=fault.code,
+            )
+            return self.get_instance(app_id, runtime_role=runtime_role)
+        except NodeStaleOperation:
+            return self.get_instance(app_id, runtime_role=runtime_role)
         except Exception:
             self.transition(
                 app_id,
@@ -667,11 +742,28 @@ class AgentAppInstanceService:
             tenant_id=instance.tenant_id,
             node_id=instance.node_id,
             generation=generation,
-            local_data_path=instance.local_data_path,
         )
         try:
             if self._node_recreate is not None and operation.is_current():
                 self._node_recreate(operation)
+        except NodeConfigFault as fault:
+            self.transition(
+                app_id,
+                AppInstanceStatus.UNAVAILABLE,
+                runtime_role=runtime_role,
+                instance_id=instance.instance_id,
+                generation=generation,
+                fault_code=fault.code,
+            )
+            return self.get_instance(app_id, runtime_role=runtime_role)
+        except NodeStaleOperation:
+            # Recreate's destroy found nothing on the node (container swept
+            # out-of-band, or already superseded) — the node's recreate endpoint
+            # only ever emits ``stale_runtime_instance`` for destroy, never an
+            # identity conflict, so this means "nothing to tear down", not "another
+            # generation won". There is nothing to destroy, so fall through to
+            # ensure rather than leaving the row INITIALIZING with no container.
+            pass
         except Exception:
             self.transition(
                 app_id,
@@ -687,7 +779,6 @@ class AgentAppInstanceService:
             runtime_role=runtime_role,
             instance_id=instance.instance_id,
             node_id=instance.node_id,
-            data_path=instance.local_data_path,
             generation=generation,
         )
 
@@ -725,6 +816,7 @@ def _to_resolved(instance: AgentAppInstance) -> ResolvedInstance:
         status=instance.status,
         generation=instance.generation,
         local_data_path=instance.local_data_path,
+        fault_code=instance.fault_code,
         applied_config_source_kind=instance.applied_config_source_kind,
         applied_config_source_id=instance.applied_config_source_id,
         applied_config_fingerprint=instance.applied_config_fingerprint,

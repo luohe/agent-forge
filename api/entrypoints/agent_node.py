@@ -81,9 +81,9 @@ def build_node_app(
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
-    # Node side of the shared AGENT_NODE_APPS_ROOT contract (see AgentNodeConfig):
-    # used here for disk sampling and as the containment root that validates worker-sent
-    # data_path. MUST match the worker's value, or provisioning is rejected (invalid_data_path).
+    # Containment root for per-app data dirs. The node now derives each app's
+    # local_data_path itself as {apps_root}/{runtime_role}/{app_id} — the worker no
+    # longer sends a path on the wire, so there is no cross-node value to match here.
     apps_root = dify_config.AGENT_NODE_APPS_ROOT
     image = dify_config.AGENT_APP_IMAGE
     layer_size = dify_config.AGENT_APP_DEFAULT_LAYER_SIZE
