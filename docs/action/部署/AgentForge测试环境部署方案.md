@@ -1,7 +1,8 @@
 # AgentForge 测试环境部署 Runbook(平台单实例应用 / 数据层与控制面拆分)
 
-> 状态:v7(2026-11-14,数据层拆分版:mysqld/redis/weaviate 独立 agent-data 镜像)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
-> 构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
+> 状态:v8(2026-11-14,数据层拆分版 + 零自建底座:四镜像直接 FROM 平台系统镜像
+> ubuntu22-python3.12-node22-nginx,废弃任务一「基础镜像构建」与 ddks-alarm-base)。
+> 依赖镜像已入 Harbor ✅,构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
 > 2026-11-11 变更:Runner 镜像供给从「node 镜像内嵌 rootfs tar + docker import」改为
 > 「任务四独立构建 agent-runner 镜像 + 运行期 docker pull」(详见 §5)。同时收录两条运行机
 > 实测:hub.is.jd.com 在**运行集群**是内置 mirror(自签占位 CA、匿名可读,≠ 构建机通道,
@@ -27,18 +28,16 @@
 
 ---
 
-## 0. 一览:五步走完
+## 0. 一览:四步走完
 
 ```
-① 平台「基础镜像构建」:agentforge-images 仓 → ddks-alarm-base(低频,✅ 已完成)
+① 平台「镜像构建」(控制面 APP_IMAGE):docker/agent-forge/Dockerfile,直接 FROM 系统镜像(每次发版)
         ↓
-② 平台「镜像构建」(控制面 APP_IMAGE):docker/agent-forge/Dockerfile + ①产物(每次发版)
+② 平台「镜像构建」(数据层 DATA_IMAGE):docker/agent-data/Dockerfile,直接 FROM 系统镜像(低频,先于控制面部署)
         ↓
-③ 平台「镜像构建」(数据层 DATA_IMAGE):docker/agent-data/Dockerfile + ①产物(低频,先于控制面部署)
+③ 行云部署:agent-data 实例(数据层)→ agent-forge 实例(控制面,配置文件注入数据层地址/凭据)
         ↓
-④ 行云部署:agent-data 实例(数据层)→ agent-forge 实例(控制面,配置文件注入数据层地址/凭据)
-        ↓
-⑤ App Node 机 systemd 起 docker/agent-node/Dockerfile 镜像,按 App 拉起 docker/agent-node/agent-runner.Dockerfile 容器
+④ App Node 机 systemd 起 docker/agent-node/Dockerfile 镜像,按 App 拉起 docker/agent-node/agent-runner.Dockerfile 容器
 ```
 
 > **镜像拆分(2026-11-14,四角色四镜像)**:数据层(agent-data)从控制面拆出,mysqld/redis/weaviate/
@@ -107,31 +106,16 @@ done
 
 ---
 
-## 2. 任务一:基础镜像构建 ✅ 已完成(2026-11-08)
+## 2. 任务一:基础镜像构建 ⛔ 已废弃(2026-11-14)
 
-操作位置:**行云部署 → ddks-alarm 应用 → 编译构建 → 基础镜像构建**
+原方案:经「基础镜像构建」把系统镜像 `ubuntu22-python3.12-node22-nginx` 叠加工具链/uv/运行库/
+squid/mysql 客户端等,产出自定义底座 `ddks-alarm-base`,再由任务二/三/四的应用镜像 FROM 之。
 
-| 字段 | 值 |
-|---|---|
-| 源码地址 | `git@coding.jd.com:auto-agent/agentforge-images.git` |
-| Git 信息 | `main` |
-| Dockerfile路径 | **`Dockerfile`**(agentforge-images 仓根,平台固定从此拉,勿改名勿加前缀) |
-| 基础镜像 | 系统基础镜像 → `ubuntu22-python3.12-node22-nginx`(Intel) |
-
-产物(出现在「自定义基础镜像」下拉):
-
-```
-hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh
-```
-
-内含:mysql-server 8.0.46 / redis-server 6.0.16 / supervisor / gettext-base / git+g+++libgmp 工具链 /
-fonts-noto-cjk / media-types / libmagic1 / python3-pip / **uv 0.8.9**(pip3 装 wheel——
-astral.sh 的 install.sh 内部会走 github 下载,故不用 install.sh)。
-
-平台机制实测:「基础镜像构建」**忽略 FROM 行**(固定替换为表单所选系统镜像)、只构建
-`target=builder`、RUN 逐条注入执行;产物按 `<应用名>-base:v<日期>-<sha>-<随机>` 命名直推 Harbor。
-
-重建时机(低频):mysql/redis 版本升级、apt 系统依赖或 Python 构建工具链变化。
+现方案(零自建底座):四个应用镜像 `docker/agent-forge`、`docker/agent-data`、`docker/agent-node`、
+`docker/agent-node/agent-runner.Dockerfile` 的 Dockerfile **直接写死 FROM** 系统镜像
+`hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx`,
+原底座叠加的包按阶段内联自装(apt 源先切 mirrors.jd.com)。`agentforge-images` 仓根 `Dockerfile`
+与本仓 `docker/base.Dockerfile` 均已删除,任务一不再执行。
 
 ---
 
@@ -149,7 +133,7 @@ ddks-alarm 应用当前绑的是任务一时配的 `agentforge-images` 仓;构�
 | 构建方式 | **Dockerfile 构建** |
 | Git 信息 | 部署分支(如 `main`) |
 | Dockerfile路径 | **`docker/agent-forge/Dockerfile`**(2026-11-09 角色目录收敛后的路径,勿填根路径) |
-| 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
+| 基础镜像 | **系统基础镜像 → `ubuntu22-python3.12-node22-nginx`(Intel;与 Dockerfile 写死 FROM 一致,勿再选自定义底座 ddks-alarm-base)** |
 
 构建期外网资产已全探测(2026-11-08):pypi 官方源 200、claude-code tarball 200、
 nltk 数据(raw.githubusercontent.com)200、tiktoken(Azure blob)200、
@@ -159,7 +143,7 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 之后业务提交全部命中缓存,只重跑依赖与代码层。
 
 ✅ 完成标准:构建成功,镜像出现在制品库/应用镜像下拉。
-❗ 若 FROM 报错找不到基础镜像 → 任务一产物 tag 没在「自定义基础镜像」下拉里选对。
+❗ 若 FROM 报错找不到基础镜像 → 表单「基础镜像」没选 `ubuntu22-python3.12-node22-nginx`(或误选成了已废弃的 ddks-alarm-base)。
 
 ### 3.1 数据层镜像构建(agent-data,低频)
 
@@ -172,7 +156,7 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 | 构建方式 | **Dockerfile 构建** |
 | Git 信息 | 部署分支(如 `main`) |
 | Dockerfile路径 | **`docker/agent-data/Dockerfile`** |
-| 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
+| 基础镜像 | **系统基础镜像 → `ubuntu22-python3.12-node22-nginx`(Intel;与 Dockerfile 写死 FROM 一致,勿再选自定义底座 ddks-alarm-base)** |
 
 内含:mysqld(3306)+redis(6379)+weaviate(8080/50051)+sshd+每日 MySQL→OSS 备份,
 以及独立 boto3 venv(`/opt/oss-tools/venv`,备份/恢复脚本用,见 §8)。产物单独命名,
@@ -398,8 +382,8 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 
 ## 7. 已知坑
 
-1. **构建任务有先后,触发频率不同**:任务一只在升级 mysql/redis/系统依赖时重跑;claude-code/weaviate/plugin_daemon 升级只重跑任务二;日常业务发版只重跑任务二+重新部署。
-2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
+1. **构建任务有先后,触发频率不同**:任务二(控制面)/任务三(node)/任务四(runner)/数据层(§3.1)各按需重跑;系统依赖(apt 包)变化直接改对应 Dockerfile 的内联 install 并重跑该任务;claude-code/weaviate/plugin_daemon 升级重跑任务二;日常业务发版只重跑任务二+重新部署。
+2. **FROM 与平台表单一致性**:四个应用 Dockerfile 已把 FROM **写死**为系统镜像 `ubuntu22-python3.12-node22-nginx`(不再用 ARG BASE_IMAGE 占位)。若「镜像构建」表单仍有「基础镜像」字段且会覆盖 FROM,选「系统基础镜像 → ubuntu22-python3.12-node22-nginx」;若表单只认写死 FROM,该字段可忽略。切勿再选已废弃的自定义底座 ddks-alarm-base。uv/git/g++ 等已由各 Dockerfile 阶段内联自装(apt 源先切 mirrors.jd.com),不依赖任何自定义底座。
 3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**构建机 base 镜像 corepack=0.16.0 老版本不认识 `COREPACK_NPM_REGISTRY`(0.20+ 才支持)→ 已彻底绕开 corepack,webbuild 直接 `npm install -g pnpm@11.17.0` 与 package.json packageManager 同版**(第八轮实锤);**pnpm 11 供应链 policy(pnpm-workspace.yaml 的 `minimumReleaseAge`/`trustPolicy`/`resolutionMode=time-based`)cold install 时要读 npm metadata 逐版本 `time` 字段,京东内网源把该字段裁掉报 `TRUST_DOWNGRADE` → freeze 装时已加 `--trust-lockfile` 直接信任仓内已提交的 lockfile**(第九轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。**devEngines.runtime 触发 pnpm 拉 node 二进制时默认走 nodejs.org,构建机连通性抽奖(2026-11-09 两度 ETIMEDOUT)→ 已在 webbuild 阶段容器内 `.npmrc` 写入 `node-mirror:release=https://npm.m.jd.com/mirrors/node/`(目录结构与 nodejs.org/download/release 同构,tarball+SHASUMS 实测 200),engines 门禁语义保留**。
 4. **首启耗时不可压缩**:数据层 mysql `--initialize-insecure`(agent-data 实例)+ 控制面 migration 各约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
 5. **密钥不回看**:DB_PASSWORD/REDIS_PASSWORD/WEAVIATE_API_KEY 三把现已**必须**显式配置(数据层外置后不再自动生成,缺一启动失败);仅 SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY 仍由 `/app-data/.secrets` 自动生成(有持久卷时跨重建保持,无卷则换实例变化,登录态/加密数据失效)。数据层 agent-data 容器数=1 是硬约束(单 MySQL/Redis/Weaviate);控制面也先按 1 跑。
@@ -458,7 +442,7 @@ redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/d
 
 | 资产 | 说明 |
 |---|---|
-| `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
+| `agentforge-images` 仓(coding: auto-agent) | `manage.sh`(crane 搬运 weaviate/plugin-daemon)+ `README.md`(网络定论/产物 digest 归档);根 `Dockerfile`(基础镜像构建源)已随任务一废弃 |
 | 本仓 `docker/agent-forge/Dockerfile` | 控制面「镜像构建」入口;app 层(数据层已外置);剔除 claude-agent-sdk、不装 claude-code CLI |
 | 本仓 `docker/agent-data/Dockerfile` | 数据层「镜像构建」入口;mysqld+redis+weaviate+每日 OSS 备份;boto3 venv;不打包任何应用代码 |
 | 本仓 `docker/agent-node/Dockerfile` | 任务三:App Node 镜像(DinD);瘦镜像,无 web/数据层/SDK;运行期 pull runner(见 §5) |
@@ -467,4 +451,4 @@ redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/d
 | `docker/agent-data/` | 数据层编排资产:entrypoint/mysql-init/data-init/start-redis/start-weaviate/mysql-backup-oss/mysql-restore-oss/mysql.cnf |
 | `docker/agent-node/` | node 编排资产:entrypoint.dind.sh(同款 loader)/dind-supervisord.conf/import-runner.sh(运行期 pull runner)/wait-runner.sh/health-server.py + systemd 形态参考文件 |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
-| Harbor `ddks-web-infra` | ddks-alarm-base(任务一)、weaviate、dify-plugin-daemon(依赖资产) + 任务二/三/四 ddks-alarm 产物 |
+| Harbor `ddks-web-infra` | weaviate、dify-plugin-daemon(依赖资产) + 任务二/三/四 ddks-alarm 产物 |
