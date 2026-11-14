@@ -1,46 +1,25 @@
 #!/bin/bash
 # 控制面一次性引导(supervisord 一次性程序):
-#   等 mysqld ready → 首启建用户/建库 → flask migration(138 表) → 落地 ready 标记
+#   等外部 MySQL(agent-data 数据层)ready → flask migration(138 表) → 落地 ready 标记
 # api/worker/beat/plugin_daemon 由 wait-bootstrap.sh 等这个标记后再拉起。
+# 建库/建用户/OSS 恢复已外置至数据层 docker/agent-data/data-init.sh(2026-11-14 拆分);
+# 本容器只对「外部 MySQL」跑 migration,不再内嵌 socket 建库。
 set -e
 
-SOCK=/var/run/mysqld/mysqld.sock
 MARKER=/app-data/.bootstrap-ok
 
-echo "[bootstrap] waiting for mysqld"
-for _ in $(seq 1 150); do
-  mysqladmin --socket="$SOCK" ping >/dev/null 2>&1 && break
-  sleep 1
-done
-mysqladmin --socket="$SOCK" ping >/dev/null 2>&1 || { echo "[bootstrap] mysqld not ready"; exit 1; }
-
-DBP="${DB_PASSWORD:?DB_PASSWORD must be set (entrypoint 会默认值兜底)}"
+DB_HOST="${DB_HOST:?DB_HOST must be set (entrypoint 已校验)}"
+DB_PORT="${DB_PORT:-3306}"
+DBP="${DB_PASSWORD:?DB_PASSWORD must be set (entrypoint 已校验)}"
 APP_USER="${DB_USERNAME:-dify}"
 
-# 首启:root 仍是 initialize-insecure 的空密码,做账号与库初始化
-if [[ ! -f /app-data/.mysql-app-ready ]]; then
-  echo "[bootstrap] first boot: create user/databases"
-  mysql --socket="$SOCK" -uroot <<SQL
-ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '${DBP}';
-CREATE USER IF NOT EXISTS '${APP_USER}'@'%' IDENTIFIED BY '${DBP}';
-CREATE DATABASE IF NOT EXISTS \`dify\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-CREATE DATABASE IF NOT EXISTS \`dify_plugin\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-GRANT ALL PRIVILEGES ON \`dify\`.* TO '${APP_USER}'@'%';
-GRANT ALL PRIVILEGES ON \`dify_plugin\`.* TO '${APP_USER}'@'%';
-FLUSH PRIVILEGES;
-SQL
-  # 全新实例/空卷重建:若 OSS 里已有上一部署的备份,先灌回
-  # (dump 携 alembic_version,紧随其后的 upgrade-db 负责把老 schema 升到当前);
-  # 失败即 bootstrap 非零退出、marker 不落 → 下次启动重试,不会半数据假装成功
-  /app/bin/mysql-restore-oss.sh
-  touch /app-data/.mysql-app-ready
-fi
-
-# 幂等兜底(用户中途手动清库等场景)
-mysql -h127.0.0.1 -u"${APP_USER}" -p"${DBP}" <<SQL
-CREATE DATABASE IF NOT EXISTS \`dify\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-CREATE DATABASE IF NOT EXISTS \`dify_plugin\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-SQL
+echo "[bootstrap] waiting for external mysql ${DB_HOST}:${DB_PORT}"
+for _ in $(seq 1 150); do
+  mysqladmin -h"$DB_HOST" -P"$DB_PORT" -u"$APP_USER" -p"$DBP" ping >/dev/null 2>&1 && break
+  sleep 1
+done
+mysqladmin -h"$DB_HOST" -P"$DB_PORT" -u"$APP_USER" -p"$DBP" ping >/dev/null 2>&1 \
+  || { echo "[bootstrap] mysql ${DB_HOST}:${DB_PORT} not ready"; exit 1; }
 
 echo "[bootstrap] flask upgrade-db"
 # 本程序以 root 运行,完成后把可能产生的 storage 文件交还 dify

@@ -42,29 +42,40 @@ persist_secret() {
 }
 
 persist_secret SECRET_KEY
-persist_secret DB_PASSWORD
-persist_secret REDIS_PASSWORD
 persist_secret PLUGIN_DAEMON_KEY
 persist_secret PLUGIN_DIFY_INNER_API_KEY
-persist_secret WEAVIATE_API_KEY
 
-# 内嵌数据层:容器内 127.0.0.1 闭环(App Node 跨机回连走实例内网 IP 的 3306/6379/5002,
-# mysqld/redis 已按 0.0.0.0 监听;平台注入显式值时以平台为准)
+# 数据层已外置至独立部署单元 docker/agent-data(2026-11-14 拆分,见 runbook §7.8):
+# 控制面不再内嵌 mysqld/redis/weaviate,也不再自动生成这三组连接凭据。连接地址/端口/
+# 账号/密码全部由行云「配置文件 /etc/agentforge/env」或「环境变量页」注入,缺一即
+# 启动失败(尽早暴露错配,不再静默回退 127.0.0.1)。平台注入显式值时以平台为准。
 export DB_TYPE=${DB_TYPE:-mysql}
-export DB_HOST=${DB_HOST:-127.0.0.1}
-export DB_PORT=${DB_PORT:-3306}
+: "${DB_HOST:?DB_HOST must be set (数据层外置,行云配置注入,见 .env.example)}"
+export DB_HOST
+: "${DB_PORT:?DB_PORT must be set (数据层外置)}"
+export DB_PORT
 export DB_USERNAME=${DB_USERNAME:-dify}
 export DB_DATABASE=${DB_DATABASE:-dify}
 export DB_PLUGIN_DATABASE=${DB_PLUGIN_DATABASE:-dify_plugin}
-export REDIS_HOST=${REDIS_HOST:-127.0.0.1}
-export REDIS_PORT=${REDIS_PORT:-6379}
+: "${DB_PASSWORD:?DB_PASSWORD must be set (数据层外置)}"
+export DB_PASSWORD
+: "${REDIS_HOST:?REDIS_HOST must be set (数据层外置)}"
+export REDIS_HOST
+: "${REDIS_PORT:?REDIS_PORT must be set (数据层外置)}"
+export REDIS_PORT
 export REDIS_DB=${REDIS_DB:-0}
-export CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD}@127.0.0.1:${REDIS_PORT}/1}
+: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set (数据层外置)}"
+export REDIS_PASSWORD
+export CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD}@${REDIS_HOST}:${REDIS_PORT}/1}
 
 # 向量库(api 侧命名)
 export VECTOR_STORE=${VECTOR_STORE:-weaviate}
-export WEAVIATE_ENDPOINT=${WEAVIATE_ENDPOINT:-http://127.0.0.1:8080}
-export WEAVIATE_GRPC_ENDPOINT=${WEAVIATE_GRPC_ENDPOINT:-grpc://127.0.0.1:50051}
+: "${WEAVIATE_ENDPOINT:?WEAVIATE_ENDPOINT must be set (数据层外置)}"
+export WEAVIATE_ENDPOINT
+: "${WEAVIATE_GRPC_ENDPOINT:?WEAVIATE_GRPC_ENDPOINT must be set (数据层外置)}"
+export WEAVIATE_GRPC_ENDPOINT
+: "${WEAVIATE_API_KEY:?WEAVIATE_API_KEY must be set (数据层外置)}"
+export WEAVIATE_API_KEY
 
 # 插件守护:同一容器内互访;转换两侧各自的变量命名
 export PLUGIN_DAEMON_URL=${PLUGIN_DAEMON_URL:-http://127.0.0.1:5002}

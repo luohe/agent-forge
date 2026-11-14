@@ -3,9 +3,9 @@
 # "最新"=最新非空库备份:跳过体积 <MYSQL_RESTORE_MIN_BYTES 的空库基线,避免共享桶里
 # 新实例的空库备份挤掉真数据备份(2026-11-11 实踩);连接先 socket 后回退 root@127.0.0.1。
 #
-# 调用点:bootstrap.sh 首启分支(建完用户/库、flask migration 之前)——
-#   dump 里的 alembic_version 随数据进入,随后的 upgrade-db 自动把老 schema 升到当前。
-# 触发条件由 bootstrap 的首启 marker(/app-data/.mysql-app-ready)保证:
+# 调用点:data-init.sh 首启分支(建完用户/库之后)——
+#   dump 里的 alembic_version 随数据进入,控制面随后的 upgrade-db 自动把老 schema 升到当前。
+# 触发条件由 data-init 的首启 marker(/app-data/.mysql-app-ready)保证:
 #   仅全新实例或空卷重建时执行;挂了持久卷的重启/重建不会进来(不回滚数据)。
 # 幂等:dump 每条表都带 DROP TABLE IF EXISTS,失败重灌安全;失败时本脚本非零退出
 #   且 marker 未落 → 下次启动重试,直到成功为止。
@@ -25,13 +25,15 @@ fi
 
 SOCK="${MYSQL_SOCK:-/var/run/mysqld/mysqld.sock}"
 DB_PORT="${DB_PORT:-3306}"
-DBP="${DB_PASSWORD:?DB_PASSWORD must be set (entrypoint 会默认值兜底)}"
+DBP="${DB_PASSWORD:?DB_PASSWORD must be set (与控制面同值,entrypoint 已校验)}"
+# 数据层镜像自带的 OSS 工具 venv(无 api venv;见 docker/agent-data/Dockerfile)
+OSS_PY="${OSS_PYTHON:-/opt/oss-tools/venv/bin/python3}"
 
 # 同 mysql-backup-oss.sh:京东云 OSS 不实现 boto3 弹性校验和 trailer,关掉
 export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
 export AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
 
-DL=$(/app/api/.venv/bin/python3 - <<'PY'
+DL=$("$OSS_PY" - <<'PY'
 import os, sys
 import boto3
 

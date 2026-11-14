@@ -1,5 +1,5 @@
 #!/bin/bash
-# 等待 /app-data/.bootstrap-ok(库与 migration 就绪)后再执行真正的命令
+# 等待 /app-data/.bootstrap-ok(migration 就绪;数据层建库建号由 agent-data data-init 完成)后再执行真正的命令
 n=0
 while [[ ! -f /app-data/.bootstrap-ok ]]; do
   n=$((n+1))

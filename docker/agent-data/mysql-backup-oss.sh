@@ -1,5 +1,5 @@
 #!/bin/bash
-# AgentForge 控制面 MySQL 全量备份 → 京东云 OSS
+# AgentForge 数据层(agent-data)MySQL 全量备份 → 京东云 OSS
 # - 范围:dify(138 表)+ dify_plugin(13 表)元数据(账号/租户/App/nodes/加密凭据)
 #   向量(weaviate,可 re-embed 重建)与文件态(本就在 OSS)不在备份内
 # - 产出:${JDCLOUD_OSS_BUCKET_NAME} 下 mysql-backup/<UTC时间戳>.sql.gz,
@@ -17,6 +17,8 @@ DB_PORT="${DB_PORT:-3306}"
 DB_USER="${DB_USERNAME:-dify}"
 DB_PASS="${DB_PASSWORD:-}"
 DB_NAMES="dify dify_plugin"
+# 数据层镜像自带的 OSS 工具 venv(无 api venv;见 docker/agent-data/Dockerfile)
+OSS_PY="${OSS_PYTHON:-/opt/oss-tools/venv/bin/python3}"
 
 if [ "${STORAGE_TYPE:-}" != "jdcloud-oss" ] || [ -z "${JDCLOUD_OSS_ACCESS_KEY:-}" ]; then
   echo "[mysql-backup] OSS 未配置(STORAGE_TYPE/JDCLOUD_OSS_*),跳过"
@@ -37,7 +39,7 @@ for i in $(seq 1 120); do
 done
 
 # 真实认证探测(SELECT 1);失败时走 root@socket 自愈:
-# bootstrap 只在首启建号,之后 env 的 DB_PASSWORD 轮换不会回写 mysqld,
+# data-init 只在首启建号,之后 env 的 DB_PASSWORD 轮换不会回写 mysqld,
 # root@localhost(socket)与应用账号同源同密——root 能进就能把应用账号校正回当前 env 值
 if ! mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" -e "SELECT 1" >/dev/null 2>&1; then
   SOCK=/var/run/mysqld/mysqld.sock
@@ -47,7 +49,7 @@ if ! mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" -e "SELECT 1" >/d
       -e "ALTER USER '${DB_USER}'@'%' IDENTIFIED BY '${DB_PASS}'; FLUSH PRIVILEGES;"
   else
     echo "[mysql-backup] 应用账号认证失败(1045),且 root 凭据同样不符:env 的 DB_PASSWORD 与首启初始化值已漂移;" >&2
-    echo "  需先找回首启密码(entrypoint persist_secret 落盘文件)执行 ALTER USER 修复后再跑" >&2
+    echo "  需先找回首启密码(配置文件 /etc/agentforge/env 的 DB_PASSWORD)执行 ALTER USER 修复后再跑" >&2
     exit 1
   fi
 fi
@@ -67,11 +69,10 @@ mysqldump -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" -p"$DB_PASS" \
 export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
 export AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
 
-# boto3 已在 api venv(jdcloud-oss 驱动同源);上传 + 轮替
-/app/api/.venv/bin/python3 - "$OUT" <<'PY'
+# boto3 在数据层 OSS 工具 venv(见 docker/agent-data/Dockerfile);上传 + 轮替
+"$OSS_PY" - "$OUT" <<'PY'
 import os, sys
 import boto3
-from botocore.exceptions import ClientError
 
 path = sys.argv[1]
 bucket = os.environ["JDCLOUD_OSS_BUCKET_NAME"]
@@ -105,15 +106,10 @@ while True:
     token = resp["NextContinuationToken"]
 keys = sorted(k for k in keys if k.endswith(".sql.gz"))
 stale = keys[:-keep] if len(keys) > keep else []
+# 桶侧已授 s3:DeleteObject(runbook §7.14 收口),轮替删除直接生效,失败即暴露不再静默降级
 for old in stale:
-    try:
-        s3.delete_object(Bucket=bucket, Key=old)
-        print(f"[mysql-backup] 轮替删除 {old}")
-    except ClientError as e:
-        # OSS 桶侧授权只有读/写没有删(2026-11-09 实测 DeleteObject 403):
-        # 降级为告警不阻塞每日备份;备份只增不减,需桶侧补授 DeleteObject 或人工清理
-        code = e.response.get("Error", {}).get("Code")
-        print(f"[mysql-backup] 轮替删除 {old} 被拒({code},非致命):备份将只增不减")
+    s3.delete_object(Bucket=bucket, Key=old)
+    print(f"[mysql-backup] 轮替删除 {old}")
 PY
 
 rm -f "$OUT"

@@ -1,22 +1,23 @@
 # ==================================================================
 # AgentForge 控制面镜像(行云「镜像构建」主任务,Dockerfile路径=docker/agent-forge/Dockerfile)
 #
-# 镜像体系(2026-11-08 拆分,三角色三镜像):
-#   docker/agent-forge/Dockerfile      本文件:控制面全家桶(行云单实例,内嵌数据层)
+# 镜像体系(2026-11-14 拆分,四角色四镜像):
+#   docker/agent-forge/Dockerfile      本文件:控制面 app 层(数据层已外置,不含 mysqld/redis/weaviate)
+#   docker/agent-data/Dockerfile        数据层(mysqld+redis+weaviate+每日 OSS 备份,独立部署)
 #   docker/agent-node/Dockerfile   App Node(systemd 起的 docker run,管理 App 容器)
 #   docker/agent-node/agent-runner.Dockerfile App 容器(每 App 一个,跑 Claude Agent SDK runtime)
 #
 # 基础镜像 = agentforge-images 仓根 Dockerfile 经平台「基础镜像构建」的产物
-# (mysql-server/redis-server/supervisor/工具链;weaviate、plugin_daemon 在本文件
-# production 阶段,置代码 COPY 之前吃缓存)。
+# (mysql-server/redis-server/supervisor/工具链;plugin_daemon 在本文件
+# production 阶段,置代码 COPY 之前吃缓存;weaviate 已拆至 agent-data)。
 # 三处 FROM 直接写死产物 tag,与构建表单「自定义基础镜像」选项保持同步。
 #
 # 与 agent-node/runner 的分工:
 #   控制面不 import claude_agent_sdk(import 边界扫描实锤),Preview 的 runtime
 #   也在 agent-node 侧拉起——故 venv 用 --no-install-package 剔除 SDK(免 91MB wheel),
 #   且不装 claude-code CLI(由 runner 镜像承担)。
-#   控制面内嵌: nginx(80)+api+web+worker+beat+mysqld+redis+weaviate+plugin_daemon,
-#   首启自动初始化(数据目录、双库、migration、daemon AutoMigrate),零人工步骤。
+#   控制面(数据层外置后): nginx(80)+api+web+worker+beat+plugin_daemon+squid+sshd,
+#   建库建号在 agent-data 侧 data-init.sh,本容器只对「外部 MySQL」跑 flask migration。
 #
 # 平台重组规则(2026-11-08 首建实锤):
 #   - 重组注入 git stage 置顶,文件头 ARG 对 FROM 失效 → FROM 一律写死,不用变量
@@ -28,7 +29,6 @@
 # 上游原名 semitechnologies/weaviate:1.27.0、langgenius/dify-plugin-daemon:0.6.3-local;
 # 构建机 docker.io 直连超时且 daemon 无 mirror(fromprobe 实锤),
 # 由 agentforge-images/manage.sh push 搬进 hub.is.jd.com/ddks-web-infra 后引用内网地址。
-FROM hub.is.jd.com/ddks-web-infra/weaviate:1.27.0 AS weaviate
 FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 
 # ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
@@ -167,7 +167,6 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       /etc/apt/sources.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends openssh-server \
-      musl \
  && mkdir -p /run/sshd \
  && sed -i \
       -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
@@ -179,12 +178,7 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
 # ---- 业务专属重资产(置代码 COPY 之前:基础镜像不变时这些层一直吃缓存) ----
 # 注:控制面不装 claude-code CLI——Preview/Publish 的 Claude 进程都在 agent-node
 # 侧容器内(docker/agent-node/agent-runner.Dockerfile),控制面 zero import claude_agent_sdk。
-
-# weaviate 单二进制(官方镜像 entrypoint 即 /bin/weaviate)
-# 官方镜像是 alpine/musl 系,binary 动态链 musl loader;本镜像是 ubuntu,
-# 缺 /lib/ld-musl-x86_64.so.1 时 exec 报迷惑性 “No such file or directory”
-# ——production apt 块里已装 musl 兜底(2026-11-09 行云实例实测)
-COPY --from=weaviate /bin/weaviate /usr/local/bin/weaviate
+# weaviate 二进制已拆至 docker/agent-data/(数据层镜像)。
 
 # plugin_daemon 全套 /app(main + commandline;镜像 CMD: commandline migrate && exec /app/main)
 COPY --from=plugindaemon /app /app/plugin_daemon
@@ -232,16 +226,10 @@ COPY web/docker/entrypoint.sh                                          /app/bin/
 COPY docker/agent-forge/supervisord.conf       /etc/supervisor/conf.d/dify.conf
 COPY docker/agent-forge/nginx.conf.template    /app/nginx.conf.template
 COPY docker/agent-forge/proxy.inc              /app/proxy.inc
-COPY docker/agent-forge/mysql.cnf              /etc/mysql/mysql.conf.d/zz-agentforge.cnf
 COPY docker/agent-forge/entrypoint.sh          /app/bin/entrypoint.sh
-COPY docker/agent-forge/mysql-init.sh          /app/bin/mysql-init.sh
 COPY docker/agent-forge/bootstrap.sh           /app/bin/bootstrap.sh
 COPY docker/agent-forge/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
-COPY docker/agent-forge/start-redis.sh         /app/bin/start-redis.sh
-COPY docker/agent-forge/start-weaviate.sh      /app/bin/start-weaviate.sh
 COPY docker/agent-forge/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
-COPY docker/agent-forge/mysql-backup-oss.sh   /app/bin/mysql-backup-oss.sh
-COPY docker/agent-forge/mysql-restore-oss.sh  /app/bin/mysql-restore-oss.sh
 COPY docker/agent-forge/load-env-file.sh      /app/bin/load-env-file.sh
 COPY docker/agent-forge/start-squid.sh         /app/bin/start-squid.sh
 COPY docker/agent-forge/logwrap.sh             /app/bin/logwrap.sh
@@ -250,16 +238,15 @@ COPY docker/ssrf_proxy/squid.conf.template        /etc/squid/squid.conf.template
 COPY docker/ssrf_proxy/squid-common.conf.template /etc/squid/dify_common.conf.template
 RUN chmod +x /app/bin/*.sh /app/api/docker/entrypoint.sh
 
-# 运行期可写目录骨架(storage + 内嵌数据层数据目录 + agent runtime 工作目录)
+# 运行期可写目录骨架(storage + plugin_daemon 数据目录;数据层目录已拆至 docker/agent-data/)
 RUN mkdir -p /app/api/storage \
-             /app-data/mysql /app-data/redis /app-data/weaviate /app-data/plugin_daemon \
- && chown -R dify:dify /app/api/storage /app-data \
- && chown -R mysql:mysql /app-data/mysql
+             /app-data/plugin_daemon \
+ && chown -R dify:dify /app/api/storage /app-data
 
 ARG COMMIT_SHA
 ENV COMMIT_SHA=${COMMIT_SHA}
 
-# 80=平台对外入口;3306/6379/5002 供另一台机上的 App Node 回连(平台需放行)
+# 80=平台对外入口;5002/5003 供另一台机上的 App Node 回连(3306/6379/8080 已拆至 agent-data)
 # 22=平台管理面 ssh 通道(终端/目录/日志),平台内部直连,无需对外放行
-EXPOSE 22 80 3306 6379 5002 5003
+EXPOSE 22 80 5002 5003
 ENTRYPOINT ["/bin/bash", "/app/bin/entrypoint.sh"]

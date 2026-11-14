@@ -4,8 +4,8 @@
 # 消费方(四处,改它=四处同时改):
 #   docker/agent-forge/entrypoint.sh        :控制面全家桶入口
 #   docker/agent-node/entrypoint.dind.sh    :node 入口(镜像内 COPY 同源文件)
-#   docker/agent-forge/mysql-backup-oss.sh  :备份
-#   docker/agent-forge/mysql-restore-oss.sh :恢复
+#   docker/agent-data/mysql-backup-oss.sh   :备份(数据层)
+#   docker/agent-data/mysql-restore-oss.sh  :恢复(数据层)
 #
 # 语义:读 /etc/agentforge/env(纯 KEY=VALUE),只补「环境变量未设置」的键
 #   → 优先级 行云 env KV > 配置文件 > 后续默认/自动生成。解析刻意朴素:
