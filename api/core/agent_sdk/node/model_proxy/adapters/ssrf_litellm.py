@@ -16,10 +16,22 @@ from core.helper.ssrf_proxy import is_ssrf_proxy_configured
 
 
 class SSRFLiteLLMAsyncHTTPHandler(AsyncHTTPHandler):
-    """Keep every LiteLLM client, including retry clients, on Dify's proxy route."""
+    """Keep every LiteLLM client, including retry clients, on Dify's proxy route.
 
-    def __init__(self, *, ssl_verify: VerifyTypes | None = None) -> None:
+    The proxy URLs are platform-level ② config (agent-node-logical-binding infra
+    TRD §5): when a ``platform_config_provider`` is injected they are re-read on
+    every client creation (the request path), so a config-pull refresh reroutes
+    without a process restart; the env values stay as the pre-binding fallback.
+    """
+
+    def __init__(
+        self,
+        *,
+        ssl_verify: VerifyTypes | None = None,
+        platform_config_provider: Callable[[], Mapping[str, Any] | None] | None = None,
+    ) -> None:
         self._ssl_verify = ssl_verify
+        self._platform_config_provider = platform_config_provider
         super().__init__(
             timeout=httpx.Timeout(
                 timeout=dify_config.SSRF_DEFAULT_TIME_OUT,
@@ -30,8 +42,25 @@ class SSRFLiteLLMAsyncHTTPHandler(AsyncHTTPHandler):
             ssl_verify=ssl_verify,
         )
 
+    def _proxy_urls(self) -> tuple[str | None, str | None, str | None]:
+        config = self._platform_config_provider() if self._platform_config_provider is not None else None
+        if config:
+            return (
+                config.get("ssrf_proxy_all_url") or None,
+                config.get("ssrf_proxy_http_url") or None,
+                config.get("ssrf_proxy_https_url") or None,
+            )
+        return (
+            dify_config.SSRF_PROXY_ALL_URL or None,
+            dify_config.SSRF_PROXY_HTTP_URL or None,
+            dify_config.SSRF_PROXY_HTTPS_URL or None,
+        )
+
     @property
     def proxy_configured(self) -> bool:
+        if self._platform_config_provider is not None:
+            all_url, http_url, https_url = self._proxy_urls()
+            return bool(all_url) or (bool(http_url) and bool(https_url))
         return is_ssrf_proxy_configured()
 
     @override
@@ -58,18 +87,19 @@ class SSRFLiteLLMAsyncHTTPHandler(AsyncHTTPHandler):
             "trust_env": False,
             "follow_redirects": False,
         }
-        if dify_config.SSRF_PROXY_ALL_URL:
-            common["proxy"] = dify_config.SSRF_PROXY_ALL_URL
-        elif dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL:
+        all_url, http_url, https_url = self._proxy_urls()
+        if all_url:
+            common["proxy"] = all_url
+        elif http_url and https_url:
             transport_verify: bool | str | ssl.SSLContext = verify
             common["mounts"] = {
                 "http://": httpx.AsyncHTTPTransport(
-                    proxy=dify_config.SSRF_PROXY_HTTP_URL,
+                    proxy=http_url,
                     verify=transport_verify,
                     limits=limits,
                 ),
                 "https://": httpx.AsyncHTTPTransport(
-                    proxy=dify_config.SSRF_PROXY_HTTPS_URL,
+                    proxy=https_url,
                     verify=transport_verify,
                     limits=limits,
                 ),
@@ -77,6 +107,8 @@ class SSRFLiteLLMAsyncHTTPHandler(AsyncHTTPHandler):
         return httpx.AsyncClient(**common)
 
 
-def create_ssrf_litellm_handler() -> SSRFLiteLLMAsyncHTTPHandler:
+def create_ssrf_litellm_handler(
+    *, platform_config_provider: Callable[[], Mapping[str, Any] | None] | None = None
+) -> SSRFLiteLLMAsyncHTTPHandler:
     """Create the process-shared LiteLLM handler at the model-proxy composition root."""
-    return SSRFLiteLLMAsyncHTTPHandler()
+    return SSRFLiteLLMAsyncHTTPHandler(platform_config_provider=platform_config_provider)

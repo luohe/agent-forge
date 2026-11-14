@@ -15,7 +15,8 @@ import pytest
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.container_manager import ContainerManager, IndexedContainer, RuntimeIdentityConflictError
-from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+from core.agent_sdk.node.heartbeat import Heartbeat
+from core.agent_sdk.node.self_config import NodeSelfConfig
 
 
 class FakeRuntime:
@@ -467,9 +468,9 @@ def test_heartbeat_registers_node_and_reports_once() -> None:
     async def run() -> None:
         redis_state = FakeRedisState()
         registrar = FakeNodeRegistrar()
-        identity = NodeIdentity(node_id="node-a", internal_url="http://10.0.0.1:8100")
+        holder = NodeSelfConfig(physical_node_id="node-a", internal_url="http://10.0.0.1:8100")
         heartbeat = Heartbeat(
-            identity=identity,
+            holder=holder,
             redis_state=redis_state,
             registrar=registrar,
             resource_sampler=lambda: {"disk_free_pct": 40.0, "disk_free_gb": 100.0},

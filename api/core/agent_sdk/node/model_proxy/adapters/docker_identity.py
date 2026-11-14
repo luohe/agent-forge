@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,17 +30,32 @@ class _Binding:
 
 
 class DockerContainerIdentityResolver:
-    """Resolve only the real TCP peer on one dedicated Docker network."""
+    """Resolve only the real TCP peer on one dedicated Docker network.
 
-    def __init__(self, *, client: Any, network: str, node_id: str) -> None:
+    ``node_id`` may be a callable returning the node's *effective* identity
+    (agent-node-logical-binding infra TRD §4): it is invoked on every resolve,
+    so a bind switch stamps new resolutions with the logical id and the IP cache
+    entry built under the old identity fails its revalidation and is evicted.
+    """
+
+    def __init__(self, *, client: Any, network: str, node_id: str | Callable[[], str | None]) -> None:
         if not network:
             raise ValueError("dedicated Docker network is required")
-        if not node_id:
+        if not callable(node_id) and not node_id:
             raise ValueError("node_id is required")
         self._client = client
         self._network = network
         self._node_id = node_id
         self._by_ip: dict[str, _Binding] = {}
+
+    def _current_node_id(self) -> str:
+        node_id = self._node_id
+        current = node_id() if callable(node_id) else node_id
+        if not current:
+            # Fail closed: an identity without an established node id must never
+            # authorize a model call (binding switch transient).
+            raise IdentityResolutionError("node identity is not established")
+        return current
 
     async def resolve(self, source_ip: str) -> RuntimePhysicalIdentity:
         cached = self._by_ip.get(source_ip)
@@ -73,7 +89,7 @@ class DockerContainerIdentityResolver:
             labels = getattr(container, "labels", {}) or {}
             try:
                 identity = RuntimePhysicalIdentity(
-                    node_id=self._node_id,
+                    node_id=self._current_node_id(),
                     app_id=_required(labels, _APP),
                     runtime_role=RuntimeRole(_required(labels, _ROLE)),
                     instance_id=_required(labels, _INSTANCE),
@@ -106,7 +122,7 @@ class DockerContainerIdentityResolver:
         labels = getattr(container, "labels", {}) or {}
         try:
             identity = RuntimePhysicalIdentity(
-                node_id=self._node_id,
+                node_id=self._current_node_id(),
                 app_id=_required(labels, _APP),
                 runtime_role=RuntimeRole(_required(labels, _ROLE)),
                 instance_id=_required(labels, _INSTANCE),

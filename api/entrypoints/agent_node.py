@@ -6,6 +6,16 @@ Composition root for the Node Agent. It runs on a dedicated App node's host
 heartbeat, runner proxy), and the Task 9 HTTP surface, then serves it on the
 control-plane-only network.
 
+agent-node-logical-binding (infra TRD §2/§4/§5/§6): the process boots with only
+a bootstrap *physical* identity (``AGENT_NODE_PHYSICAL_ID`` + internal URL) and
+creates ONE process-shared ``NodeSelfConfig`` holder. Register / config-pull
+fold the business binding (logical node id, service state, platform config) into
+that holder; the Docker runtime, the model proxy and the heartbeat all read
+``effective_node_id`` / ``platform_config`` through it at use time, so binding
+and platform-config changes apply without a node restart (AC-3). The holder is
+shared between the two aiohttp apps exactly like the existing
+``identity_forget`` seam.
+
 Docker access stays behind the Task 7 adapter's factories (``create_docker_client``
 / ``DockerContainerIndex`` / ``DockerContainerCleaner``) so this module does not
 ``import docker`` and the import-boundary scan holds. Provider credentials and the
@@ -19,6 +29,7 @@ import asyncio
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
@@ -35,6 +46,7 @@ from core.agent_sdk.application.attachments.contracts import AttachmentScope
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
+from core.agent_sdk.node.self_config import NodeSelfConfig
 
 _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
@@ -55,6 +67,28 @@ def sample_resources(apps_root: str) -> dict[str, float | int]:
     }
 
 
+def _create_self_config() -> NodeSelfConfig:
+    """Build the process-shared holder from bootstrap env (missing = SystemExit)."""
+    from configs import dify_config
+
+    physical_node_id = os.environ.get("AGENT_NODE_PHYSICAL_ID") or getattr(dify_config, "AGENT_NODE_PHYSICAL_ID", None)
+    if not physical_node_id:
+        raise SystemExit("AGENT_NODE_PHYSICAL_ID is required for the Node Agent")
+    internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
+    if not internal_url:
+        raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
+    return NodeSelfConfig(physical_node_id=physical_node_id, internal_url=internal_url)
+
+
+def _platform_value(self_config: NodeSelfConfig, key: str, fallback: Any) -> Any:
+    """Read a ② platform-level value from the holder; env value stays the fallback."""
+    config = self_config.platform_config
+    if not config:
+        return fallback
+    value = config.get(key)
+    return fallback if value is None else value
+
+
 def build_node_app(
     *,
     runner_token: str | None = None,
@@ -62,6 +96,7 @@ def build_node_app(
     docker_client=None,
     model_proxy_gateway: str | None = None,
     identity_forget=None,
+    self_config: NodeSelfConfig | None = None,
 ) -> web.Application:
     """Assemble the Node Agent app from configuration and the Docker runtime."""
     from configs import dify_config
@@ -70,13 +105,7 @@ def build_node_app(
     if not control_token:
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
 
-    node_id = os.environ.get("AGENT_NODE_ID") or getattr(dify_config, "AGENT_NODE_ID", None)
-    if not node_id:
-        raise SystemExit("AGENT_NODE_ID is required for the Node Agent")
-
-    internal_url = os.environ.get("AGENT_NODE_INTERNAL_URL") or getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
-    if not internal_url:
-        raise SystemExit("AGENT_NODE_INTERNAL_URL is required so the control plane can reach this node")
+    self_config = self_config or _create_self_config()
 
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
@@ -101,17 +130,20 @@ def build_node_app(
         image=image,
         runner_token=runner_token,
         default_layer_size=layer_size,
-        node_callback_url=internal_url,
+        node_callback_url=self_config.internal_url,
         model_proxy_network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
         runner_network=runner_network,
         model_proxy_url=model_proxy_gateway,
         model_proxy_default_model=dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL,
-        node_id=node_id,
+        node_id=lambda: self_config.effective_node_id,
+        platform_config_provider=lambda: self_config.platform_config,
         identity_forget=identity_forget,
         runner_tokens=runner_tokens,
     )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
-    cleaner = DockerContainerCleaner(docker_client, identity_forget=identity_forget, node_id=node_id)
+    cleaner = DockerContainerCleaner(
+        docker_client, identity_forget=identity_forget, node_id=lambda: self_config.effective_node_id
+    )
 
     def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> SecurePosixWorkspaceStore:
         if not data_path:
@@ -131,10 +163,10 @@ def build_node_app(
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
     app = create_node_app(
-        node_id=node_id,
+        node_id=self_config.effective_node_id,
         container_manager=manager,
         runner_proxy=_build_runner_proxy(
-            locator=manager, node_id=node_id, apps_root=apps_root, runner_tokens=runner_tokens
+            locator=manager, node_id=self_config.effective_node_id, apps_root=apps_root, runner_tokens=runner_tokens
         ),
         file_store_factory=file_store_factory,
         attachment_store_factory=attachment_store_factory,
@@ -142,45 +174,59 @@ def build_node_app(
         control_token=control_token,
         runner_tokens=runner_tokens,
         apps_root=apps_root,
-        workspace_file_max_bytes=dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
+        workspace_file_max_bytes=lambda: _platform_value(
+            self_config, "workspace_file_max_bytes", dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES
+        ),
         container_cleaner=cleaner,
         tool_caller=ConsoleToolCallClient(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=control_token,
         ),
     )
-    _attach_heartbeat(app, node_id=node_id, internal_url=internal_url, apps_root=apps_root)
+    _attach_heartbeat(app, self_config=self_config, apps_root=apps_root)
     return app
 
 
-def _attach_heartbeat(app: web.Application, *, node_id: str, internal_url: str, apps_root: str) -> None:
+def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps_root: str) -> None:
     """Register this node online via the console API and beat its water-mark.
 
-    Without registration the ``nodes`` table stays empty and the control plane's
-    scheduler can never pick this node. Registration is one authenticated HTTP
-    call; the console owns every ``nodes`` write (ADR-1), so no DB engine is
-    created here.
+    Registration is inverted (agent-node-logical-binding): the registrar posts
+    only ``{physical_node_id, internal_url}`` and folds the response's
+    self-config into the shared holder; the periodic config-pull then refreshes
+    binding + platform config while the beat loop writes the effective identity.
     """
     import redis.asyncio as aioredis
 
     from configs import dify_config
+    from core.agent_sdk.adapters.http_node_config_pull import NodeConfigPuller
     from core.agent_sdk.adapters.http_node_registrar import HttpNodeRegistrar
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
-    from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+    from core.agent_sdk.node.heartbeat import Heartbeat
 
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
 
+    redis_client = aioredis.from_url(_redis_url(dify_config))
+    redis_state = RedisRuntimeState(redis_client)
+
+    async def _clean_stale_keys(old_node_id: str) -> None:
+        await redis_client.delete(
+            redis_state.node_heartbeat_key(old_node_id), redis_state.node_resource_key(old_node_id)
+        )
+
     heartbeat = Heartbeat(
-        identity=NodeIdentity(node_id=node_id, internal_url=internal_url),
-        redis_state=RedisRuntimeState(aioredis.from_url(_redis_url(dify_config))),
+        holder=self_config,
+        redis_state=redis_state,
         registrar=HttpNodeRegistrar(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
-            allowed_tenants=dify_config.AGENT_NODE_ALLOWED_TENANTS or None,
-            max_apps=dify_config.AGENT_NODE_MAX_APPS,
-            display_name=dify_config.AGENT_NODE_DISPLAY_NAME or None,
         ),
+        config_puller=NodeConfigPuller(
+            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
+            control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+            physical_node_id=self_config.physical_node_id,
+        ),
+        key_cleaner=_clean_stale_keys,
         resource_sampler=lambda: sample_resources(apps_root),
     )
 
@@ -217,12 +263,15 @@ def _build_runner_proxy(*, locator, node_id: str, apps_root: str, runner_tokens:
     )
 
 
-def build_model_proxy_app(*, docker_client=None) -> web.Application:
+def build_model_proxy_app(*, docker_client=None, self_config: NodeSelfConfig | None = None) -> web.Application:
     """Build the Node-local runtime-facing listener backed by console-delivered bindings.
 
     The model/credential authority comes from the console binding lazy-pull +
     in-memory cache (ADR-2); the hot path performs zero DB queries, and the Node
-    never holds tenant RSA private keys.
+    never holds tenant RSA private keys. The limit/timeout fallbacks and the SSRF
+    route are env defaults; once the node is bound the holder's platform_config
+    overrides them at request time (infra TRD §5), and while unbound / offline
+    the proxy fails closed (§6).
     """
     from configs import dify_config
     from core.agent_sdk.node.model_proxy.adapters.console_binding import (
@@ -235,33 +284,36 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
     from core.agent_sdk.node.model_proxy.adapters.ssrf_litellm import create_ssrf_litellm_handler
     from core.agent_sdk.node.model_proxy.http_surface import create_model_proxy_app
 
-    node_id = dify_config.AGENT_NODE_ID
-    if not node_id:
-        raise SystemExit("AGENT_NODE_ID is required for the Node model proxy")
+    self_config = self_config or _create_self_config()
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node model proxy")
     resolver = DockerContainerIdentityResolver(
         client=docker_client or create_docker_client(),
         network=dify_config.AGENT_NODE_MODEL_PROXY_NETWORK,
-        node_id=node_id,
+        node_id=lambda: self_config.effective_node_id,
     )
     binding_cache = ConsoleBindingCache(
         control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
         control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
     )
-    http_handler = create_ssrf_litellm_handler()
+    http_handler = create_ssrf_litellm_handler(platform_config_provider=lambda: self_config.platform_config)
     app = create_model_proxy_app(
         identity_resolver=resolver,
         model_resolver=ConsoleRuntimeModelResolver(binding_cache),
         credential_repository=ConsoleCredentialRepository(binding_cache),
         adapter=LiteLLMMessagesAdapter(
-            first_response_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+            first_response_timeout_seconds=lambda: _platform_value(
+                self_config,
+                "model_proxy_first_response_timeout_seconds",
+                dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+            ),
             http_handler=http_handler,
         ),
         request_body_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
         stream_timeout_seconds=dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
         response_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
         stream_event_limit_bytes=dify_config.AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES,
+        self_config=self_config,
     )
     app[_MODEL_IDENTITY_FORGET] = resolver.forget
     app[_MODEL_HTTP_HANDLER] = http_handler
@@ -276,12 +328,15 @@ def build_model_proxy_app(*, docker_client=None) -> web.Application:
 async def _serve_apps(*, control_token: str) -> None:
     from configs import dify_config
 
+    # One holder for the whole process: registration / config-pull write it and
+    # both aiohttp apps (control surface + model proxy) read it (TRD §2).
+    self_config = _create_self_config()
     docker_client = create_docker_client()
     gateway_ip = ensure_internal_network(docker_client, dify_config.AGENT_NODE_MODEL_PROXY_NETWORK)
     proxy_gateway = dify_config.AGENT_NODE_MODEL_PROXY_URL or (
         f"http://{gateway_ip}:{dify_config.AGENT_NODE_MODEL_PROXY_BIND_PORT}"
     )
-    proxy_app = build_model_proxy_app(docker_client=docker_client)
+    proxy_app = build_model_proxy_app(docker_client=docker_client, self_config=self_config)
     identity_forget = proxy_app[_MODEL_IDENTITY_FORGET]
     proxy_runner = web.AppRunner(proxy_app)
     control_runner = web.AppRunner(
@@ -290,6 +345,7 @@ async def _serve_apps(*, control_token: str) -> None:
             docker_client=docker_client,
             model_proxy_gateway=proxy_gateway,
             identity_forget=identity_forget,
+            self_config=self_config,
         )
     )
     try:

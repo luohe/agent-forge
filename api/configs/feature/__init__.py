@@ -1425,8 +1425,12 @@ class AgentNodeConfig(BaseSettings):
     are per-deployment and have no default.
     """
 
-    AGENT_NODE_ID: str | None = Field(
-        description="This App node's deployment-fixed id (nodes table PK); set per host",
+    AGENT_NODE_PHYSICAL_ID: str | None = Field(
+        description=(
+            "This App node host's physical (resource) identity; bootstrap-only, hostname fallback allowed. "
+            "It is NOT a business identity — the business logical node id arrives via self-config pull "
+            "after an admin binds this physical node (agent-node-logical-binding)"
+        ),
         default=None,
     )
     AGENT_NODE_INTERNAL_URL: str | None = Field(

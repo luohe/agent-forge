@@ -59,7 +59,10 @@ _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
-_WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", int)
+# Stores a callable returning the current limit (agent-node-logical-binding
+# AC-3): handlers resolve it per request so config-pull updates apply without
+# rebuilding the app.
+_WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", Callable)
 _SESSION_ACTOR_KEY = web.AppKey("session_actor", object)
 _SESSION_EVENT_RELAYS_KEY = web.AppKey("session_event_relays", object)
 _ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
@@ -1307,14 +1310,14 @@ async def _workspace_entries(request: web.Request) -> web.Response:
 
 async def _workspace_file_read(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     return web.json_response(_file_json(file))
 
 
 async def _workspace_file_raw(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     if file.truncated:
         raise web.HTTPRequestEntityTooLarge(
@@ -1346,7 +1349,7 @@ async def _workspace_file_write(request: web.Request) -> web.Response:
     if not isinstance(content, str):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     encoded = content.encode("utf-8")
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     if len(encoded) > max_bytes:
         raise web.HTTPRequestEntityTooLarge(
             max_size=max_bytes,
@@ -1382,7 +1385,7 @@ async def _workspace_file_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
 
     content = bytearray()
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     while chunk := await field.read_chunk():
         content.extend(chunk)
         if len(content) > max_bytes:
@@ -1468,7 +1471,7 @@ async def _files_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
     filename = os.path.basename(field.filename or "file") or "file"
     content = bytearray()
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     while chunk := await field.read_chunk():
         content.extend(chunk)
         if len(content) > max_bytes:
@@ -1651,7 +1654,7 @@ def create_node_app(
     runner_proxy: _RunnerProxyLike,
     file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
-    workspace_file_max_bytes: int = 15 * 1024 * 1024,
+    workspace_file_max_bytes: int | Callable[[], int] = 15 * 1024 * 1024,
     container_cleaner: _ContainerCleaner | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
@@ -1661,9 +1664,18 @@ def create_node_app(
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
-    if workspace_file_max_bytes < 1:
-        raise ValueError("workspace_file_max_bytes must be positive")
-    client_max_size = workspace_file_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
+    # A callable is resolved per request (config-pull refreshes land without an
+    # app rebuild); a static int is wrapped into a constant getter so handlers
+    # share one read shape. Either way the AppKey always holds a callable.
+    if callable(workspace_file_max_bytes):
+        workspace_file_max_bytes_getter: Callable[[], int] = workspace_file_max_bytes
+        initial_max_bytes = workspace_file_max_bytes_getter()
+    else:
+        if workspace_file_max_bytes < 1:
+            raise ValueError("workspace_file_max_bytes must be positive")
+        initial_max_bytes = workspace_file_max_bytes
+        workspace_file_max_bytes_getter = lambda: workspace_file_max_bytes  # noqa: E731
+    client_max_size = initial_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
     app = web.Application(
         client_max_size=client_max_size,
         middlewares=[_authenticate_control_plane, _authenticate_runner_outbound],
@@ -1672,7 +1684,7 @@ def create_node_app(
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
-    app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes
+    app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:

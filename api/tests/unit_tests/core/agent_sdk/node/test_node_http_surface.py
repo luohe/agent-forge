@@ -1722,6 +1722,81 @@ def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_workspace_max_bytes_callable_limit_resolves_per_request(tmp_path) -> None:
+    """Callable max-bytes: every read point resolves at request time (AC-3).
+
+    A platform-config refresh (config-pull) updates the callable's value and all
+    five limit read points — file metadata, raw download, JSON write, workspace
+    upload, /files upload — enforce the new limit without rebuilding the app.
+    """
+    limit = 8
+
+    async def run() -> None:
+        nonlocal limit
+        (tmp_path / "preview" / "app-1" / "workspace").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "app-1" / "workspace" / "big.txt").write_bytes(b"x" * 10)
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=lambda: limit)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            # 低限额（8 字节）：五个读点全部拒绝/降级
+            write = await client.put(f"{base}/file?{identity}", json={"path": "small.txt", "content": "a" * 10})
+            assert write.status == 413
+
+            metadata = await client.get(f"{base}/file?{identity}&path=big.txt")
+            assert (await metadata.json())["editable"] is False
+
+            raw = await client.get(f"{base}/raw?{identity}&path=big.txt")
+            assert raw.status == 413
+
+            form = FormData()
+            form.add_field("file", b"x" * 10, filename="up.txt", content_type="text/plain")
+            upload = await client.post(f"{base}/upload?{identity}&path=up.txt", data=form)
+            assert upload.status == 413
+
+            files_form = FormData()
+            files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
+            files_upload = await client.post(
+                f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form
+            )
+            assert files_upload.status == 413
+
+            limit = 32  # config-pull 更新平台配置：不重建 app，provider 即返回新值
+
+            write = await client.put(f"{base}/file?{identity}", json={"path": "small.txt", "content": "a" * 10})
+            assert write.status == 200
+
+            metadata = await client.get(f"{base}/file?{identity}&path=big.txt")
+            assert (await metadata.json())["editable"] is True
+
+            raw = await client.get(f"{base}/raw?{identity}&path=big.txt")
+            assert raw.status == 200
+            assert len(await raw.read()) == 10
+
+            form = FormData()
+            form.add_field("file", b"x" * 10, filename="up.txt", content_type="text/plain")
+            upload = await client.post(f"{base}/upload?{identity}&path=up.txt", data=form)
+            assert upload.status == 200
+
+            files_form = FormData()
+            files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
+            files_upload = await client.post(
+                f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form
+            )
+            assert files_upload.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_workspace_routes_require_runtime_identity(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
@@ -2414,14 +2489,14 @@ def test_entrypoint_requires_independent_node_control_token(monkeypatch) -> None
         agent_node.build_node_app(runner_token="runner-secret")
 
 
-def test_entrypoint_requires_node_id(monkeypatch) -> None:
+def test_entrypoint_requires_physical_node_id(monkeypatch) -> None:
     import pytest
 
     from entrypoints import agent_node
 
-    monkeypatch.delenv("AGENT_NODE_ID", raising=False)
-    monkeypatch.setattr("configs.dify_config.AGENT_NODE_ID", None, raising=False)
-    with pytest.raises(SystemExit):
+    monkeypatch.delenv("AGENT_NODE_PHYSICAL_ID", raising=False)
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_PHYSICAL_ID", None, raising=False)
+    with pytest.raises(SystemExit, match="AGENT_NODE_PHYSICAL_ID"):
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
@@ -2432,7 +2507,7 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
 
     from entrypoints import agent_node
 
-    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.setenv("AGENT_NODE_PHYSICAL_ID", "node-a")
     monkeypatch.delenv("AGENT_NODE_INTERNAL_URL", raising=False)
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
     with pytest.raises(SystemExit):
@@ -2446,7 +2521,7 @@ def test_entrypoint_requires_control_plane_url(monkeypatch) -> None:
 
     from entrypoints import agent_node
 
-    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.setenv("AGENT_NODE_PHYSICAL_ID", "node-a")
     monkeypatch.setenv("AGENT_NODE_INTERNAL_URL", "http://10.0.0.1:8100")
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_PLANE_URL", "", raising=False)
     with pytest.raises(SystemExit):

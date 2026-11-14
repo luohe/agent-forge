@@ -93,6 +93,40 @@ def _app(adapter, *, body_limit=1024, response_limit=1024, event_limit=1024):
     )
 
 
+class _SelfConfigStub:
+    """Duck-typed NodeSelfConfig stand-in (logical-binding infra TRD §2 seam)."""
+
+    def __init__(
+        self, *, bound: bool = True, service_state: str = "serving", platform_config: dict | None = None
+    ) -> None:
+        self.physical_node_id = "phys-1"
+        self.internal_url = "http://phys:8100"
+        self.bound = bound
+        self.logical_node_id = "logical-a" if bound else None
+        self.service_state = service_state
+        self.platform_config = platform_config
+
+    @property
+    def effective_node_id(self) -> str:
+        return self.logical_node_id if self.bound and self.logical_node_id else self.physical_node_id
+
+
+def _app_with_self_config(adapter, config, *, body_limit=1024, response_limit=1024, event_limit=1024, stream_timeout=5):
+    """Model-proxy app wired the way agent_node.py composes it: static env values
+    are fallbacks; a bound holder's platform_config wins at request time."""
+    return create_model_proxy_app(
+        identity_resolver=_Identity(),
+        model_resolver=_Model(),
+        credential_repository=_Credentials(),
+        adapter=adapter,
+        request_body_limit_bytes=body_limit,
+        response_limit_bytes=response_limit,
+        stream_event_limit_bytes=event_limit,
+        stream_timeout_seconds=stream_timeout,
+        self_config=config,
+    )
+
+
 def test_request_body_limit_is_independent_of_stream_timeout() -> None:
     async def run() -> None:
         adapter = _Adapter(_Response(body={"ok": True}))
@@ -208,6 +242,90 @@ def test_cancelled_request_closes_upstream_and_reraises_cancellation(monkeypatch
         yield value
 
     import pytest
+
+    asyncio.run(run())
+
+
+# --- ② 平台级配置从持有器读（agent-node-logical-binding infra TRD §5 / AC-3） ---
+
+
+def test_platform_config_body_limit_overrides_static_fallback_at_request_time() -> None:
+    async def run() -> None:
+        adapter = _Adapter(_Response(body={"ok": True}))
+        config = _SelfConfigStub(platform_config={"model_proxy_body_limit_bytes": 16})
+        app = _app_with_self_config(adapter, config, body_limit=1024)  # env fallback stays large
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert response.status == 413
+            assert adapter.calls == 0
+
+    asyncio.run(run())
+
+
+def test_platform_config_refresh_applies_to_the_next_request_without_rebuild() -> None:
+    async def run() -> None:
+        adapter = _Adapter(_Response(body={"ok": True}))
+        config = _SelfConfigStub(platform_config={"model_proxy_body_limit_bytes": 16})
+        async with TestClient(TestServer(_app_with_self_config(adapter, config))) as client:
+            rejected = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert rejected.status == 413
+            # 模拟 config-pull 刷新：同一份 app、同一个进程，仅持有器内容更新。
+            config.platform_config = {"model_proxy_body_limit_bytes": 4096}
+            accepted = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert accepted.status == 200
+            assert adapter.calls == 1
+
+    asyncio.run(run())
+
+
+def test_platform_config_response_and_event_limits_apply() -> None:
+    async def run() -> None:
+        adapter = _Adapter(_Response(chunks=[b"data: " + b"x" * 32 + b"\n\n"]))
+        config = _SelfConfigStub(
+            platform_config={
+                "model_proxy_event_limit_bytes": 8,
+                "model_proxy_response_limit_bytes": 64 * 1024,
+            }
+        )
+        app = _app_with_self_config(adapter, config, event_limit=1024, response_limit=1024)
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1, "stream": True})
+            assert response.status == 200
+            body = await response.read()
+            assert b"event: error" in body
+            assert b"model_provider_failure" in body
+
+    asyncio.run(run())
+
+
+# --- 下线 fail-closed（infra TRD §6）：未绑定 / offline 等价 instance unavailable ---
+
+
+def test_unbound_node_fails_model_proxy_closed() -> None:
+    async def run() -> None:
+        adapter = _Adapter(_Response(body={"ok": True}))
+        config = _SelfConfigStub(bound=False, service_state=None)
+        async with TestClient(TestServer(_app_with_self_config(adapter, config))) as client:
+            response = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert response.status == 409
+            assert (await response.json())["error"]["type"] == "model_runtime_unavailable"
+            assert adapter.calls == 0
+
+    asyncio.run(run())
+
+
+def test_offline_node_fails_closed_and_serving_recovers() -> None:
+    async def run() -> None:
+        adapter = _Adapter(_Response(body={"ok": True}))
+        config = _SelfConfigStub(bound=True, service_state="offline")
+        async with TestClient(TestServer(_app_with_self_config(adapter, config))) as client:
+            offline = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert offline.status == 409
+            assert (await offline.json())["error"]["type"] == "model_runtime_unavailable"
+            config.service_state = "serving"
+            serving = await client.post("/v1/messages", json={"messages": [], "max_tokens": 1})
+            assert serving.status == 200
+            assert adapter.calls == 1
 
     asyncio.run(run())
 

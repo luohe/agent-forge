@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from typing import Any
 
 from aiohttp import web
 from pydantic import ValidationError
@@ -22,6 +23,7 @@ from .errors import (
     ModelRequestTooLargeError,
     ProviderFailureError,
     ProviderTimeoutError,
+    RuntimeModelUnavailableError,
 )
 from .request_models import MessagesRequest
 from .use_case import SendModelMessage
@@ -31,7 +33,56 @@ _BODY_LIMIT = web.AppKey("model_proxy_body_limit", int)
 _STREAM_TIMEOUT = web.AppKey("model_proxy_stream_timeout", float)
 _RESPONSE_LIMIT = web.AppKey("model_proxy_response_limit", int)
 _EVENT_LIMIT = web.AppKey("model_proxy_event_limit", int)
+# agent-node-logical-binding infra TRD §2/§6: the process-shared NodeSelfConfig
+# holder, injected by the composition root. Read per request (a stale AppKey
+# would mean a config-pull update never took effect — AC-3).
+_SELF_CONFIG = web.AppKey("model_proxy_self_config", object)
 logger = logging.getLogger(__name__)
+
+
+def _self_config(request: web.Request) -> Any | None:
+    return request.app.get(_SELF_CONFIG)
+
+
+def _not_serving_error(request: web.Request) -> ModelProxyError | None:
+    """Fail closed when the node is unbound or offline (infra TRD §6).
+
+    The proxy must not accept new model traffic unless the node is bound and
+    ``serving`` — this rejects new requests the same way an unavailable instance
+    would; in-flight requests are untouched and finish naturally.
+    """
+    holder = _self_config(request)
+    if holder is None:
+        return None  # legacy/test composition without a holder: static behavior
+    if not getattr(holder, "bound", False):
+        return RuntimeModelUnavailableError("node is not bound")
+    if getattr(holder, "service_state", None) != "serving":
+        return RuntimeModelUnavailableError("node is not serving")
+    return None
+
+
+def _request_limits(request: web.Request) -> tuple[int, float, int, int]:
+    """Per-request (body limit, stream timeout, response limit, event limit).
+
+    Static AppKey values are the env fallbacks; a bound holder's
+    ``platform_config`` overrides them at request time (TRD §5, AC-3), so a
+    config refresh applies to the next request without a rebuild.
+    """
+    holder = _self_config(request)
+    platform = getattr(holder, "platform_config", None) if holder is not None else None
+    if not platform:
+        return (
+            request.app[_BODY_LIMIT],
+            request.app[_STREAM_TIMEOUT],
+            request.app[_RESPONSE_LIMIT],
+            request.app[_EVENT_LIMIT],
+        )
+    return (
+        platform.get("model_proxy_body_limit_bytes") or request.app[_BODY_LIMIT],
+        platform.get("model_proxy_stream_timeout_seconds") or request.app[_STREAM_TIMEOUT],
+        platform.get("model_proxy_response_limit_bytes") or request.app[_RESPONSE_LIMIT],
+        platform.get("model_proxy_event_limit_bytes") or request.app[_EVENT_LIMIT],
+    )
 
 
 def _error(error: ModelProxyError) -> web.Response:
@@ -68,11 +119,15 @@ async def _messages(request: web.Request) -> web.StreamResponse:
     header_names = [name.lower() for name in request.headers]
     if any(name in {"forwarded", "x-forwarded-for", "x-real-ip"} for name in header_names):
         return _error(InvalidModelRequestError("untrusted identity header"))
+    not_serving = _not_serving_error(request)
+    if not_serving is not None:
+        return _error(not_serving)
     peer = request.transport.get_extra_info("peername") if request.transport else None
     if not peer or not isinstance(peer[0], str):
         return _error(IdentityResolutionError("runtime identity unavailable"))
+    body_limit, stream_timeout, response_limit, event_limit = _request_limits(request)
     try:
-        raw = await _read_bounded(request, request.app[_BODY_LIMIT])
+        raw = await _read_bounded(request, body_limit)
         parsed = json.loads(raw)
         validated = MessagesRequest.model_validate(parsed)
         payload = validated.passthrough_payload()
@@ -94,7 +149,7 @@ async def _messages(request: web.Request) -> web.StreamResponse:
         if not upstream.streaming:
             body = await upstream.json_body()
             encoded = json.dumps(body, separators=(",", ":")).encode()
-            if len(encoded) > request.app[_RESPONSE_LIMIT]:
+            if len(encoded) > response_limit:
                 raise ProviderFailureError("model response exceeds configured limit")
             return web.Response(body=encoded, content_type="application/json")
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})
@@ -103,13 +158,13 @@ async def _messages(request: web.Request) -> web.StreamResponse:
         iterator = upstream.iter_sse().__aiter__()
         while True:
             try:
-                chunk = await asyncio.wait_for(iterator.__anext__(), timeout=request.app[_STREAM_TIMEOUT])
+                chunk = await asyncio.wait_for(iterator.__anext__(), timeout=stream_timeout)
             except StopAsyncIteration:
                 break
-            if len(chunk) > request.app[_EVENT_LIMIT]:
+            if len(chunk) > event_limit:
                 raise ProviderFailureError("model stream event exceeds configured limit")
             total += len(chunk)
-            if total > request.app[_RESPONSE_LIMIT]:
+            if total > response_limit:
                 raise ProviderFailureError("model stream exceeds configured limit")
             await response.write(chunk)
         await response.write_eof()
@@ -151,7 +206,15 @@ def create_model_proxy_app(
     stream_timeout_seconds: float = 1200,
     response_limit_bytes: int = 32 * 1024 * 1024,
     stream_event_limit_bytes: int = 1024 * 1024,
+    self_config: Any | None = None,
 ) -> web.Application:
+    """Build the model-proxy app.
+
+    The four limit/timeout arguments are the env fallbacks. When ``self_config``
+    (the process-shared NodeSelfConfig holder) is injected, requests read the
+    platform_config block from it at request time and the proxy fails closed
+    while the node is unbound or ``service_state`` is not ``serving``.
+    """
     # aiohttp's own cap never runs: this handler reads the body itself.
     app = web.Application(client_max_size=0)
     app[_USE_CASE] = SendModelMessage(
@@ -164,5 +227,7 @@ def create_model_proxy_app(
     app[_STREAM_TIMEOUT] = stream_timeout_seconds
     app[_RESPONSE_LIMIT] = response_limit_bytes
     app[_EVENT_LIMIT] = stream_event_limit_bytes
+    if self_config is not None:
+        app[_SELF_CONFIG] = self_config
     app.router.add_post("/v1/messages", _messages)
     return app

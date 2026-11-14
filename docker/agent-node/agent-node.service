@@ -5,6 +5,12 @@
 # Runner SSE (:8080, bound to 127.0.0.1 inside the container), and heartbeats to
 # the control plane's Redis so the scheduler can place Apps.
 #
+# Config layering (agent-node-logical-binding §1): the -e list below passes ONLY
+# bootstrap/physical items. Business config (tenant whitelist / quota / display
+# name) is console logical-node CRUD; platform runtime config (model proxy
+# limits/timeouts/logical model, egress proxy, plugin daemon, workspace/layer
+# caps) is console env delivered via config-pull. Keep both out of this unit.
+#
 # Install:
 #   1. Put both images on the host:
 #      - AGENT_NODE_IMAGE: docker/agent-node/Dockerfile 产物(本 service 常驻进程)
@@ -33,32 +39,18 @@ ExecStartPre=-/usr/bin/docker rm -f agent-node
 ExecStart=/usr/bin/docker run --rm --name agent-node \
   --network host \
   -e MODE=agent_node \
-  -e AGENT_NODE_ID \
+  -e AGENT_NODE_PHYSICAL_ID \
   -e AGENT_NODE_BIND_HOST \
   -e AGENT_NODE_BIND_PORT \
   -e AGENT_NODE_INTERNAL_URL \
   -e AGENT_NODE_CONTROL_TOKEN \
   -e AGENT_NODE_CONTROL_PLANE_URL \
   -e AGENT_NODE_APPS_ROOT \
-  -e AGENT_WORKSPACE_FILE_MAX_BYTES \
   -e AGENT_APP_IMAGE \
-  -e AGENT_APP_DEFAULT_LAYER_SIZE \
   -e AGENT_NODE_MODEL_PROXY_BIND_HOST \
   -e AGENT_NODE_MODEL_PROXY_BIND_PORT \
   -e AGENT_NODE_MODEL_PROXY_NETWORK \
   -e AGENT_NODE_MODEL_PROXY_URL \
-  -e AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL \
-  -e AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES \
-  -e AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES \
-  -e AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES \
-  -e AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS \
-  -e AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS \
-  -e SSRF_PROXY_ALL_URL \
-  -e SSRF_PROXY_HTTP_URL \
-  -e SSRF_PROXY_HTTPS_URL \
-  -e PLUGIN_DAEMON_URL \
-  -e PLUGIN_DAEMON_KEY \
-  -e PLUGIN_DAEMON_TIMEOUT \
   -e REDIS_HOST \
   -e REDIS_PORT \
   -e REDIS_PASSWORD \
