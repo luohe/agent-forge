@@ -30,6 +30,24 @@ for i in $(seq 1 150); do
   sleep 1
 done
 
+# Redis 就绪 + 认证(数据层外置后控制面跨机回连;与 MySQL 同口径 fail-fast)。
+# redis-cli PING 对错密码回 WRONGPASS(非 PONG),故 grep PONG 判成功而非看退出码。
+echo "[bootstrap] waiting for redis ${REDIS_HOST}:${REDIS_PORT}"
+for i in $(seq 1 150); do
+  redis-cli -h"${REDIS_HOST}" -p"${REDIS_PORT}" -a"${REDIS_PASSWORD}" --no-auth-warning PING 2>/dev/null | grep -q PONG && break
+  [ "$i" = 150 ] && { echo "[bootstrap] redis ${REDIS_HOST}:${REDIS_PORT} 未就绪或 REDIS_PASSWORD 与控制面/数据层不一致" >&2; exit 1; }
+  sleep 1
+done
+
+# Weaviate 就绪 + API Key 认证(GET /v1/meta 带鉴权;.well-known/ready 不鉴权、验不了 Key;
+# gRPC 与 REST 同实例,HTTP 通了即实例就绪,不再引入 grpcurl 依赖)。
+echo "[bootstrap] waiting for weaviate ${WEAVIATE_ENDPOINT}"
+for i in $(seq 1 150); do
+  curl -sf -H "Authorization: Bearer ${WEAVIATE_API_KEY}" "${WEAVIATE_ENDPOINT}/v1/meta" >/dev/null 2>&1 && break
+  [ "$i" = 150 ] && { echo "[bootstrap] weaviate ${WEAVIATE_ENDPOINT} 未就绪或 WEAVIATE_API_KEY 与控制面/数据层不一致" >&2; exit 1; }
+  sleep 1
+done
+
 echo "[bootstrap] flask upgrade-db"
 # 本程序以 root 运行,完成后把可能产生的 storage 文件交还 dify
 (cd /app/api && MIGRATION_ENABLED=false flask upgrade-db)

@@ -436,6 +436,10 @@ supervisord 等 data-init 完成后先睡满一个 `MYSQL_BACKUP_INTERVAL_SECOND
 再进入「备份→睡」循环(空库基线教训见 §7 坑 #16)。
 手动触发(重建/重启前想先保一份;数据层实例「终端」直接执行即可):`/app/bin/mysql-backup-oss.sh`。
 
+**备份状态核查**:数据层实例 `cat /app-data/.last-backup-status` → `OK <UTC>` = 最近一次成功;
+`FAIL <UTC> rc=N` = 失败(原因看 `/app-data/logs/mysql-backup.log`)。当前为「可查不可告」,
+主动告警(IM/邮件)待接入平台告警通道后补。
+
 **首启自动恢复**:数据层 data-init 首启分支在建完库/号之后调 `mysql-restore-oss.sh` ——
 OSS 桶 `mysql-backup/` 里有备份就拉最新一份灌入(dump 携 `alembic_version`,控制面随后的
 upgrade-db 负责升到当前 schema),没有就当全新初始化。触发条件 = 首启 marker 不存在,即

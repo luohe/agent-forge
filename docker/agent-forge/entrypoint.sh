@@ -68,8 +68,13 @@ export REDIS_DB=${REDIS_DB:-0}
 export REDIS_PASSWORD
 export CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD}@${REDIS_HOST}:${REDIS_PORT}/1}
 
-# 向量库(api 侧命名)
+# 向量库(api 侧命名):当前部署仅支持 weaviate(数据层 agent-data 内嵌)。选其它在本阶段既无
+# 对应存储实现、也无 bootstrap 健康检查 → 显式 fail-fast,不保留「可切换」的误导性默认。
 export VECTOR_STORE=${VECTOR_STORE:-weaviate}
+if [ "$VECTOR_STORE" != "weaviate" ]; then
+  echo "[entrypoint] VECTOR_STORE=$VECTOR_STORE 当前部署不支持(仅 weaviate);如切换需同步实现对应存储的部署与 bootstrap 健康检查" >&2
+  exit 1
+fi
 : "${WEAVIATE_ENDPOINT:?WEAVIATE_ENDPOINT must be set (数据层外置)}"
 export WEAVIATE_ENDPOINT
 : "${WEAVIATE_GRPC_ENDPOINT:?WEAVIATE_GRPC_ENDPOINT must be set (数据层外置)}"

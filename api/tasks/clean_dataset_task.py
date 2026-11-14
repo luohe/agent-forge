@@ -174,7 +174,10 @@ def clean_dataset_task(
                                 file_ids.append(file_id)
                 files = session.scalars(select(UploadFile).where(UploadFile.id.in_(file_ids))).all()
                 for file in files:
-                    storage.delete(file.key)
+                    try:
+                        storage.delete(file.key)
+                    except Exception:
+                        logger.exception("Delete file failed when dataset deleted, file_key: %s", file.key)
 
                 file_delete_stmt = delete(UploadFile).where(UploadFile.id.in_(file_ids))
                 session.execute(file_delete_stmt)

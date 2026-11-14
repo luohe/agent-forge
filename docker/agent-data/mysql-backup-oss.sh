@@ -8,6 +8,20 @@
 # - 被 supervisord [program:mysql-backup] 每日循环拉起;也可实例终端手动跑一次验证
 set -euo pipefail
 
+# 备份状态落盘 /app-data/.last-backup-status(OK/FAIL + UTC 时间戳):供运维一键核查
+# 每日备份是否在跑(否则失败只沉在日志里);主动告警通道另议(见 runbook §8)。
+# EXIT trap 读 $?,覆盖 set -e 中途失败与显式 exit 1;成功(rc=0)写 OK。
+STATUS_FILE=/app-data/.last-backup-status
+on_backup_exit() {
+  local rc=$?
+  if [ "$rc" = 0 ]; then
+    echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATUS_FILE"
+  else
+    echo "FAIL $(date -u +%Y-%m-%dT%H:%M:%SZ) rc=$rc" > "$STATUS_FILE"
+  fi
+}
+trap on_backup_exit EXIT
+
 # 行云实例「终端」是独立 ssh shell,不带 entrypoint 进程树的环境 —— 必须先 source
 # loader 才能拿到 DB_PASSWORD/JDCLOUD_OSS_* 等(幂等:已在壳里的变量不会被文件盖掉)
 . /app/bin/load-env-file.sh

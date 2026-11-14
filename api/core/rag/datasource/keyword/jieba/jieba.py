@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from typing import Any, TypedDict, override
 
@@ -13,6 +14,8 @@ from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
+
+logger = logging.getLogger(__name__)
 
 
 class PreSegmentData(TypedDict):
@@ -151,7 +154,10 @@ class Jieba(BaseKeyword):
                 session.commit()
                 if dataset_keyword_table.data_source_type != "database":
                     file_key = "keyword_files/" + self.dataset.tenant_id + "/" + self.dataset.id + ".txt"
-                    storage.delete(file_key)
+                    try:
+                        storage.delete(file_key)
+                    except Exception:
+                        logger.exception("Delete keyword index file failed, file_key: %s", file_key)
 
     def _save_dataset_keyword_table(self, keyword_table: dict[str, set[str]] | None, session: Session):
         keyword_table_dict = {
