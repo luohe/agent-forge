@@ -37,8 +37,10 @@ SQL
   touch /app-data/.mysql-app-ready
 fi
 
-# 幂等兜底(用户中途手动清库等场景)
-mysql -h127.0.0.1 -u"${APP_USER}" -p"${DBP}" <<SQL
+# 幂等兜底(用户中途手动清库/清号等场景):用 root@socket(与首启同源、最强本地权限),
+# 不依赖应用账号——若走 dify@TCP,应用账号漂移(如 root 已轮换而 dify 未同步)时本步 1045,
+# .data-init-ok 永不落,连累 mysql-backup 的门禁与其自愈路径(见 mysql-backup-oss.sh 认证探测)。
+mysql --socket="$SOCK" -uroot -p"${DBP}" <<SQL
 CREATE DATABASE IF NOT EXISTS \`dify\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 CREATE DATABASE IF NOT EXISTS \`dify_plugin\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 SQL

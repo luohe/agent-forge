@@ -14,12 +14,21 @@ DBP="${DB_PASSWORD:?DB_PASSWORD must be set (entrypoint 已校验)}"
 APP_USER="${DB_USERNAME:-dify}"
 
 echo "[bootstrap] waiting for external mysql ${DB_HOST}:${DB_PORT}"
-for _ in $(seq 1 150); do
-  mysqladmin -h"$DB_HOST" -P"$DB_PORT" -u"$APP_USER" -p"$DBP" ping >/dev/null 2>&1 && break
+# 两阶段就绪探测(与 mysql-backup-oss.sh 同口径):
+#   阶段1 mysqladmin ping 只判 mysqld 监听存活(不鉴权);
+#   阶段2 用应用账号真实认证(SELECT 1)。不能用 mysqladmin ping 判鉴权——认证失败(1045)
+#   时它同样返存活,拦不住「dify 账号尚未被 data-init 建出(首起并发)」或「两侧 DB_PASSWORD
+#   不一致」,会拖到 flask upgrade-db 才炸 1045 且无重试(autorestart=false → 控制面永久起不来)。
+for i in $(seq 1 150); do
+  mysqladmin ping -h"$DB_HOST" -P"$DB_PORT" --silent 2>/dev/null && break
+  [ "$i" = 150 ] && { echo "[bootstrap] mysql ${DB_HOST}:${DB_PORT} 超时未就绪" >&2; exit 1; }
   sleep 1
 done
-mysqladmin -h"$DB_HOST" -P"$DB_PORT" -u"$APP_USER" -p"$DBP" ping >/dev/null 2>&1 \
-  || { echo "[bootstrap] mysql ${DB_HOST}:${DB_PORT} not ready"; exit 1; }
+for i in $(seq 1 150); do
+  mysql -h"$DB_HOST" -P"$DB_PORT" -u"$APP_USER" -p"$DBP" -e "SELECT 1" >/dev/null 2>&1 && break
+  [ "$i" = 150 ] && { echo "[bootstrap] 应用账号 ${APP_USER}@${DB_HOST} 认证失败(1045):两侧 DB_PASSWORD 不一致,或 data-init 尚未建号" >&2; exit 1; }
+  sleep 1
+done
 
 echo "[bootstrap] flask upgrade-db"
 # 本程序以 root 运行,完成后把可能产生的 storage 文件交还 dify
