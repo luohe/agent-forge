@@ -12,7 +12,27 @@
 # 平台重组规则同 console(git stage 置顶、COPY 不带 flag),FROM 写死 base tag。
 # ==================================================================
 
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS pydeps
+
+# 零自建底座(2026-11-14):自装 uv + 构建工具链(与 console pydeps 同口径)。
+# apt 源先切 mirrors.jd.com;python3-pip 仅用于 pip3 装 uv wheel。
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      git g++ libmpfr-dev libmpc-dev libgmp-dev ca-certificates curl python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --no-cache-dir uv==0.8.9
 
 # pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/agent-forge/Dockerfile 头注)
 ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
@@ -32,12 +52,30 @@ RUN ok=0; for i in 1 2 3; do \
     done; [ "$ok" = 1 ]
 
 
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS production
 
 # python -m entrypoints.agent_runner 靠 cwd 定位包(venv --no-editable 未装项目本体);
 # 旧 docker import 供给链由 -c WORKDIR 兜底,pull 化后必须镜像自带——缺了即
 # ModuleNotFoundError: No module named 'entrypoints'(2026-11-11 行云实踩)
 WORKDIR /app/api
+
+# 零自建底座(2026-11-14):runner 只跑 SDK runtime + claude-code CLI,不跑 web/数据层/
+# supervisord/nginx,故只补 git(workspace 版本操作)+ curl/ca-certificates。apt 源先切 mirrors.jd.com。
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
 
 ENV EDITION=SELF_HOSTED \
     DEPLOY_ENV=PRODUCTION \

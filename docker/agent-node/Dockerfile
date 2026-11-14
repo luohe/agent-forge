@@ -19,7 +19,27 @@
 # 平台重组规则同 console(git stage 置顶、COPY 不带 flag),FROM 写死 base tag。
 # ==================================================================
 
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS nodevenv
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS nodevenv
+
+# 零自建底座(2026-11-14):自装 uv + Python 依赖构建工具链(与 console pydeps 同口径)。
+# apt 源先切 mirrors.jd.com;python3-pip 仅用于 pip3 装 uv wheel(uv 静态二进制不挑 python)。
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      git g++ libmpfr-dev libmpc-dev libgmp-dev ca-certificates curl python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --no-cache-dir uv==0.8.9
 
 # pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(无 /web/,见 docker/agent-forge/Dockerfile 头注)
 ARG UV_INDEX_URL="https://mirrors.jd.com/pypi/simple"
@@ -38,7 +58,7 @@ RUN ok=0; for i in 1 2 3; do \
 
 
 # ---------- production:node 容器本体(dind + supervisor + sshd) ----------
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS production
 
 ENV EDITION=SELF_HOSTED \
     DEPLOY_ENV=PRODUCTION \
@@ -51,6 +71,8 @@ ENV EDITION=SELF_HOSTED \
     AGENT_APP_IMAGE=agentforge-runner:local
 
 # apt 源换 mirrors.jd.com 同 console 同口径;装 dockerd(docker.io 自带 docker CLI)+ openssh-server
+# 零自建底座(2026-11-14):叠加 node 运行库(supervisor/gettext-base/curl/fonts/media-types/libmagic/
+# libgmp——node 跑全量 api venv,与控制面同集),不再依赖 ddks-alarm-base。
 RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
       | xargs -0 -r sed -i \
         -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
@@ -65,6 +87,8 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       /etc/apt/sources.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
+      supervisor gettext-base ca-certificates curl \
+      fonts-noto-cjk media-types libmagic1 libgmp-dev \
       docker.io \
       iptables \
       iproute2 \

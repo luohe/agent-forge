@@ -7,10 +7,11 @@
 #   docker/agent-node/Dockerfile   App Node(systemd 起的 docker run,管理 App 容器)
 #   docker/agent-node/agent-runner.Dockerfile App 容器(每 App 一个,跑 Claude Agent SDK runtime)
 #
-# 基础镜像 = agentforge-images 仓根 Dockerfile 经平台「基础镜像构建」的产物
-# (mysql-server/redis-server/supervisor/工具链;plugin_daemon 在本文件
-# production 阶段,置代码 COPY 之前吃缓存;weaviate 已拆至 agent-data)。
-# 三处 FROM 直接写死产物 tag,与构建表单「自定义基础镜像」选项保持同步。
+# 底座 = 平台系统镜像 ubuntu22-python3.12-node22-nginx(含 python3.12/node22/nginx),
+# 直接写死 FROM,不再经 agentforge-images 仓「基础镜像构建」(ddks-alarm-base 已废弃)。
+# 原来 ddks-alarm-base 叠加的工具链/uv/运行库/squid/mysql 客户端等,按阶段内联自装
+# (见各阶段 RUN;mysqld/redis-server/weaviate 已拆至 agent-data,控制面只留客户端探活)。
+# 三处 FROM 直接写死系统镜像 tag,与构建表单「基础镜像」选项(选该系统镜像)保持同步。
 #
 # 与 agent-node/runner 的分工:
 #   控制面不 import claude_agent_sdk(import 边界扫描实锤),Preview 的 runtime
@@ -31,8 +32,30 @@
 # 由 agentforge-images/manage.sh push 搬进 hub.is.jd.com/ddks-web-infra 后引用内网地址。
 FROM hub.is.jd.com/ddks-web-infra/dify-plugin-daemon:0.6.3-local AS plugindaemon
 
-# ---------- 阶段一:Python 依赖(uv 与构建工具链在基础镜像中) ------------
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS pydeps
+# ---------- 阶段一:Python 依赖(uv 与构建工具链自装,不再依赖 ddks-alarm-base) ------------
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS pydeps
+
+# 零自建底座(2026-11-14):本阶段自装 uv + Python 依赖构建工具链
+# (git g++ libmpfr/libmpc/libgmp——uv 可能编译 gmpy2 / 拉 VCS 依赖;python3-pip 仅用于
+#  pip3 装 uv wheel,uv 是静态二进制不挑 python 版本,与原 ddks-alarm-base 同口径)。
+# apt 源先切 mirrors.jd.com(系统镜像固化的 archive.ubuntu.com 构建机不通,与 production 同口径)。
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      git g++ libmpfr-dev libmpc-dev libgmp-dev ca-certificates curl python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --no-cache-dir uv==0.8.9
 
 # pypi 统一走京东内网源 mirrors.jd.com/pypi/simple(pypi 标准 Simple API 路径,
 # ⚠ 不要带 /web/ —— /pypi/web/simple/ 是浏览器入口,nginx 302 → http 降级,
@@ -58,7 +81,26 @@ RUN ok=0; for i in 1 2 3; do \
 
 
 # ---------- 阶段二:Web 构建 ------------
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS webbuild
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS webbuild
+
+# 零自建底座:pnpm 全量 1444 包里含原生模块,保留构建工具链(与原 ddks-alarm-base 同集);
+# 仅构建阶段需要,不进运行时镜像。apt 源先切 mirrors.jd.com。
+RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
+      | xargs -0 -r sed -i \
+        -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+        -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+ && sed -i \
+      -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|http://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
+      /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      git g++ libmpfr-dev libmpc-dev libgmp-dev ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
 
 ENV PNPM_HOME=/pnpm
 # 基础镜像 node 装在 /usr/local/node,只给 node/npm/npx 做了 /usr/local/bin 软链;
@@ -67,9 +109,9 @@ ENV PATH=$PNPM_HOME:/usr/local/node/bin:$PATH
 ARG NEXT_PUBLIC_BASE_PATH=""
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 
-# 仓根 engines.node=^22.22.1(engineStrict),而 ddks-alarm-base 的系统 node 由
-# ubuntu22-python3.12-node22-nginx 系统镜像决定、版本偏旧(两个 base tag 同源,
-# c777eec→69f89b4 只加了 squid)——engineStrict 会直接拒跑 pnpm install。
+# 仓根 engines.node=^22.22.1(engineStrict),而系统镜像 ubuntu22-python3.12-node22-nginx
+# 自带 node 版本偏旧(旧 ddks-alarm-base 两 tag 同源,仅差 squid)——engineStrict 会直接拒跑
+# pnpm install。
 # 釜底抽薪:构建期从京东内网镜像装 node 22.23.1(与仓内 n 管理版本同档)覆盖
 # /usr/local/node;/usr/local/bin 的 node/npm/npx 软链指向不变,不受影响。
 #
@@ -136,8 +178,8 @@ ENV pnpm_config_verify_deps_before_run=false
 RUN pnpm build && pnpm build:vinext
 
 
-# ---------- 阶段三:运行时(基础镜像 + 代码与编排配置) ------------
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
+# ---------- 阶段三:运行时(系统镜像 + 代码与编排配置;不再依赖 ddks-alarm-base) ------------
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS production
 
 ENV FLASK_APP=app.py \
     EDITION=SELF_HOSTED \
@@ -151,8 +193,12 @@ ENV FLASK_APP=app.py \
 # 平台(JDOS 行云)的「终端/目录/日志」经容器内 sshd 执行 Linux 命令,
 # 自定义镜像未装 sshd 时终端连不上(ConnectException: 拒绝连接 / Not authenticated)。
 # 安装并由 supervisord 拉起;host key 由 entrypoint 首启生成(幂等,见 docker/agent-forge/entrypoint.sh)
-# apt 源:ddks-alarm-base 固化的 archive.ubuntu.com 构建机不通(第十二轮实锤),
+# apt 源:系统镜像固化的 archive.ubuntu.com 构建机不通(第十二轮实锤),
 # 切京东内网镜像 mirrors.jd.com/ubuntu(pypi 同域,构建机已验证可达),list/deb822 双格式都换
+# 零自建底座(2026-11-14):除 sshd 外,把原 ddks-alarm-base 的控制面运行库在此内联装齐——
+#   supervisor/gettext-base(编排+envsubst)、curl、fonts-noto-cjk/media-types/libmagic1/libgmp-dev
+#   (api 运行时)、squid(SSRF 出站代理)、mysql-client-core-8.0/redis-tools(连接已外置数据层,
+#   仅需客户端做 bootstrap 探活,不再装 mysqld/redis-server 服务端)。
 RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
       | xargs -0 -r sed -i \
         -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
@@ -166,7 +212,12 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
       /etc/apt/sources.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends openssh-server \
+ && apt-get install -y --no-install-recommends \
+      supervisor gettext-base ca-certificates curl \
+      fonts-noto-cjk media-types libmagic1 libgmp-dev \
+      squid \
+      mysql-client-core-8.0 redis-tools \
+      openssh-server \
  && mkdir -p /run/sshd \
  && sed -i \
       -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \

@@ -14,7 +14,7 @@
 # 业务专属外置资产:weaviate 官方镜像 → 内网 Harbor(构建机 docker.io 直连不通)
 FROM hub.is.jd.com/ddks-web-infra/weaviate:1.27.0 AS weaviate
 
-FROM hub.is.jd.com/ddks-web-infra/ddks-alarm-base:v20261108.181651-c777eec8-hDugSh AS production
+FROM hub.is.jd.com/ddks-web-infra/ubuntu22-python3.12-node22-nginx:ubuntu22-python3.12-node22-nginx AS production
 
 ENV TZ=UTC \
     LANG=C.UTF-8 \
@@ -24,6 +24,8 @@ ENV TZ=UTC \
 # apt 源换 mirrors.jd.com(与 console/node 同口径);装 sshd(行云终端通道)+ musl
 # (weaviate 官方镜像是 alpine/musl 系,单二进制动态链 musl loader,ubuntu 缺
 #  /lib/ld-musl-x86_64.so.1 会报迷惑性 "No such file or directory",见 console 实测)
+# 零自建底座(2026-11-14):数据层自装 mysqld/redis-server/supervisor/gettext-base 等,
+# 不再依赖 ddks-alarm-base;python3-pip 仅用于 pip3 装 uv(下方 OSS venv 用)。
 RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -print0 2>/dev/null \
       | xargs -0 -r sed -i \
         -e 's|http://archive.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
@@ -37,7 +39,13 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       -e 's|https://security.ubuntu.com/ubuntu|http://mirrors.jd.com/ubuntu|g' \
       /etc/apt/sources.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends openssh-server musl \
+ && apt-get install -y --no-install-recommends \
+      mysql-server redis-server \
+      supervisor gettext-base ca-certificates curl \
+      python3-pip \
+      openssh-server musl \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --no-cache-dir uv==0.8.9 \
  && mkdir -p /run/sshd \
  && sed -i \
       -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
