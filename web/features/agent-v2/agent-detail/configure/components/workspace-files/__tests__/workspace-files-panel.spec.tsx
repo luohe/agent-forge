@@ -189,6 +189,17 @@ describe('WorkspaceFilesPanel', () => {
     mocks.writeFile.mockResolvedValue(entries[0])
   })
 
+  it('lists the root directory once when rendering its children', async () => {
+    renderPanel()
+
+    expect(await screen.findByRole('treeitem', { name: 'report.md' })).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { name: 'notes.md' })).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { name: 'archive' })).toBeInTheDocument()
+
+    expect(vi.mocked(transport.listDirectory)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(transport.listDirectory)).toHaveBeenCalledWith('', expect.anything())
+  })
+
   it('handles an unavailable initial workspace load without an unhandled rejection', async () => {
     vi.mocked(transport.listDirectory)
       .mockRejectedValueOnce(

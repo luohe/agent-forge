@@ -115,6 +115,15 @@ export function WorkspaceExplorerTree({
     recursive: boolean
   }>()
 
+  // Directory listing cache. headless-tree's async data loader fetches a
+  // directory once in `getChildren` and then — via `getItem`'s parent lookup —
+  // once more per child it renders, so expanding a folder fired N+1 identical
+  // "list directory" requests for the same path. Cache each listing keyed by
+  // path: `getChildren` refreshes the entry on every (re)load, and `getItem`
+  // reads it back, so `invalidateChildrenIds` after mutations re-populates the
+  // cache with fresh data.
+  const directoryEntriesRef = useRef<Map<string, WorkspaceEntryResponse[]>>(new Map())
+
   const tree = useTree<WorkspaceEntryResponse>({
     rootItemId: ROOT_ID,
     getItemName: (item) =>
@@ -139,9 +148,14 @@ export function WorkspaceExplorerTree({
             size: null,
             type: 'directory',
           }
+        const parentPath = getWorkspaceParentPath(itemId)
         try {
-          const parentEntries = await loadDirectory(getWorkspaceParentPath(itemId))
-          const entry = parentEntries.find((candidate) => candidate.path === itemId)
+          let entries = directoryEntriesRef.current.get(parentPath)
+          if (!entries) {
+            entries = await loadDirectory(parentPath)
+            directoryEntriesRef.current.set(parentPath, entries)
+          }
+          const entry = entries.find((candidate) => candidate.path === itemId)
           if (!entry) throw new Error(`Workspace entry not found: ${itemId}`)
           setLoadError(undefined)
           return entry
@@ -158,8 +172,10 @@ export function WorkspaceExplorerTree({
         }
       },
       getChildren: async (itemId) => {
+        const path = itemId === ROOT_ID ? '' : itemId
         try {
-          const entries = await loadDirectory(itemId === ROOT_ID ? '' : itemId)
+          const entries = await loadDirectory(path)
+          directoryEntriesRef.current.set(path, entries)
           setLoadError(undefined)
           return entries.map((entry) => entry.path)
         } catch (error) {
