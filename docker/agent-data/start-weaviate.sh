@@ -12,10 +12,12 @@ export AUTHENTICATION_APIKEY_USERS="${WEAVIATE_AUTHENTICATION_APIKEY_USERS:-agen
 export AUTHORIZATION_ADMINLIST_ENABLED="${WEAVIATE_AUTHORIZATION_ADMINLIST_ENABLED:-true}"
 export AUTHORIZATION_ADMINLIST_USERS="${WEAVIATE_AUTHORIZATION_ADMINLIST_USERS:-agentforge@local}"
 export DEFAULT_VECTORIZER_MODULE="${WEAVIATE_DEFAULT_VECTORIZER_MODULE:-none}"
-# 行云容器 IP 在 11.x 段(非 RFC1918 私网段),weaviate memberlist 自动探测
-# 不到 "private IP" 直接 FATAL(2026-11-09 行云实测);默认显式给容器自身 IP
-# 作 advertise 地址,取不到时退 127.0.0.1(单节点内嵌形态够用)
+# 行云容器 IP 在公网段(6.x/11.x,非 RFC1918 私网段),weaviate memberlist 自动探测
+# 不到 "private IP" 直接 FATAL(2026-11-14 行云实测:No private IP address found)。
+# 显式给容器自身 IP 作 advertise 地址,取不到时退 127.0.0.1(单节点内嵌形态够用)。
+# 注意:CLUSTER_HOSTNAME 只是节点名,不填 advertise;advertise 另有 CLUSTER_ADVERTISE_ADDR。
 _self_ip="$(hostname -i 2>/dev/null | awk '{print $1}')"
 export CLUSTER_HOSTNAME="${WEAVIATE_CLUSTER_HOSTNAME:-${_self_ip:-127.0.0.1}}"
+export CLUSTER_ADVERTISE_ADDR="${WEAVIATE_CLUSTER_ADVERTISE_ADDR:-${_self_ip:-127.0.0.1}}"
 export DISABLE_TELEMETRY="${WEAVIATE_DISABLE_TELEMETRY:-false}"
 exec weaviate --host 0.0.0.0 --port "${WEAVIATE_PORT:-8080}" --scheme http
