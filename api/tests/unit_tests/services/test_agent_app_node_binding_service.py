@@ -15,7 +15,7 @@ from controllers.console.agent.error import (
     AgentNodeNotFoundHTTPError,
 )
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
-from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus
+from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus, ServiceState
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -48,6 +48,9 @@ def _seed_node(
     allowed_tenants: str = "",
     max_apps: int | None = None,
     display_name: str | None = None,
+    bound: bool = True,
+    service_state: ServiceState = ServiceState.SERVING,
+    deployment_enabled: bool = True,
 ) -> None:
     session.add(
         Node(
@@ -57,6 +60,12 @@ def _seed_node(
             allowed_tenants=allowed_tenants,
             max_apps=max_apps,
             display_name=display_name,
+            # agent-node-logical-binding: the selector only shows effective
+            # deployable nodes (bound + serving + deployment enabled). Existing
+            # cases seed placeable nodes, so they default to a bound identity.
+            physical_node_id=f"phys-{node_id}" if bound else None,
+            service_state=service_state,
+            deployment_enabled=deployment_enabled,
         )
     )
     session.commit()
@@ -192,6 +201,46 @@ def test_list_visible_nodes_null_disk_when_no_watermark(sqlite_session: Session)
     no_watermark = _FakeRuntimeState(resource=None)
     views = _service(sqlite_session, runtime_state=no_watermark).list_visible_nodes(TENANT)
     assert views[0].disk_free_gb is None
+
+
+def test_list_visible_nodes_shows_bound_serving_deployable_node(sqlite_session: Session) -> None:
+    # agent-node-logical-binding §6: bound + serving + deployment-enabled = the
+    # only kind of logical node the placement selector may return.
+    _seed_node(sqlite_session, "node-deployable")
+
+    views = _service(sqlite_session).list_visible_nodes(TENANT)
+
+    assert [view.node_id for view in views] == ["node-deployable"]
+
+
+def test_list_visible_nodes_hides_unbound_node(sqlite_session: Session) -> None:
+    # physical_node_id NULL: never placed, even when the row is otherwise fine.
+    _seed_node(sqlite_session, "node-bound")
+    _seed_node(sqlite_session, "node-unbound", bound=False, status=NodeStatus.OFFLINE)
+
+    views = _service(sqlite_session).list_visible_nodes(TENANT)
+
+    assert [view.node_id for view in views] == ["node-bound"]
+
+
+def test_list_visible_nodes_hides_offline_service_state(sqlite_session: Session) -> None:
+    # Admin took the node offline (FR-5): existing apps stop, new placement hidden.
+    _seed_node(sqlite_session, "node-serving")
+    _seed_node(sqlite_session, "node-offline", service_state=ServiceState.OFFLINE)
+
+    views = _service(sqlite_session).list_visible_nodes(TENANT)
+
+    assert [view.node_id for view in views] == ["node-serving"]
+
+
+def test_list_visible_nodes_hides_deployment_disabled(sqlite_session: Session) -> None:
+    # deployment_enabled=false (FR-4): existing apps keep running, selector hides it.
+    _seed_node(sqlite_session, "node-enabled")
+    _seed_node(sqlite_session, "node-disabled", deployment_enabled=False)
+
+    views = _service(sqlite_session).list_visible_nodes(TENANT)
+
+    assert [view.node_id for view in views] == ["node-enabled"]
 
 
 def test_delete_binding_releases_slot(sqlite_session: Session) -> None:

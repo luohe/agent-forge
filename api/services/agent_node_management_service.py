@@ -1,0 +1,249 @@
+"""Logical-node management service (agent-node-logical-binding FR-1/FR-3/FR-4/FR-5).
+
+Sits behind the console management surface ``/console/api/agent-nodes/mgmt*``
+(``controllers/console/agent/node_management.py``). All functions are
+caller-transactional: the controller opens a short
+``session_factory.create_session()`` and commits; these functions only mutate
+the session. No JOINs — sequential point queries plus counts, per PRD AC-10.
+
+Naming deliberately avoids the existing ``agent_node_binding_service.py``
+(runtime binding resolution) and ``agent_app_node_binding_service.py``
+(placement binding) modules.
+
+The stale-instance sweep is the exact ``_invalidate_stale_instances`` reused
+from ``services/agent_node_registration_service``: binding moves the sweep
+from "register" to the four admin events (bind / unbind / offline /
+re-register of a bound physical).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from libs.datetime_utils import naive_utc_now
+from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus, ServiceState
+from services.agent_node_registration_service import NodeInstanceIndex, _invalidate_stale_instances
+
+if TYPE_CHECKING:
+    pass
+
+logger = logging.getLogger(__name__)
+
+
+class NodeManagementError(Exception):
+    """Base class for management-plane failures mapped to HTTP errors."""
+
+
+class NodeNotFoundError(NodeManagementError):
+    """The logical node id does not exist."""
+
+
+class NodeIdConflictError(NodeManagementError):
+    """A logical node with the requested node_id already exists."""
+
+
+class NodeStillBoundError(NodeManagementError):
+    """Deletion refused: the node is still physically bound or owns app bindings."""
+
+
+class NodeNotBoundError(NodeManagementError):
+    """The operation requires a bound node but the logical node is unbound."""
+
+
+class BindingConflictError(NodeManagementError):
+    """1:1 rule violated: logical node already bound, or physical bound elsewhere."""
+
+
+_UNSET: object = object()
+
+
+def _get_node_or_raise(session: Session, node_id: str) -> Node:
+    node = session.get(Node, node_id)
+    if node is None:
+        raise NodeNotFoundError(node_id)
+    return node
+
+
+def _get_bound_node_or_raise(session: Session, node_id: str) -> Node:
+    node = _get_node_or_raise(session, node_id)
+    if node.physical_node_id is None:
+        raise NodeNotBoundError(node_id)
+    return node
+
+
+def bind_node(
+    session: Session,
+    *,
+    logical_node_id: str,
+    physical_node_id: str,
+    internal_url: str,
+    index: NodeInstanceIndex | None = None,
+) -> Node:
+    """Attach a physical node to a logical node (enforce the 1:1 rule).
+
+    Writes the physical attachment, flips ``status`` online, resets
+    ``service_state`` to serving (a fresh bind is immediately serving) and
+    stamps ``last_seen``; sweeps this logical node's stale live instances in
+    the same transaction — the old physical's containers are gone, so
+    READY/RUNNING/STOPPED rows are stale (换机/re-bind anti-stale, FR-3).
+    """
+    node = _get_node_or_raise(session, logical_node_id)
+    if node.physical_node_id is not None:
+        raise BindingConflictError(f"logical node {logical_node_id} is already bound")
+    other = session.scalar(
+        select(Node).where(
+            Node.physical_node_id == physical_node_id,
+            Node.node_id != logical_node_id,
+        )
+    )
+    if other is not None:
+        raise BindingConflictError(f"physical node {physical_node_id} is already bound to {other.node_id}")
+
+    node.physical_node_id = physical_node_id
+    node.internal_url = internal_url
+    node.status = NodeStatus.ONLINE
+    node.service_state = ServiceState.SERVING
+    node.last_seen = naive_utc_now()
+    _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
+    return node
+
+
+def unbind_node(
+    session: Session,
+    *,
+    logical_node_id: str,
+    index: NodeInstanceIndex | None = None,
+) -> Node:
+    """Detach the physical node; sweep stale live instances (PRD FR-3).
+
+    ``service_state`` / ``deployment_enabled`` are preserved — they take effect
+    again on the next bind (PRD state semantics).
+    """
+    node = _get_node_or_raise(session, logical_node_id)
+    if node.physical_node_id is None:
+        raise NodeNotBoundError(logical_node_id)
+    node.physical_node_id = None
+    node.internal_url = None
+    node.status = NodeStatus.OFFLINE
+    _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
+    return node
+
+
+def set_node_offline(
+    session: Session,
+    *,
+    logical_node_id: str,
+    index: NodeInstanceIndex | None = None,
+) -> Node:
+    """Take a bound node out of service and sweep its live instances (FR-5).
+
+    Never touches the binding, ``deployment_enabled`` or ``status``.
+    """
+    node = _get_bound_node_or_raise(session, logical_node_id)
+    node.service_state = ServiceState.OFFLINE
+    _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
+    return node
+
+
+def set_node_online(session: Session, *, logical_node_id: str) -> Node:
+    """Return a bound node to service (FR-5). No sweep, no other changes."""
+    node = _get_bound_node_or_raise(session, logical_node_id)
+    node.service_state = ServiceState.SERVING
+    return node
+
+
+def set_node_deployment_enabled(session: Session, *, logical_node_id: str, enabled: bool) -> Node:
+    """Toggle the placement pool switch (FR-4). No sweep; existing apps keep running."""
+    node = _get_bound_node_or_raise(session, logical_node_id)
+    node.deployment_enabled = enabled
+    return node
+
+
+def create_node(
+    session: Session,
+    *,
+    node_id: str,
+    display_name: str | None = None,
+    allowed_tenants: str = "",
+    max_apps: int | None = None,
+) -> Node:
+    """Create a logical node (unbound, offline). ``node_id`` is immutable later."""
+    if session.get(Node, node_id) is not None:
+        raise NodeIdConflictError(node_id)
+    node = Node(
+        node_id=node_id,
+        display_name=display_name,
+        allowed_tenants=allowed_tenants,
+        max_apps=max_apps,
+        status=NodeStatus.OFFLINE,
+    )
+    session.add(node)
+    session.flush()
+    return node
+
+
+def update_node(
+    session: Session,
+    *,
+    node_id: str,
+    display_name: str | None | object = _UNSET,
+    allowed_tenants: str | object = _UNSET,
+    max_apps: int | None | object = _UNSET,
+) -> Node:
+    """Edit business config only (display_name / allowed_tenants / max_apps).
+
+    ``node_id`` is immutable after creation — this function never touches it.
+    Absent fields (``_UNSET``) are left unchanged, giving PATCH semantics.
+    """
+    node = _get_node_or_raise(session, node_id)
+    if display_name is not _UNSET:
+        node.display_name = display_name  # type: ignore[assignment]
+    if allowed_tenants is not _UNSET:
+        node.allowed_tenants = allowed_tenants  # type: ignore[assignment]
+    if max_apps is not _UNSET:
+        node.max_apps = max_apps  # type: ignore[assignment]
+    return node
+
+
+def delete_node(session: Session, *, node_id: str) -> None:
+    """Delete a logical node — only when unbound and owning no app bindings."""
+    node = _get_node_or_raise(session, node_id)
+    if node.physical_node_id is not None:
+        raise NodeStillBoundError(f"node {node_id} is still bound to {node.physical_node_id}")
+    first_binding = session.scalar(
+        select(AgentAppNodeBinding.app_id).where(AgentAppNodeBinding.node_id == node_id).limit(1)
+    )
+    if first_binding is not None:
+        raise NodeStillBoundError(f"node {node_id} still owns app bindings")
+    session.delete(node)
+
+
+def list_nodes(session: Session) -> list[Node]:
+    """All logical nodes in creation order (no pagination; node counts are small)."""
+    return list(session.scalars(select(Node).order_by(Node.created_at)))
+
+
+def list_node_apps(session: Session, *, node_id: str) -> list[dict[str, str | None]]:
+    """Apps bound to this node: binding rows by node_id + ``apps`` point lookups.
+
+    No JOIN. A missing ``apps`` row (or an unreadable table) degrades the entry
+    to ``name=None`` instead of dropping the binding (the app_id is the truth).
+    """
+    from models.model import App
+
+    app_ids = list(
+        session.scalars(
+            select(AgentAppNodeBinding.app_id)
+            .where(AgentAppNodeBinding.node_id == node_id)
+            .order_by(AgentAppNodeBinding.created_at)
+        )
+    )
+    views: list[dict[str, str | None]] = []
+    for app_id in app_ids:
+        app = session.get(App, app_id)
+        views.append({"app_id": app_id, "name": app.name if app is not None else None})
+    return views

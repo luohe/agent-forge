@@ -235,6 +235,35 @@ class RedisRuntimeState:
             logger.warning("heartbeat_alive_sync degraded to False due to Redis error", exc_info=True)
             return False
 
+    def get_online_nodes_sync(self) -> list[NodeResource]:
+        """Sync variant of ``get_online_nodes`` for the console (gevent) stack.
+
+        Same liveness rule as the async version: membership-set candidates whose
+        heartbeat key has not expired (expired members are pruned from the set).
+        Requires a synchronous Redis client (``ext_redis.redis_client``); any
+        Redis error degrades to an empty list. Async interface unchanged.
+        """
+        try:
+            members = self._redis.smembers(self._node_membership_key())
+            if inspect.isawaitable(members):
+                if inspect.iscoroutine(members):
+                    members.close()
+                raise TypeError("get_online_nodes_sync requires a synchronous Redis client")
+            online: list[NodeResource] = []
+            for raw_member in members:
+                node_id = raw_member.decode() if isinstance(raw_member, bytes) else raw_member
+                if not self._redis.exists(self.node_heartbeat_key(node_id)):
+                    self._redis.srem(self._node_membership_key(), node_id)
+                    continue
+                raw_resource = self._redis.get(self.node_resource_key(node_id))
+                if raw_resource is None:
+                    continue
+                online.append(NodeResource.model_validate_json(raw_resource))
+            return online
+        except RedisError:
+            logger.warning("get_online_nodes_sync degraded to empty list due to Redis error", exc_info=True)
+            return []
+
     def get_node_resource_sync(self, node_id: str) -> NodeResource | None:
         """Return the node's resource snapshot via the sync client, or ``None``.
 

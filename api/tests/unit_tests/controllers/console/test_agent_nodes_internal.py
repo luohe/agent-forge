@@ -18,11 +18,13 @@ from controllers.console.agent.agent_nodes import (
     AgentNodeEmbeddingWarmupApi,
     AgentNodeEventReportApi,
     AgentNodeRegisterApi,
+    AgentNodeSelfConfigApi,
     AgentNodeToolCallApi,
     node_control_token_required,
 )
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.model_proxy.contracts import ProviderCredential
+from models.agent_app_instance import ServiceState
 from services.agent_node_binding_service import BindingUnavailableError, RuntimeBinding
 from services.agent_node_tool_call_service import NodeToolCallError
 
@@ -48,9 +50,16 @@ def _session(monkeypatch) -> None:
 
 @pytest.fixture
 def register_service(monkeypatch, _session) -> Mock:
-    service = Mock()
-    monkeypatch.setattr("controllers.console.agent.agent_nodes.register_node", service)
+    service = Mock(return_value=(False, None))
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.register_physical_node", service)
     return service
+
+
+@pytest.fixture
+def binding_resolver(monkeypatch, _session) -> Mock:
+    resolver = Mock(return_value=None)
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.resolve_node_binding", resolver)
+    return resolver
 
 
 @pytest.fixture
@@ -121,9 +130,11 @@ def test_control_token_rejects_empty_command(app: Flask) -> None:
     [
         None,
         {},
-        {"node_id": "", "internal_url": "http://10.0.0.1:8100"},
-        {"node_id": "node-a"},
-        {"node_id": "node-a", "internal_url": 42},
+        {"physical_node_id": "", "internal_url": "http://10.0.0.1:8100"},
+        {"physical_node_id": "   ", "internal_url": "http://10.0.0.1:8100"},
+        {"physical_node_id": "x" * 256, "internal_url": "http://10.0.0.1:8100"},
+        {"physical_node_id": "phys-1"},
+        {"physical_node_id": "phys-1", "internal_url": 42},
     ],
 )
 def test_register_rejects_invalid_payload(app: Flask, payload) -> None:
@@ -139,7 +150,7 @@ def test_register_rejects_invalid_payload(app: Flask, payload) -> None:
 def test_register_requires_auth(app: Flask, register_service: Mock) -> None:
     # Call the fully-decorated view (unwrap() would strip the auth layer too).
     api = AgentNodeRegisterApi()
-    with _register_request(app, {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100"}):
+    with _register_request(app, {"physical_node_id": "phys-1", "internal_url": "http://10.0.0.1:8100"}):
         _, status = api.post()
 
     assert status == 401
@@ -147,88 +158,122 @@ def test_register_requires_auth(app: Flask, register_service: Mock) -> None:
 
 
 @pytest.mark.usefixtures("_token")
-def test_register_success_calls_service_and_returns_204(app: Flask, register_service: Mock) -> None:
+def test_register_unbound_returns_bound_false_and_calls_service(app: Flask, register_service: Mock) -> None:
     api = AgentNodeRegisterApi()
     with _register_request(
         app,
-        {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100"},
+        {"physical_node_id": " phys-1 ", "internal_url": "http://10.0.0.1:8100"},
         headers={"Authorization": f"Bearer {TOKEN}"},
     ):
         body, status = unwrap(api.post)(api)
 
-    assert status == 204
-    assert body == ""
+    assert status == 200
+    assert body == {"bound": False}
     assert register_service.call_count == 1
     kwargs = register_service.call_args.kwargs
-    assert kwargs["node_id"] == "node-a"
+    assert kwargs["physical_node_id"] == "phys-1"
     assert kwargs["internal_url"] == "http://10.0.0.1:8100"
     assert kwargs["index"] is not None  # ADR-3 reverse index drives the restart sweep
-    # agent-node-placement: absent placement fields mean current behavior.
-    assert kwargs["allowed_tenants"] == ""
-    assert kwargs["max_apps"] is None
-    assert kwargs["display_name"] is None
 
 
 @pytest.mark.usefixtures("_token")
-def test_register_accepts_and_normalizes_placement_fields(app: Flask, register_service: Mock) -> None:
+def test_register_bound_returns_self_config_response(app: Flask, register_service: Mock) -> None:
+    node = Mock(node_id="logical-a", service_state=ServiceState.SERVING)
+    register_service.return_value = (True, node)
     api = AgentNodeRegisterApi()
-    payload = {
-        "node_id": "node-a",
-        "internal_url": "http://10.0.0.1:8100",
-        "allowed_tenants": ["tenant-1", " tenant-2 ", "tenant-1"],
-        "max_apps": 7,
-        "display_name": " 生产机-A ",
-    }
-    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
+    with _register_request(
+        app,
+        {"physical_node_id": "phys-1", "internal_url": "http://10.0.0.1:8100"},
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    ):
         body, status = unwrap(api.post)(api)
 
-    assert status == 204
-    kwargs = register_service.call_args.kwargs
-    assert kwargs["allowed_tenants"] == "tenant-1,tenant-2"
-    assert kwargs["max_apps"] == 7
-    assert kwargs["display_name"] == "生产机-A"
+    assert status == 200
+    assert body["bound"] is True
+    assert body["logical_node_id"] == "logical-a"
+    assert body["service_state"] == "serving"
+    _assert_platform_config_shape(body["platform_config"])
 
 
-@pytest.mark.usefixtures("_token")
-def test_register_accepts_comma_separated_tenant_string(app: Flask, register_service: Mock) -> None:
-    api = AgentNodeRegisterApi()
-    payload = {
-        "node_id": "node-a",
-        "internal_url": "http://10.0.0.1:8100",
-        "allowed_tenants": "tenant-1, tenant-2",
+# ─────────────── self-config pull endpoint ───────────────
+
+
+def _assert_platform_config_shape(config) -> None:
+    assert set(config) == {
+        "model_proxy_logical_model",
+        "model_proxy_body_limit_bytes",
+        "model_proxy_response_limit_bytes",
+        "model_proxy_event_limit_bytes",
+        "model_proxy_first_response_timeout_seconds",
+        "model_proxy_stream_timeout_seconds",
+        "ssrf_proxy_all_url",
+        "ssrf_proxy_http_url",
+        "ssrf_proxy_https_url",
+        "plugin_daemon_url",
+        "plugin_daemon_key",
+        "plugin_daemon_timeout",
+        "workspace_file_max_bytes",
+        "app_default_layer_size",
     }
-    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
-        _, status = unwrap(api.post)(api)
-
-    assert status == 204
-    assert register_service.call_args.kwargs["allowed_tenants"] == "tenant-1,tenant-2"
+    assert config["model_proxy_logical_model"] == "agentforge-model"
+    assert isinstance(config["workspace_file_max_bytes"], int)
 
 
-@pytest.mark.usefixtures("_token", "register_service")
-@pytest.mark.parametrize(
-    "placement",
-    [
-        {"allowed_tenants": 42},
-        {"allowed_tenants": ["tenant-1", 7]},
-        {"allowed_tenants": ["tenant-1", ""]},
-        {"allowed_tenants": {"a": 1}},
-        {"max_apps": 0},
-        {"max_apps": -3},
-        {"max_apps": "7"},
-        {"max_apps": True},
-        {"display_name": 42},
-        {"display_name": "x" * 256},
-    ],
-)
-def test_register_rejects_invalid_placement_fields(app: Flask, register_service: Mock, placement) -> None:
-    api = AgentNodeRegisterApi()
-    payload = {"node_id": "node-a", "internal_url": "http://10.0.0.1:8100", **placement}
-    with _register_request(app, payload, headers={"Authorization": f"Bearer {TOKEN}"}):
-        body, status = unwrap(api.post)(api)
+def _self_config_request(app: Flask, query_string=None, headers: dict | None = None):
+    return app.test_request_context(
+        "/agent-nodes/self-config",
+        method="GET",
+        query_string=query_string or {},
+        headers=headers or {},
+    )
+
+
+@pytest.mark.usefixtures("_token", "binding_resolver")
+@pytest.mark.parametrize("query_string", [{}, {"physical_node_id": ""}, {"physical_node_id": "x" * 256}])
+def test_self_config_rejects_invalid_query(app: Flask, binding_resolver: Mock, query_string) -> None:
+    api = AgentNodeSelfConfigApi()
+    with _self_config_request(app, query_string, headers=_auth_headers()):
+        body, status = unwrap(api.get)(api)
 
     assert status == 400
-    assert body["error"]["type"] == "invalid_register_request"
-    register_service.assert_not_called()
+    assert body["error"]["type"] == "invalid_config_pull_request"
+    binding_resolver.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_self_config_requires_auth(app: Flask, binding_resolver: Mock) -> None:
+    api = AgentNodeSelfConfigApi()
+    with _self_config_request(app, {"physical_node_id": "phys-1"}):
+        _, status = api.get()
+
+    assert status == 401
+    binding_resolver.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_self_config_unbound_returns_bound_false(app: Flask, binding_resolver: Mock) -> None:
+    api = AgentNodeSelfConfigApi()
+    with _self_config_request(app, {"physical_node_id": "phys-ghost"}, headers=_auth_headers()):
+        body, status = unwrap(api.get)(api)
+
+    assert status == 200
+    assert body == {"bound": False}
+    binding_resolver.assert_called_once()
+    assert binding_resolver.call_args.kwargs["physical_node_id"] == "phys-ghost"
+
+
+@pytest.mark.usefixtures("_token")
+def test_self_config_bound_returns_full_config(app: Flask, binding_resolver: Mock) -> None:
+    binding_resolver.return_value = Mock(node_id="logical-a", service_state=ServiceState.OFFLINE)
+    api = AgentNodeSelfConfigApi()
+    with _self_config_request(app, {"physical_node_id": "phys-1"}, headers=_auth_headers()):
+        body, status = unwrap(api.get)(api)
+
+    assert status == 200
+    assert body["bound"] is True
+    assert body["logical_node_id"] == "logical-a"
+    assert body["service_state"] == "offline"
+    _assert_platform_config_shape(body["platform_config"])
 
 
 def _binding_request(app: Flask, query_string=None, headers: dict | None = None):

@@ -1,18 +1,19 @@
-"""Tests for the console-owned node registration service (ADR-1).
+"""Tests for the console-owned node registration service (agent-node-logical-binding §2).
 
-Mirrors the retired node-side PgNodeRegistrar semantics against in-memory
-SQLite: upsert + stale-instance sweep, now as one synchronous transaction on
-the console.
+Registration is reversed: physical nodes only refresh their bound logical
+row (internal_url/last_seen) and sweep that logical node's stale live
+instances; unbound registration creates nothing. Mirrored against in-memory
+SQLite.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
-from services.agent_node_registration_service import deregister_node, register_node
+from services.agent_node_registration_service import register_physical_node, resolve_node_binding
 
 
 def _session_factory():
@@ -26,9 +27,18 @@ def _session_factory():
     return sessionmaker(bind=engine, class_=Session)
 
 
-def _get_node(session_factory, node_id) -> Node | None:
-    with session_factory() as session:
-        return session.get(Node, node_id)
+def _add_node(sf, *, node_id: str, physical_node_id: str | None) -> None:
+    """Insert a logical node row; physical_node_id=None = admin-created, unbound."""
+    with sf() as session:
+        session.add(
+            Node(
+                node_id=node_id,
+                status=NodeStatus.ONLINE,
+                allowed_tenants="",
+                physical_node_id=physical_node_id,
+            )
+        )
+        session.commit()
 
 
 def _add_instance(sf, *, app_id, node_id, status) -> None:
@@ -46,68 +56,72 @@ def _add_instance(sf, *, app_id, node_id, status) -> None:
         session.commit()
 
 
-def test_register_inserts_online_node() -> None:
+def test_resolve_node_binding_hit() -> None:
     sf = _session_factory()
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100")
-        session.commit()
-
-    node = _get_node(sf, "node-a")
+        node = resolve_node_binding(session, physical_node_id="phys-1")
     assert node is not None
-    assert node.status == NodeStatus.ONLINE
-    assert node.internal_url == "http://10.0.0.1:8100"
+    assert node.node_id == "logical-a"
 
 
-def test_register_is_idempotent_and_refreshes_url() -> None:
+def test_resolve_node_binding_miss() -> None:
+    sf = _session_factory()
+    _add_node(sf, node_id="logical-unbound", physical_node_id=None)
+    with sf() as session:
+        assert resolve_node_binding(session, physical_node_id="phys-ghost") is None
+
+
+def test_register_unbound_creates_no_row_and_writes_nothing() -> None:
     sf = _session_factory()
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100")
+        bound, node = register_physical_node(
+            session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100"
+        )
         session.commit()
+    assert bound is False
+    assert node is None
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.9:8100")
-        session.commit()
-
-    with sf() as session:
-        rows = session.query(Node).filter_by(node_id="node-a").all()
-    assert len(rows) == 1
-    assert rows[0].internal_url == "http://10.0.0.9:8100"
-    assert rows[0].status == NodeStatus.ONLINE
+        assert session.scalar(select(func.count()).select_from(Node)) == 0
 
 
-def test_deregister_marks_offline() -> None:
+def test_register_bound_refreshes_url_and_last_seen_and_returns_node() -> None:
     sf = _session_factory()
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100")
+        bound, node = register_physical_node(
+            session, physical_node_id="phys-1", internal_url="http://10.0.0.9:8100"
+        )
         session.commit()
+        assert bound is True
+        assert node is not None
+        assert node.node_id == "logical-a"
+
     with sf() as session:
-        deregister_node(session, node_id="node-a")
+        row = session.get(Node, "logical-a")
+        assert row is not None
+        assert row.internal_url == "http://10.0.0.9:8100"
+        assert row.last_seen is not None
 
-    node = _get_node(sf, "node-a")
-    assert node is not None
-    assert node.status == NodeStatus.OFFLINE
 
-
-def test_deregister_missing_node_is_noop() -> None:
+def test_register_bound_sweeps_stale_instances_of_that_logical_node() -> None:
+    # Bound physical restart: the startup sweep removed every container, but DB
+    # rows on the logical node still say serviceable — they must flip UNAVAILABLE.
     sf = _session_factory()
-    with sf() as session:
-        deregister_node(session, node_id="ghost")  # must not raise
-    assert _get_node(sf, "ghost") is None
-
-
-def test_register_invalidates_stale_instances_on_this_node() -> None:
-    # Node restart: the startup sweep removed every container, but the DB rows
-    # still say serviceable. Registration must mark this node's provisioned rows
-    # UNAVAILABLE so the Preview send path rebuilds them.
-    sf = _session_factory()
-    _add_instance(sf, app_id="app-ready", node_id="node-a", status=AppInstanceStatus.READY)
-    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
-    _add_instance(sf, app_id="app-stopped", node_id="node-a", status=AppInstanceStatus.STOPPED)
-    _add_instance(sf, app_id="app-init", node_id="node-a", status=AppInstanceStatus.INITIALIZING)
-    _add_instance(sf, app_id="app-other-node", node_id="node-b", status=AppInstanceStatus.READY)
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
+    _add_node(sf, node_id="logical-b", physical_node_id="phys-2")
+    _add_instance(sf, app_id="app-ready", node_id="logical-a", status=AppInstanceStatus.READY)
+    _add_instance(sf, app_id="app-running", node_id="logical-a", status=AppInstanceStatus.RUNNING)
+    _add_instance(sf, app_id="app-stopped", node_id="logical-a", status=AppInstanceStatus.STOPPED)
+    _add_instance(sf, app_id="app-init", node_id="logical-a", status=AppInstanceStatus.INITIALIZING)
+    _add_instance(sf, app_id="app-other-node", node_id="logical-b", status=AppInstanceStatus.READY)
 
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100")
+        bound, _ = register_physical_node(
+            session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100"
+        )
         session.commit()
+    assert bound is True
 
     with sf() as session:
         by_app = {i.app_id: i.status for i in session.query(AgentAppInstance).all()}
@@ -143,32 +157,34 @@ def _live_instance_ids(sf) -> dict[str, str]:
 
 def test_register_sweeps_only_indexed_members_and_discards_them() -> None:
     sf = _session_factory()
-    _add_instance(sf, app_id="app-indexed", node_id="node-a", status=AppInstanceStatus.RUNNING)
-    _add_instance(sf, app_id="app-unindexed", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
+    _add_instance(sf, app_id="app-indexed", node_id="logical-a", status=AppInstanceStatus.RUNNING)
+    _add_instance(sf, app_id="app-unindexed", node_id="logical-a", status=AppInstanceStatus.RUNNING)
     ids = _live_instance_ids(sf)
-    index = _StubIndex({"node-a": {ids["app-indexed"]}})
+    index = _StubIndex({"logical-a": {ids["app-indexed"]}})
 
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        register_physical_node(session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100", index=index)
         session.commit()
 
     with sf() as session:
         by_app = {i.app_id: i.status for i in session.query(AgentAppInstance).all()}
     assert by_app["app-indexed"] == AppInstanceStatus.UNAVAILABLE
     assert by_app["app-unindexed"] == AppInstanceStatus.RUNNING
-    assert index.discarded == [("node-a", [ids["app-indexed"]])]
-    assert index.members("node-a") == set()
+    assert index.discarded == [("logical-a", [ids["app-indexed"]])]
+    assert index.members("logical-a") == set()
 
 
 def test_register_ignores_index_members_owned_by_other_nodes() -> None:
     # A stale/bogus index entry must never poison another node's instance row.
     sf = _session_factory()
-    _add_instance(sf, app_id="app-other-node", node_id="node-b", status=AppInstanceStatus.RUNNING)
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
+    _add_instance(sf, app_id="app-other-node", node_id="logical-b", status=AppInstanceStatus.RUNNING)
     ids = _live_instance_ids(sf)
-    index = _StubIndex({"node-a": {ids["app-other-node"]}})
+    index = _StubIndex({"logical-a": {ids["app-other-node"]}})
 
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        register_physical_node(session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100", index=index)
         session.commit()
 
     with sf() as session:
@@ -178,11 +194,12 @@ def test_register_ignores_index_members_owned_by_other_nodes() -> None:
 
 def test_register_empty_index_sweeps_nothing() -> None:
     sf = _session_factory()
-    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
+    _add_instance(sf, app_id="app-running", node_id="logical-a", status=AppInstanceStatus.RUNNING)
     index = _StubIndex()  # healthy but empty: node has no live instances
 
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        register_physical_node(session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100", index=index)
         session.commit()
 
     with sf() as session:
@@ -191,12 +208,32 @@ def test_register_empty_index_sweeps_nothing() -> None:
 
 def test_register_index_read_failure_falls_back_to_db_scan() -> None:
     sf = _session_factory()
-    _add_instance(sf, app_id="app-running", node_id="node-a", status=AppInstanceStatus.RUNNING)
+    _add_node(sf, node_id="logical-a", physical_node_id="phys-1")
+    _add_instance(sf, app_id="app-running", node_id="logical-a", status=AppInstanceStatus.RUNNING)
     index = _StubIndex(broken=True)
 
     with sf() as session:
-        register_node(session, node_id="node-a", internal_url="http://10.0.0.1:8100", index=index)
+        register_physical_node(session, physical_node_id="phys-1", internal_url="http://10.0.0.1:8100", index=index)
         session.commit()
 
     with sf() as session:
         assert session.query(AgentAppInstance).one().status == AppInstanceStatus.UNAVAILABLE
+
+
+def test_register_unbound_never_sweeps_even_with_index() -> None:
+    sf = _session_factory()
+    _add_instance(sf, app_id="app-running", node_id="logical-a", status=AppInstanceStatus.RUNNING)
+    ids = _live_instance_ids(sf)
+    index = _StubIndex({"logical-a": {ids["app-running"]}})
+
+    with sf() as session:
+        bound, node = register_physical_node(
+            session, physical_node_id="phys-ghost", internal_url="http://10.0.0.1:8100", index=index
+        )
+        session.commit()
+
+    assert bound is False
+    assert node is None
+    assert index.discarded == []
+    with sf() as session:
+        assert session.query(AgentAppInstance).one().status == AppInstanceStatus.RUNNING

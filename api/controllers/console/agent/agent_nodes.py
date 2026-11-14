@@ -4,8 +4,12 @@ These endpoints are authenticated by the shared ``AGENT_NODE_CONTROL_TOKEN``
 Bearer token, not by console login state. They exist so the Agent Node no
 longer connects to the control-plane database:
 
-- ``POST /agent-nodes/register`` — node startup registration (ADR-1), upserts
-  the ``nodes`` row ONLINE and sweeps stale live instances in one transaction.
+- ``POST /agent-nodes/register`` — physical node startup registration
+  (agent-node-logical-binding §2): refreshes the bound logical row and sweeps
+  stale live instances; returns the self-config response. Creates nothing when
+  the physical node is unbound.
+- ``GET /agent-nodes/self-config`` — physical node config-pull (same response
+  shape as register): binding state + platform config.
 - ``GET /agent-nodes/bindings/{instance_id}`` — runtime binding lazy-pull
   (ADR-2/ADR-4): sequential PK point queries + console-side credential decrypt,
   so the Node's model proxy never queries the DB.
@@ -43,9 +47,10 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
+from models.agent_app_instance import Node
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
-from services.agent_node_registration_service import register_node
+from services.agent_node_registration_service import register_physical_node, resolve_node_binding
 from services.agent_node_tool_call_service import (
     NodeToolCallError,
     execute_node_tool_call,
@@ -80,61 +85,22 @@ def node_control_token_required(view):
 class NodeRegisterPayloadValidator:
     """Minimal payload guard for the register endpoint; kept dependency-free.
 
-    Placement fields (agent-node-placement FR-2) are optional; absent means the
-    current behavior (all tenants / unlimited / no display name).
+    Registration only carries the physical identity and address
+    (agent-node-logical-binding §2); per-node business config is control-plane
+    CRUD, never node-reported.
     """
 
     @staticmethod
-    def parse(body: Any) -> tuple[str, str, str, int | None, str | None]:
+    def parse(body: Any) -> tuple[str, str]:
         if not isinstance(body, dict):
             raise ValueError("invalid_register_request")
-        node_id = body.get("node_id")
+        physical_node_id = body.get("physical_node_id")
         internal_url = body.get("internal_url")
-        if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 255:
+        if not isinstance(physical_node_id, str) or not physical_node_id.strip() or len(physical_node_id) > 255:
             raise ValueError("invalid_register_request")
         if not isinstance(internal_url, str) or not internal_url.strip() or len(internal_url) > 255:
             raise ValueError("invalid_register_request")
-        return (
-            node_id.strip(),
-            internal_url.strip(),
-            NodeRegisterPayloadValidator._parse_allowed_tenants(body.get("allowed_tenants")),
-            NodeRegisterPayloadValidator._parse_max_apps(body.get("max_apps")),
-            NodeRegisterPayloadValidator._parse_display_name(body.get("display_name")),
-        )
-
-    @staticmethod
-    def _parse_allowed_tenants(value: Any) -> str:
-        """Accept a comma-separated string or a list of tenant ids; '' = all tenants."""
-        if value is None:
-            return ""
-        if isinstance(value, str):
-            tenants = [item.strip() for item in value.split(",")]
-        elif isinstance(value, list):
-            if any(not isinstance(item, str) for item in value):
-                raise ValueError("invalid_register_request")
-            tenants = [item.strip() for item in value]
-        else:
-            raise ValueError("invalid_register_request")
-        if any(not item for item in tenants) or len(",".join(tenants)) > 1024:
-            raise ValueError("invalid_register_request")
-        return ",".join(dict.fromkeys(tenants))
-
-    @staticmethod
-    def _parse_max_apps(value: Any) -> int | None:
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise ValueError("invalid_register_request")
-        return value
-
-    @staticmethod
-    def _parse_display_name(value: Any) -> str | None:
-        if value is None:
-            return None
-        if not isinstance(value, str) or len(value) > 255:
-            raise ValueError("invalid_register_request")
-        stripped = value.strip()
-        return stripped or None
+        return (physical_node_id.strip(), internal_url.strip())
 
 
 def _generation_arg(value: Any) -> int:
@@ -455,31 +421,91 @@ class AgentNodeEmbeddingWarmupApi(Resource):
 @console_ns.route("/agent-nodes/register")
 class AgentNodeRegisterApi(Resource):
     @console_ns.doc("register_agent_node")
-    @console_ns.doc(description="Agent Node startup registration (internal, CONTROL_TOKEN Bearer)")
-    @console_ns.response(204, "Registered; stale live instances invalidated")
+    @console_ns.doc(
+        description=(
+            "Physical node registration fast-path (internal, CONTROL_TOKEN Bearer). "
+            "Bound nodes get the same self-config response as GET /agent-nodes/self-config; "
+            "unbound registration creates nothing."
+        )
+    )
+    @console_ns.response(200, "Binding + platform config (self-config response shape)")
     @console_ns.response(400, "Invalid register request")
     @console_ns.response(401, "Invalid control token")
     @node_control_token_required
     def post(self):
-        """Upsert the node ONLINE and mark its stale live instances UNAVAILABLE."""
+        """Register the physical node and return its binding + platform config."""
         try:
-            node_id, internal_url, allowed_tenants, max_apps, display_name = NodeRegisterPayloadValidator.parse(
-                request.get_json(silent=True)
-            )
+            physical_node_id, internal_url = NodeRegisterPayloadValidator.parse(request.get_json(silent=True))
         except ValueError as error:
             return _error_response(str(error), 400)
         with session_factory.create_session() as session:
-            register_node(
+            _, node = register_physical_node(
                 session,
-                node_id=node_id,
+                physical_node_id=physical_node_id,
                 internal_url=internal_url,
-                allowed_tenants=allowed_tenants,
-                max_apps=max_apps,
-                display_name=display_name,
                 index=RedisNodeInstanceIndex(redis_client),
             )
+            response = _build_self_config_response(node)
             session.commit()
-        return ("", 204)
+        return (response, 200)
+
+
+@console_ns.route("/agent-nodes/self-config")
+class AgentNodeSelfConfigApi(Resource):
+    @console_ns.doc("get_agent_node_self_config")
+    @console_ns.doc(
+        description=(
+            "Physical node binding + platform config pull (internal, CONTROL_TOKEN Bearer). "
+            "The only channel through which a physical node learns its logical binding."
+        )
+    )
+    @console_ns.response(200, "Binding + platform config (bound or bound=false)")
+    @console_ns.response(400, "Invalid config pull request")
+    @console_ns.response(401, "Invalid control token")
+    @node_control_token_required
+    def get(self):
+        """Resolve the physical node's binding and return its config snapshot."""
+        physical_node_id = request.args.get("physical_node_id")
+        if not isinstance(physical_node_id, str) or not physical_node_id or len(physical_node_id) > 255:
+            return _error_response("invalid_config_pull_request", 400)
+        with session_factory.create_session() as session:
+            node = resolve_node_binding(session, physical_node_id=physical_node_id)
+        return (_build_self_config_response(node), 200)
+
+
+def _url_or_none(value: Any) -> str | None:
+    return str(value) if value else None
+
+
+def _build_platform_config() -> dict[str, Any]:
+    """Platform-level config for bound nodes, read from console-side dify_config."""
+    return {
+        "model_proxy_logical_model": dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL,
+        "model_proxy_body_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
+        "model_proxy_response_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
+        "model_proxy_event_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES,
+        "model_proxy_first_response_timeout_seconds": dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
+        "model_proxy_stream_timeout_seconds": dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
+        "ssrf_proxy_all_url": dify_config.SSRF_PROXY_ALL_URL,
+        "ssrf_proxy_http_url": dify_config.SSRF_PROXY_HTTP_URL,
+        "ssrf_proxy_https_url": dify_config.SSRF_PROXY_HTTPS_URL,
+        "plugin_daemon_url": _url_or_none(dify_config.PLUGIN_DAEMON_URL),
+        "plugin_daemon_key": dify_config.PLUGIN_DAEMON_KEY,
+        "plugin_daemon_timeout": dify_config.PLUGIN_DAEMON_TIMEOUT,
+        "workspace_file_max_bytes": dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
+        "app_default_layer_size": dify_config.AGENT_APP_DEFAULT_LAYER_SIZE,
+    }
+
+
+def _build_self_config_response(node: Node | None) -> dict[str, Any]:
+    if node is None:
+        return {"bound": False}
+    return {
+        "bound": True,
+        "logical_node_id": node.node_id,
+        "service_state": node.service_state.value,
+        "platform_config": _build_platform_config(),
+    }
 
 
 class AgentNodePlacementItem(ResponseModel):

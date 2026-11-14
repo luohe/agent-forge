@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 from extensions.ext_redis import redis_client
-from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus
+from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus, ServiceState
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +96,23 @@ class AgentAppNodeBindingService:
     # --- selector list -------------------------------------------------
 
     def list_visible_nodes(self, tenant_id: str) -> list[NodePlacementView]:
-        """All nodes visible to this tenant with live placement status."""
-        nodes = self._session.scalars(select(Node).order_by(Node.created_at.asc())).all()
+        """Effective deployable logical nodes visible to this tenant, with live placement status.
+
+        agent-node-logical-binding §6: the selector only returns logical nodes
+        that are bound (``physical_node_id`` set), serving (not admin-offlined),
+        and deployment-enabled. Unbound / offlined / deployment-disabled nodes
+        never reach the placement pool. Tenant visibility, heartbeat, disk
+        watermark, and ``remaining_slots`` semantics are unchanged.
+        """
+        nodes = self._session.scalars(
+            select(Node)
+            .where(
+                Node.physical_node_id.is_not(None),
+                Node.service_state == ServiceState.SERVING,
+                Node.deployment_enabled.is_(True),
+            )
+            .order_by(Node.created_at.asc())
+        ).all()
         views: list[NodePlacementView] = []
         for node in nodes:
             if not self._tenant_visible(node, tenant_id):

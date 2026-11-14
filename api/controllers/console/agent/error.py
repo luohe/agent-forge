@@ -227,3 +227,48 @@ class WorkspaceRevisionConflictHTTPError(BaseHTTPException):
     error_code = "workspace_revision_conflict"
     description = "The workspace file changed after it was read."
     code = 409
+
+
+# ───── agent-node-logical-binding: management surface errors ─────
+
+
+class InvalidNodeRequestHTTPError(BaseHTTPException):
+    error_code = "invalid_node_request"
+    description = "The node management request payload is invalid."
+    code = 400
+
+
+class NodeIdConflictHTTPError(BaseHTTPException):
+    error_code = "node_id_conflict"
+    description = "A logical node with this node_id already exists."
+    code = 409
+
+
+class NodeMgmtNotFoundHTTPError(BaseHTTPException):
+    error_code = "node_not_found"
+    description = "The logical node does not exist."
+    code = 404
+
+
+class NodeNotBoundHTTPError(BaseHTTPException):
+    error_code = "node_not_bound"
+    description = "The logical node is not bound to a physical node."
+    code = 400
+
+
+class NodeStillBoundHTTPError(BaseHTTPException):
+    error_code = "node_still_bound"
+    description = "The logical node is still bound or owns app bindings; unbind first."
+    code = 409
+
+
+class BindingConflictHTTPError(BaseHTTPException):
+    error_code = "binding_conflict"
+    description = "The logical node is already bound, or the physical node is bound elsewhere."
+    code = 409
+
+
+class PhysicalNodeUnavailableHTTPError(BaseHTTPException):
+    error_code = "physical_node_unavailable"
+    description = "The target physical node's heartbeat is not alive."
+    code = 409

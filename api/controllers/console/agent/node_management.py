@@ -1,0 +1,640 @@
+"""Logical-node management console surface (agent-node-logical-binding B3).
+
+Mounted under ``/console/api/agent-nodes/mgmt*`` — same prefix family as the
+internal Node → console endpoints in ``agent_nodes.py`` (``/register``,
+``/bindings/*``), different auth principal and no route overlap.
+
+Authentication: console login + **system admin only**. The system admin is the
+account created at first-time setup, which holds the workspace OWNER role; the
+module-local ``workspace_owner_required`` decorator enforces owner-only access
+(no RBAC short-circuit). Scope is cross-workspace by design (全量节点管理).
+
+Success responses go through ``dump_response`` / ``ResponseModel``; failures
+raise the agent domain ``BaseHTTPException`` subclasses registered in
+``controllers/console/agent/error.py``:
+
+- ``NodeIdConflictError``      → ``node_id_conflict`` (409)
+- ``NodeNotFoundError``        → ``node_not_found`` (404)
+- ``NodeStillBoundError``      → ``node_still_bound`` (409)
+- ``NodeNotBoundError``        → ``node_not_bound`` (400)
+- ``BindingConflictError``     → ``binding_conflict`` (409)
+- dead bind-target heartbeat   → ``physical_node_unavailable`` (409)
+- malformed payload            → ``invalid_node_request`` (400)
+"""
+
+from __future__ import annotations
+
+from functools import wraps
+from typing import Any
+
+from flask import request
+from flask_restx import Resource
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import Forbidden
+
+from controllers.common.schema import register_response_schema_models
+from controllers.console import console_ns
+from controllers.console.agent.error import (
+    BindingConflictHTTPError,
+    InvalidNodeRequestHTTPError,
+    NodeIdConflictHTTPError,
+    NodeMgmtNotFoundHTTPError,
+    NodeNotBoundHTTPError,
+    NodeStillBoundHTTPError,
+    PhysicalNodeUnavailableHTTPError,
+)
+from controllers.console.wraps import (
+    account_initialization_required,
+    setup_required,
+    with_current_user,
+)
+from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
+from core.agent_sdk.adapters.redis_runtime_state import NodeResource, RedisRuntimeState
+from core.db.session_factory import session_factory
+from extensions.ext_redis import redis_client
+from fields.base import ResponseModel
+from libs.helper import dump_response
+from libs.login import login_required
+from models import Account
+from models.account import TenantAccountRole
+from models.agent_app_instance import AgentAppNodeBinding, Node
+from services.agent_node_management_service import (
+    BindingConflictError,
+    NodeIdConflictError,
+    NodeNotBoundError,
+    NodeNotFoundError,
+    NodeStillBoundError,
+    bind_node,
+    create_node,
+    delete_node,
+    list_node_apps,
+    list_nodes,
+    set_node_deployment_enabled,
+    set_node_offline,
+    set_node_online,
+    unbind_node,
+    update_node,
+)
+
+def workspace_owner_required(f):
+    """Owner-only gate: the first-time-setup system admin holds the OWNER role.
+
+    Deliberately stricter than ``controllers.console.wraps.is_admin_or_owner_required``:
+    that wrapper accepts OWNER or ADMIN and short-circuits to allowed when RBAC is
+    disabled. Node management is a platform-level surface (cross-workspace 全量节点
+    管理), so only the owner role passes, regardless of RBAC mode.
+    """
+
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        from libs.login import current_user
+
+        user = current_user._get_current_object()
+        if not isinstance(user, Account) or user.role != TenantAccountRole.OWNER:
+            raise Forbidden()
+        return f(*args, **kwargs)
+
+    return decorated
+
+
+# ─────────────── payload validators ───────────────
+
+
+def _parse_display_name(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 255:
+        raise ValueError("invalid_node_request")
+    stripped = value.strip()
+    return stripped or None
+
+
+def _parse_allowed_tenants(value: Any) -> str:
+    """Accept a comma-separated string or a list of tenant ids; '' = all tenants."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        tenants = [item.strip() for item in value.split(",")]
+    elif isinstance(value, list):
+        if any(not isinstance(item, str) for item in value):
+            raise ValueError("invalid_node_request")
+        tenants = [item.strip() for item in value]
+    else:
+        raise ValueError("invalid_node_request")
+    if any(not item for item in tenants) or len(",".join(tenants)) > 1024:
+        raise ValueError("invalid_node_request")
+    return ",".join(dict.fromkeys(tenants))
+
+
+def _parse_max_apps(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError("invalid_node_request")
+    return value
+
+
+def _parse_required_id(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 255:
+        raise ValueError("invalid_node_request")
+    return value.strip()
+
+
+class NodeCreatePayloadValidator:
+    """Payload guard for ``POST /agent-nodes/mgmt``; kept dependency-free."""
+
+    @staticmethod
+    def parse(body: Any) -> tuple[str, str | None, str, int | None]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_node_request")
+        return (
+            _parse_required_id(body.get("node_id")),
+            _parse_display_name(body.get("display_name")),
+            _parse_allowed_tenants(body.get("allowed_tenants")),
+            _parse_max_apps(body.get("max_apps")),
+        )
+
+
+class NodeUpdatePayloadValidator:
+    """Payload guard for ``PATCH /agent-nodes/mgmt/{node_id}`` — partial updates.
+
+    ``node_id`` is immutable after creation; its presence in the body is rejected.
+    Returns only the keys the caller provided.
+    """
+
+    @staticmethod
+    def parse(body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_node_request")
+        if "node_id" in body:
+            raise ValueError("invalid_node_request")
+        fields: dict[str, Any] = {}
+        if "display_name" in body:
+            fields["display_name"] = _parse_display_name(body["display_name"])
+        if "allowed_tenants" in body:
+            fields["allowed_tenants"] = _parse_allowed_tenants(body["allowed_tenants"])
+        if "max_apps" in body:
+            fields["max_apps"] = _parse_max_apps(body["max_apps"])
+        return fields
+
+
+class NodeBindPayloadValidator:
+    """Payload guard for ``POST /agent-nodes/mgmt/{node_id}/bind``."""
+
+    @staticmethod
+    def parse(body: Any) -> tuple[str, str]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_node_request")
+        return (
+            _parse_required_id(body.get("physical_node_id")),
+            _parse_required_id(body.get("internal_url")),
+        )
+
+
+# ─────────────── response models & view builders ───────────────
+
+
+class LogicalNodeView(ResponseModel):
+    """One logical node on the management surface (cross-workspace, admin-only)."""
+
+    node_id: str
+    display_name: str
+    allowed_tenants: str
+    max_apps: int | None
+    deployment_enabled: bool
+    service_state: str
+    status: str
+    physical_node_id: str | None
+    internal_url: str | None
+    heartbeat_alive: bool
+    disk_free_gb: float | None
+    disk_free_pct: float | None
+    app_count: int
+
+
+class LogicalNodeListResponse(ResponseModel):
+    nodes: list[LogicalNodeView]
+
+
+class PhysicalNodeView(ResponseModel):
+    """One alive, unbound real node (resource pool). No business config leaked."""
+
+    physical_node_id: str
+    internal_url: str | None
+    heartbeat_alive: bool
+    disk_free_gb: float | None
+    disk_free_pct: float | None
+    cpu_pct: float | None
+    mem_pct: float | None
+
+
+class PhysicalNodeListResponse(ResponseModel):
+    physical_nodes: list[PhysicalNodeView]
+
+
+class NodeAppItem(ResponseModel):
+    app_id: str
+    name: str | None
+
+
+class NodeAppsResponse(ResponseModel):
+    apps: list[NodeAppItem]
+
+
+register_response_schema_models(
+    console_ns,
+    LogicalNodeView,
+    LogicalNodeListResponse,
+    PhysicalNodeView,
+    PhysicalNodeListResponse,
+    NodeAppItem,
+    NodeAppsResponse,
+)
+
+_MANAGEMENT_DOC = " cross-workspace; admin-only; internal_url visible here only."
+
+
+def _app_count(session, node_id: str) -> int:
+    """Bound-app count via COUNT on the binding table (no JOIN)."""
+    return int(
+        session.scalar(select(func.count(AgentAppNodeBinding.app_id)).where(AgentAppNodeBinding.node_id == node_id))
+        or 0
+    )
+
+
+def _build_logical_node_view(session, node: Node, runtime: RedisRuntimeState) -> dict[str, Any]:
+    """Assemble one LogicalNodeView: DB row + Redis liveness/watermark + app count."""
+    resource = runtime.get_node_resource_sync(node.node_id)
+    heartbeat_alive = runtime.heartbeat_alive_sync(node.node_id)
+    # A freshly-bound physical still heartbeats under its physical id until its
+    # next config-pull flips the key to the logical id (~30s). Fall back to the
+    # physical id so the admin view reads correctly across that window; once the
+    # flip lands the physical key is gone, so the logical read wins.
+    if node.physical_node_id:
+        if resource is None:
+            resource = runtime.get_node_resource_sync(node.physical_node_id)
+        if not heartbeat_alive:
+            heartbeat_alive = runtime.heartbeat_alive_sync(node.physical_node_id)
+    return {
+        "node_id": node.node_id,
+        "display_name": node.display_name or node.node_id,
+        "allowed_tenants": node.allowed_tenants,
+        "max_apps": node.max_apps,
+        "deployment_enabled": bool(node.deployment_enabled),
+        "service_state": str(node.service_state),
+        "status": str(node.status),
+        "physical_node_id": node.physical_node_id,
+        "internal_url": node.internal_url,
+        "heartbeat_alive": heartbeat_alive,
+        "disk_free_gb": resource.disk_free_gb if resource is not None else None,
+        "disk_free_pct": resource.disk_free_pct if resource is not None else None,
+        "app_count": _app_count(session, node.node_id),
+    }
+
+
+def _build_physical_node_view(resource: NodeResource) -> dict[str, Any]:
+    """Assemble one PhysicalNodeView from an alive member's resource snapshot."""
+    return {
+        "physical_node_id": resource.node_id,
+        "internal_url": resource.internal_url,
+        # Members returned by get_online_nodes_sync passed the heartbeat check.
+        "heartbeat_alive": True,
+        "disk_free_gb": resource.disk_free_gb,
+        "disk_free_pct": resource.disk_free_pct,
+        "cpu_pct": resource.cpu_pct,
+        "mem_pct": resource.mem_pct,
+    }
+
+
+# ─────────────── error mapping ───────────────
+
+
+_MANAGEMENT_ERRORS: dict[type[Exception], type] = {
+    NodeIdConflictError: NodeIdConflictHTTPError,
+    NodeNotFoundError: NodeMgmtNotFoundHTTPError,
+    NodeStillBoundError: NodeStillBoundHTTPError,
+    NodeNotBoundError: NodeNotBoundHTTPError,
+    BindingConflictError: BindingConflictHTTPError,
+}
+
+
+def _raise_http(error: Exception) -> None:
+    """Translate a service-layer error into the registered console HTTP error."""
+    for error_type, http_type in _MANAGEMENT_ERRORS.items():
+        if isinstance(error, error_type):
+            raise http_type() from error
+    raise error
+
+
+# ─────────────── endpoints ───────────────
+
+
+@console_ns.route("/agent-nodes/mgmt")
+class AgentNodeMgmtListApi(Resource):
+    @console_ns.doc("list_managed_agent_nodes")
+    @console_ns.doc(description="List all logical nodes with binding/Liveness/watermark/app-count." + _MANAGEMENT_DOC)
+    @console_ns.response(200, "Logical nodes", console_ns.models[LogicalNodeListResponse.__name__])
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account):
+        runtime = RedisRuntimeState(redis_client)
+        with session_factory.create_session() as session:
+            nodes = list_nodes(session)
+            views = [_build_logical_node_view(session, node, runtime) for node in nodes]
+        return dump_response(LogicalNodeListResponse, {"nodes": views}), 200
+
+    @console_ns.doc("create_logical_agent_node")
+    @console_ns.doc(description="Create a logical node (unbound, offline)." + _MANAGEMENT_DOC)
+    @console_ns.response(201, "Logical node created", console_ns.models[LogicalNodeView.__name__])
+    @console_ns.response(400, "Invalid node request")
+    @console_ns.response(409, "node_id conflict")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account):
+        try:
+            node_id, display_name, allowed_tenants, max_apps = NodeCreatePayloadValidator.parse(
+                request.get_json(silent=True)
+            )
+        except ValueError as error:
+            raise InvalidNodeRequestHTTPError() from error
+        runtime = RedisRuntimeState(redis_client)
+        with session_factory.create_session() as session:
+            try:
+                node = create_node(
+                    session,
+                    node_id=node_id,
+                    display_name=display_name,
+                    allowed_tenants=allowed_tenants,
+                    max_apps=max_apps,
+                )
+            except NodeIdConflictError as error:
+                _raise_http(error)
+            session.commit()
+            view = _build_logical_node_view(session, node, runtime)
+        return dump_response(LogicalNodeView, view), 201
+
+
+@console_ns.route("/agent-nodes/mgmt/physical")
+class AgentNodeMgmtPhysicalApi(Resource):
+    @console_ns.doc("list_physical_node_pool")
+    @console_ns.doc(
+        description=(
+            "Resource pool: alive members (agent:node:members with live heartbeat) that are "
+            "neither a logical node id nor an already-bound physical id — i.e. real nodes "
+            "waiting to be bound." + _MANAGEMENT_DOC
+        )
+    )
+    @console_ns.response(200, "Unbound physical nodes", console_ns.models[PhysicalNodeListResponse.__name__])
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account):
+        runtime = RedisRuntimeState(redis_client)
+        with session_factory.create_session() as session:
+            nodes = list_nodes(session)
+        known_ids = {node.node_id for node in nodes}
+        known_ids |= {node.physical_node_id for node in nodes if node.physical_node_id}
+        views = [
+            _build_physical_node_view(resource)
+            for resource in runtime.get_online_nodes_sync()
+            if resource.node_id not in known_ids
+        ]
+        return dump_response(PhysicalNodeListResponse, {"physical_nodes": views}), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>")
+class AgentNodeMgmtApi(Resource):
+    @console_ns.doc("update_logical_agent_node")
+    @console_ns.doc(description="Edit display_name / allowed_tenants / max_apps (node_id immutable)." + _MANAGEMENT_DOC)
+    @console_ns.response(200, "Logical node", console_ns.models[LogicalNodeView.__name__])
+    @console_ns.response(400, "Invalid node request")
+    @console_ns.response(404, "Node not found")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def patch(self, node_id: str, current_user: Account):
+        try:
+            fields = NodeUpdatePayloadValidator.parse(request.get_json(silent=True))
+        except ValueError as error:
+            raise InvalidNodeRequestHTTPError() from error
+        runtime = RedisRuntimeState(redis_client)
+        with session_factory.create_session() as session:
+            try:
+                node = update_node(session, node_id=node_id, **fields)
+            except NodeNotFoundError as error:
+                _raise_http(error)
+            session.commit()
+            view = _build_logical_node_view(session, node, runtime)
+        return dump_response(LogicalNodeView, view), 200
+
+    @console_ns.doc("delete_logical_agent_node")
+    @console_ns.doc(description="Delete a logical node — refused while bound or owning app bindings." + _MANAGEMENT_DOC)
+    @console_ns.response(204, "Deleted")
+    @console_ns.response(404, "Node not found")
+    @console_ns.response(409, "Node still bound")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def delete(self, node_id: str, current_user: Account):
+        with session_factory.create_session() as session:
+            try:
+                delete_node(session, node_id=node_id)
+            except (NodeNotFoundError, NodeStillBoundError) as error:
+                _raise_http(error)
+            session.commit()
+        return ("", 204)
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps")
+class AgentNodeMgmtAppsApi(Resource):
+    @console_ns.doc("list_logical_node_apps")
+    @console_ns.doc(description="Apps bound to this logical node (换机前端编排用，FR-6)." + _MANAGEMENT_DOC)
+    @console_ns.response(200, "Bound apps", console_ns.models[NodeAppsResponse.__name__])
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, node_id: str, current_user: Account):
+        with session_factory.create_session() as session:
+            apps = list_node_apps(session, node_id=node_id)
+        return dump_response(NodeAppsResponse, {"apps": apps}), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/bind")
+class AgentNodeMgmtBindApi(Resource):
+    @console_ns.doc("bind_logical_agent_node")
+    @console_ns.doc(
+        description=(
+            "Bind a logical node to a physical node (1:1). The target must have a live "
+            "heartbeat; binding resets service_state=serving and sweeps stale instances." + _MANAGEMENT_DOC
+        )
+    )
+    @console_ns.response(200, "Bound logical node", console_ns.models[LogicalNodeView.__name__])
+    @console_ns.response(400, "Invalid node request")
+    @console_ns.response(404, "Node not found")
+    @console_ns.response(409, "Binding conflict / physical node unavailable")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        try:
+            physical_node_id, internal_url = NodeBindPayloadValidator.parse(request.get_json(silent=True))
+        except ValueError as error:
+            raise InvalidNodeRequestHTTPError() from error
+        runtime = RedisRuntimeState(redis_client)
+        if not runtime.heartbeat_alive_sync(physical_node_id):
+            raise PhysicalNodeUnavailableHTTPError()
+        with session_factory.create_session() as session:
+            try:
+                node = bind_node(
+                    session,
+                    logical_node_id=node_id,
+                    physical_node_id=physical_node_id,
+                    internal_url=internal_url,
+                    index=RedisNodeInstanceIndex(redis_client),
+                )
+                session.commit()
+            except IntegrityError as error:
+                # The unique index ``uq_nodes_physical_node_id`` is the 1:1 backstop;
+                # a concurrent bind of the same physical surfaces here, not as a
+                # BindingConflictError from the (non-atomic) pre-check.
+                session.rollback()
+                raise BindingConflictHTTPError() from error
+            except (NodeNotFoundError, BindingConflictError) as error:
+                _raise_http(error)
+            view = _build_logical_node_view(session, node, runtime)
+        return dump_response(LogicalNodeView, view), 200
+
+
+class _NodeActionApi(Resource):
+    _description = ""
+    _doc_name = ""
+
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        raise NotImplementedError
+
+    def _run(self, node_id: str, action) -> tuple[dict[str, Any], int]:
+        runtime = RedisRuntimeState(redis_client)
+        with session_factory.create_session() as session:
+            try:
+                node = action(session, logical_node_id=node_id)
+            except (NodeNotFoundError, NodeNotBoundError) as error:
+                _raise_http(error)
+            session.commit()
+            view = _build_logical_node_view(session, node, runtime)
+        return dump_response(LogicalNodeView, view), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/unbind")
+class AgentNodeMgmtUnbindApi(_NodeActionApi):
+    @console_ns.doc("unbind_logical_agent_node")
+    @console_ns.doc(
+        description="Detach the physical node; sweeps stale instances; keeps both switches." + _MANAGEMENT_DOC
+    )
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        def _action(session, *, logical_node_id):
+            return unbind_node(
+                session,
+                logical_node_id=logical_node_id,
+                index=RedisNodeInstanceIndex(redis_client),
+            )
+
+        return self._run(node_id, _action)
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/offline")
+class AgentNodeMgmtOfflineApi(_NodeActionApi):
+    @console_ns.doc("offline_logical_agent_node")
+    @console_ns.doc(description="Set service_state=offline and sweep live instances (FR-5)." + _MANAGEMENT_DOC)
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        return self._run(
+            node_id,
+            lambda session, *, logical_node_id: set_node_offline(
+                session,
+                logical_node_id=logical_node_id,
+                index=RedisNodeInstanceIndex(redis_client),
+            ),
+        )
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/online")
+class AgentNodeMgmtOnlineApi(_NodeActionApi):
+    @console_ns.doc("online_logical_agent_node")
+    @console_ns.doc(description="Set service_state=serving (FR-5). No sweep; binding untouched." + _MANAGEMENT_DOC)
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        return self._run(
+            node_id,
+            lambda session, *, logical_node_id: set_node_online(session, logical_node_id=logical_node_id),
+        )
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/deployment-off")
+class AgentNodeMgmtDeploymentOffApi(_NodeActionApi):
+    @console_ns.doc("disable_logical_node_deployment")
+    @console_ns.doc(description="Leave the placement pool (FR-4); existing apps keep running." + _MANAGEMENT_DOC)
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        return self._run(
+            node_id,
+            lambda session, *, logical_node_id: set_node_deployment_enabled(
+                session, logical_node_id=logical_node_id, enabled=False
+            ),
+        )
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/deployment-on")
+class AgentNodeMgmtDeploymentOnApi(_NodeActionApi):
+    @console_ns.doc("enable_logical_node_deployment")
+    @console_ns.doc(description="Re-enter the placement pool (FR-4)." + _MANAGEMENT_DOC)
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, node_id: str, current_user: Account):
+        return self._run(
+            node_id,
+            lambda session, *, logical_node_id: set_node_deployment_enabled(
+                session, logical_node_id=logical_node_id, enabled=True
+            ),
+        )

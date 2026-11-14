@@ -41,6 +41,19 @@ class NodeStatus(StrEnum):
     OFFLINE = "offline"
 
 
+class ServiceState(StrEnum):
+    """Admin offline switch for a logical node (agent-node-logical-binding FR-5).
+
+    Orthogonal to ``NodeStatus`` (which records binding online/offline): ``serving``
+    means the bound physical node may serve its apps; ``offline`` stops service
+    (apps become unavailable) for maintenance/换机, without unbinding. Never
+    overwritten by node registration/heartbeat.
+    """
+
+    SERVING = "serving"
+    OFFLINE = "offline"
+
+
 class AppInstanceStatus(StrEnum):
     """Lifecycle state of one App's container runtime instance.
 
@@ -66,16 +79,22 @@ class AppInstanceStatus(StrEnum):
 
 
 class Node(Base):
-    """Runtime node registry.
+    """Runtime node registry: a **logical** node (agent-node-logical-binding).
 
-    ``node_id`` is a deployment-fixed configuration value and is the primary key.
-    ``internal_url`` is registered by the Node Agent on startup and may change.
-    Heartbeat time, disk/cpu/mem watermarks, and active-app counts are volatile
-    and written to Redis, not here.
+    ``node_id`` is the logical node id — the stable anchor apps bind to, created
+    by an admin and immutable after creation. ``physical_node_id`` is the bound
+    real node's resource identity (NULL = unbound). ``internal_url`` is the bound
+    physical's self-reported address and may change. Heartbeat time, disk/cpu/mem
+    watermarks, and active-app counts are volatile and written to Redis, not here.
     """
 
     __tablename__ = "nodes"
-    __table_args__ = (sa.PrimaryKeyConstraint("node_id", name="node_pkey"),)
+    __table_args__ = (
+        sa.PrimaryKeyConstraint("node_id", name="node_pkey"),
+        # 1:1 binding: at most one logical node may bind a given physical node id.
+        # NULLs (unbound nodes) are not constrained by the unique index.
+        sa.Index("uq_nodes_physical_node_id", "physical_node_id", unique=True),
+    )
 
     node_id: Mapped[str] = mapped_column(String(255), primary_key=True)
     internal_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -85,9 +104,10 @@ class Node(Base):
         default=NodeStatus.OFFLINE,
         server_default=sa.text("'offline'"),
     )
-    # Placement declaration reported by the Node at registration
-    # (agent-node-placement FR-2/FR-3): comma-separated tenant ids, empty = all
-    # tenants; NULL max_apps = unlimited; NULL display_name falls back to node_id.
+    # Per-node business config, control-plane CRUD owned (agent-node-logical-binding
+    # FR-1) — no longer reported by the node at registration. Comma-separated tenant
+    # ids, empty = all tenants; NULL max_apps = unlimited; NULL display_name falls
+    # back to node_id.
     allowed_tenants: Mapped[str] = mapped_column(
         String(1024),
         nullable=False,
@@ -96,6 +116,27 @@ class Node(Base):
     )
     max_apps: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Physical attachment: the bound real node's resource identity (NULL = unbound).
+    # Written by bind/unbind only, never by the node's own registration.
+    physical_node_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Admin offline switch (FR-5): serving/offline. Reset to serving on bind.
+    service_state: Mapped[ServiceState] = mapped_column(
+        EnumText(ServiceState, length=32),
+        nullable=False,
+        default=ServiceState.SERVING,
+        server_default=sa.text("'serving'"),
+    )
+    # Admin placement switch (FR-4): false = leave the placement pool; existing
+    # apps keep running.
+    deployment_enabled: Mapped[bool] = mapped_column(
+        sa.Boolean,
+        nullable=False,
+        default=True,
+        server_default=sa.text("1"),
+    )
+    # Last register/bind time (observability only; heartbeat liveness is Redis, and
+    # this column is deliberately never written on the 10s heartbeat).
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,

@@ -1,17 +1,17 @@
-"""Console-owned Agent Node registration (agent-node-db-decouple ADR-1).
+"""Console-owned Agent Node registration (agent-node-logical-binding §2).
 
-The ``nodes`` table has exactly one writer from now on: this service. Node Agents
-register over HTTP (``POST /console/api/agent-nodes/register``) instead of writing
-the DB directly, so a compromised Node no longer holds control-plane write
-credentials.
+The registration direction is reversed: physical nodes report only
+``physical_node_id + internal_url``. Binding a physical node to a logical
+``nodes`` row is an admin action (agent_node_management_service), never a
+side effect of registration, so this service no longer upserts node rows:
 
-Registering is two DB writes in one transaction, moved verbatim from the retired
-node-side ``PgNodeRegistrar``:
-
-1. upsert the node row as ``ONLINE``;
-2. mark this node's READY/RUNNING/STOPPED instances ``UNAVAILABLE`` — the Node's
-   startup sweep already removed every physical container, so any row still in a
-   live-container state is stale ("DB says serviceable, container is gone").
+- ``resolve_node_binding`` — point query by ``physical_node_id`` (unique
+  index); returns the bound logical row or None. No writes, no sweeping.
+- ``register_physical_node`` — when the physical node is bound, refresh
+  ``internal_url``/``last_seen`` on the logical row and sweep that logical
+  node's stale live instances (the restarted physical's startup sweep already
+  removed every container, so READY/RUNNING/STOPPED rows are stale). Unbound
+  registration writes nothing.
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ import logging
 from typing import Protocol
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node, NodeStatus
+from libs.datetime_utils import naive_utc_now
+from models.agent_app_instance import AgentAppInstance, AppInstanceStatus, Node
 
 logger = logging.getLogger(__name__)
 
@@ -45,83 +45,36 @@ class NodeInstanceIndex(Protocol):
     def discard_many(self, node_id: str, instance_ids: list[str]) -> None: ...
 
 
-def register_node(
-    session: Session,
-    *,
-    node_id: str,
-    internal_url: str,
-    allowed_tenants: str = "",
-    max_apps: int | None = None,
-    display_name: str | None = None,
-    index: NodeInstanceIndex | None = None,
-) -> None:
-    """Upsert the node as ONLINE and invalidate its stale live instances (one transaction).
+def resolve_node_binding(session: Session, *, physical_node_id: str) -> Node | None:
+    """Point-query the logical node bound to ``physical_node_id`` (unique index).
 
-    The placement declaration (agent-node-placement FR-2) travels with each
-    registration: absent fields mean "all tenants / unlimited / no display name"
-    so an un-upgraded Node keeps today's behavior on re-register.
+    Returns the logical ``Node`` row when bound, else None. Pure read: no row
+    creation, no sweeping.
     """
-    _upsert_online(
-        session,
-        node_id=node_id,
-        internal_url=internal_url,
-        allowed_tenants=allowed_tenants,
-        max_apps=max_apps,
-        display_name=display_name,
-    )
-    _invalidate_stale_instances(session, node_id=node_id, index=index)
+    return session.scalar(select(Node).where(Node.physical_node_id == physical_node_id))
 
 
-def deregister_node(session: Session, *, node_id: str) -> None:
-    """Mark the node OFFLINE (best-effort; missing rows are already offline)."""
-    node = session.get(Node, node_id)
-    if node is not None:
-        node.status = NodeStatus.OFFLINE
-        session.commit()
-
-
-def _upsert_online(
+def register_physical_node(
     session: Session,
     *,
-    node_id: str,
+    physical_node_id: str,
     internal_url: str,
-    allowed_tenants: str,
-    max_apps: int | None,
-    display_name: str | None,
-) -> None:
-    """Insert or refresh the node row as online (safe to repeat on restart)."""
-    node = session.get(Node, node_id)
-    if node is not None:
-        node.internal_url = internal_url
-        node.status = NodeStatus.ONLINE
-        node.allowed_tenants = allowed_tenants
-        node.max_apps = max_apps
-        node.display_name = display_name
-        session.flush()
-        return
-    session.add(
-        Node(
-            node_id=node_id,
-            internal_url=internal_url,
-            status=NodeStatus.ONLINE,
-            allowed_tenants=allowed_tenants,
-            max_apps=max_apps,
-            display_name=display_name,
-        )
-    )
-    try:
-        session.flush()
-    except IntegrityError:
-        # Another concurrent register won the insert; refresh instead.
-        session.rollback()
-        existing = session.get(Node, node_id)
-        if existing is not None:
-            existing.internal_url = internal_url
-            existing.status = NodeStatus.ONLINE
-            existing.allowed_tenants = allowed_tenants
-            existing.max_apps = max_apps
-            existing.display_name = display_name
-            session.flush()
+    index: NodeInstanceIndex | None = None,
+) -> tuple[bool, Node | None]:
+    """Register a physical node against its bound logical node (one transaction).
+
+    On hit: refresh the logical row's ``internal_url``/``last_seen`` and sweep
+    the logical node's stale live instances (physical restart cleared every
+    container). On miss: return ``(False, None)`` — no row is created and no
+    DB write happens.
+    """
+    node = resolve_node_binding(session, physical_node_id=physical_node_id)
+    if node is None:
+        return (False, None)
+    node.internal_url = internal_url
+    node.last_seen = naive_utc_now()
+    _invalidate_stale_instances(session, node_id=node.node_id, index=index)
+    return (True, node)
 
 
 def _invalidate_stale_instances(session: Session, *, node_id: str, index: NodeInstanceIndex | None = None) -> int:
