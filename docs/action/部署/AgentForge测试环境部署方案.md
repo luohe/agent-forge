@@ -1,6 +1,6 @@
-# AgentForge 测试环境部署 Runbook(平台单实例应用 / 全内嵌单容器)
+# AgentForge 测试环境部署 Runbook(平台单实例应用 / 数据层与控制面拆分)
 
-> 状态:v6(2026-11-11,runner 供给 pull 化版)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
+> 状态:v7(2026-11-14,数据层拆分版:mysqld/redis/weaviate 独立 agent-data 镜像)。任务一「基础镜像构建」已验收 ✅,依赖镜像已入 Harbor ✅,
 > 构建机网络三轮探测完毕 ✅,任务二「镜像构建」待首跑。
 > 2026-11-11 变更:Runner 镜像供给从「node 镜像内嵌 rootfs tar + docker import」改为
 > 「任务四独立构建 agent-runner 镜像 + 运行期 docker pull」(详见 §5)。同时收录两条运行机
@@ -10,38 +10,47 @@
 > 2026-11-10 变更(agent-node-db-decouple 合入 main,aec64a6d):Node 与控制台 DB/存储解耦——
 > 节点不再直连 MySQL、不解租户私钥、不配对象存储;注册/凭据下发/工具调用/登录转发全部改走
 > console 中继(新增必填 AGENT_NODE_CONTROL_PLANE_URL,空则节点拒绝启动)。
-> 适用:50 人规模测试环境;行云部署直接拉起平台构建的全内嵌单镜像,**部署即完成,无人工建库步骤**
+> 2026-11-14 变更(数据层拆分):mysqld/redis/weaviate 从控制面拆出,独立成「数据层」镜像
+> `docker/agent-data/`(四角色四镜像)。控制面不再内嵌数据层,连接地址/账号/密码全部由配置文件
+> 注入(缺一即启动失败,不再回退 127.0.0.1);建库建号/OSS 恢复移到 agent-data 侧 data-init,
+> 控制面只对「外部 MySQL」跑 flask migration。详见 §0/§3/§4/§8。
+> 适用:50 人规模测试环境;控制面与数据层各一个行云实例,「部署即完成」。
 > 前置决策:放弃 DongDB 直连(agent_forge_ndev 账号无 DDL 权限,短期待平台方开通后可平迁,应用层零改动)
 >
-> 形态说明:行云部署只有「选镜像→部署」一步,无法执行 compose 数据层步骤,
-> 故采用**全内嵌单容器**:mysqld + redis + weaviate + plugin_daemon 与 nginx/api/web/worker/beat
-> 同容器由 supervisord 拉起,首启自动初始化(mysql 数据目录、双库、139 表 flask migration、
-> 13 表 daemon AutoMigrate)。重资产沉到平台「基础镜像构建」产出的自定义基础镜像
-> (agentforge-images 仓根 `Dockerfile`),应用镜像(本仓根 `Dockerfile`)只做薄层重建。
+> 形态说明:行云部署只有「选镜像→部署」一步,无法执行 compose 数据层步骤,故把数据层
+> 单独打包成 `docker/agent-data/` 镜像(mysqld + redis + weaviate + 每日 OSS 备份,
+> supervisord 拉起、首启自动初始化数据目录/建库建号/OSS 恢复);控制面 `docker/agent-forge/`
+> 镜像只跑 nginx/api/web/worker/beat/plugin_daemon/squid/sshd,首启对「外部 MySQL」跑
+> 139 表 flask migration + 13 表 daemon AutoMigrate。数据层与控制面分开部署、分开滚动,
+> 控制面重建不再需要前置备份。
 > `docker/docker-compose.platform.yaml` 保留为「自有机器 compose 部署」备选,本 runbook 不展开。
 
 ---
 
-## 0. 一览:四步走完
+## 0. 一览:五步走完
 
 ```
 ① 平台「基础镜像构建」:agentforge-images 仓 → ddks-alarm-base(低频,✅ 已完成)
         ↓
-② 平台「镜像构建」(APP_IMAGE):docker/agent-forge/Dockerfile + ①产物(每次发版)
+② 平台「镜像构建」(控制面 APP_IMAGE):docker/agent-forge/Dockerfile + ①产物(每次发版)
         ↓
-③ 行云部署:ddks-alarm 应用 `agent-forge` 分组(已建,零实例) → 挂配置文件 → 选②镜像部署(配健康检查/持久卷)
+③ 平台「镜像构建」(数据层 DATA_IMAGE):docker/agent-data/Dockerfile + ①产物(低频,先于控制面部署)
         ↓
-④ App Node 机 systemd 起 docker/agent-node/Dockerfile 镜像,按 App 拉起 docker/agent-node/agent-runner.Dockerfile 容器
+④ 行云部署:agent-data 实例(数据层)→ agent-forge 实例(控制面,配置文件注入数据层地址/凭据)
+        ↓
+⑤ App Node 机 systemd 起 docker/agent-node/Dockerfile 镜像,按 App 拉起 docker/agent-node/agent-runner.Dockerfile 容器
 ```
 
-> **镜像拆分(2026-11-08)**:三角色三镜像,业务隔离(agent-node 每 App 一台机器)+ 减重
-> (控制面剔除 91MB 的 claude-agent-sdk,不装 claude-code CLI;Preview/Publish 的 Claude
-> 进程均在 agent-node 侧,控制面零 SDK import)。根目录旧 Dockerfile 已删除。
+> **镜像拆分(2026-11-14,四角色四镜像)**:数据层(agent-data)从控制面拆出,mysqld/redis/weaviate/
+> 每日 OSS 备份独立成镜像;业务隔离(agent-node 每 App 一台机器)+ 减重(控制面剔除 91MB 的
+> claude-agent-sdk,不装 claude-code CLI;Preview/Publish 的 Claude 进程均在 agent-node 侧,
+> 控制面零 SDK import)。根目录旧 Dockerfile 已删除。
 
 | 角色 | 位置 | 跑什么 |
 |---|---|---|
-| 控制面 | 行云部署实例(分组容器数=1) | 全内嵌单容器:nginx(80)+api+web+worker+beat+mysqld+redis+weaviate+plugin_daemon+squid(SSRF 出站代理,127.0.0.1:3128) |
-| App Node | 独立机器 8C/16G ≥100G | systemd agent-node + 每 App 一个容器(同镜像,回连控制面实例内网 IP 的 6379/5002 + nginx :80 console 中继;db-decouple 后回连不再需要 3306) |
+| 数据层 | 行云部署实例(agent-data 分组容器数=1) | mysqld(3306)+redis(6379)+weaviate(8080/50051)+sshd+每日 MySQL→OSS 备份 |
+| 控制面 | 行云部署实例(agent-forge 分组容器数=1) | nginx(80)+api+web+worker+beat+plugin_daemon+squid(SSRF 出站代理,127.0.0.1:3128),对「外部 MySQL」跑 migration |
+| App Node | 独立机器 8C/16G ≥100G | systemd agent-node + 每 App 一个容器(同镜像,回连数据层实例的 6379 + 控制面实例的 5002/nginx :80 console 中继;db-decouple 后回连不再需要 3306) |
 
 ---
 
@@ -152,6 +161,23 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 ✅ 完成标准:构建成功,镜像出现在制品库/应用镜像下拉。
 ❗ 若 FROM 报错找不到基础镜像 → 任务一产物 tag 没在「自定义基础镜像」下拉里选对。
 
+### 3.1 数据层镜像构建(agent-data,低频)
+
+与任务二同应用、同「镜像构建」入口,仅 Dockerfile 路径与用途不同;数据层不随业务发版,
+只在 mysql/redis/weaviate 版本或数据运维脚本变化时重建。**先于控制面部署**(控制面启动
+要连它的 MySQL)。
+
+| 字段 | 值 |
+|---|---|
+| 构建方式 | **Dockerfile 构建** |
+| Git 信息 | 部署分支(如 `main`) |
+| Dockerfile路径 | **`docker/agent-data/Dockerfile`** |
+| 基础镜像 | **自定义基础镜像 → `ddks-alarm-base:v20261108.181651-c777eec8-hDugSh`** |
+
+内含:mysqld(3306)+redis(6379)+weaviate(8080/50051)+sshd+每日 MySQL→OSS 备份,
+以及独立 boto3 venv(`/opt/oss-tools/venv`,备份/恢复脚本用,见 §8)。产物单独命名,
+与控制面 APP_IMAGE 分开选镜像部署。
+
 ---
 
 ## 4. 行云部署控制面实例
@@ -181,16 +207,16 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 |---|---|
 | 检查方式 | URL 检查 |
 | URL | `/health`(nginx 直通 api 健康端点) |
-| 启动延迟 | **≥180s**(首启要跑 mysql 初始化+139 表 migration,约 1~3 分钟,见 §7.4) |
+| 启动延迟 | **≥180s**(首启要等数据层就绪 + 对「外部 MySQL」跑 139 表 migration,约 1~3 分钟,见 §7.4) |
 
 **4.3 配置管理 → 配置文件(主入口,2026-11-09 定稿)**
 
-「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 15 行
+「新增配置文件」:路径 **`/etc/agentforge/env`**,内容批量贴入以下 21 行
 (7 个密钥即 §1.3 生成的值,密钥只在这里出现一次;OSS 6 条的选用说明见 §4.7)。
 仓内同名示例 `docker/agent-forge/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
-# --- 密钥(§1.3 生成) ---
+# --- 密钥(§1.3 生成;DB/REDIS/WEAVIATE 三把与数据层 agent-data 配置文件同值) ---
 SECRET_KEY=<值1>
 DB_PASSWORD=<值2>
 REDIS_PASSWORD=<值3>
@@ -198,6 +224,13 @@ PLUGIN_DAEMON_KEY=<值4>
 PLUGIN_DIFY_INNER_API_KEY=<值5>
 WEAVIATE_API_KEY=<值6>
 AGENT_NODE_CONTROL_TOKEN=<值7>
+# --- 数据层连接(agent-data 独立实例;先按实例内网 IP,后改内网 LB/域名;缺一启动失败) ---
+DB_HOST=<agent-data域名或IP>
+DB_PORT=3306
+REDIS_HOST=<agent-data域名或IP>
+REDIS_PORT=6379
+WEAVIATE_ENDPOINT=http://<agent-data域名或IP>:8080
+WEAVIATE_GRPC_ENDPOINT=grpc://<agent-data域名或IP>:50051
 # --- 对象存储(§4.7;独享桶 agent-forge,对象落桶顶层,不设前缀) ---
 STORAGE_TYPE=jdcloud-oss
 JDCLOUD_OSS_BUCKET_NAME=agent-forge
@@ -217,26 +250,39 @@ NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 #JD_SSO_APP_URL=http://ssa.jd.local
 ```
 
-机制(loader `docker/agent-forge/load-env-file.sh`,两个角色入口与备份/恢复脚本共用):
-文件只补「环境变量页未设置」的键 → 优先级 **env KV > 配置文件 > 自动生成(`.secrets`) > 镜像默认**;
-「环境变量」页留作临时覆盖通道,不要常态双写。地址类变量(DB_HOST=127.0.0.1 等)由镜像
-入口自动兜底,**不要**在文件或 env 页里覆盖。
+机制(loader `docker/agent-forge/load-env-file.sh`,控制面/数据层/node 入口与备份/恢复脚本共用):
+文件只补「环境变量页未设置」的键 → 优先级 **env KV > 配置文件 > 镜像默认**。
+数据层外置后(2026-11-14),DB_*/REDIS_*/WEAVIATE_* 连接项**必须**显式配置(缺一 entrypoint
+直接启动失败,不再回退 127.0.0.1 内嵌);仅 SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY
+仍由 entrypoint 自动生成落盘 `/app-data/.secrets`(有持久卷时跨重建保持)。
+「环境变量」页留作临时覆盖通道,不要常态双写。
 书写规则(loader 刻意朴素):纯 `KEY=VALUE`,不加引号、值两侧不留空格、不写行内注释
 (`#` 开头的整行注释与空行已被忽略);密钥按 §1.3 约定纯字母数字,无需转义。
-不配文件也能起(自动生成落盘 `/app-data/.secrets`),但换实例重建后登录态与加密数据会失效(见 §7.5)。
 
-**4.4 编排配置**:supervisord / nginx / mysql 配置已打进镜像(`docker/agent-forge/*`),默认**无需**平台侧再挂;
+**数据层 agent-data 另需一份配置文件**(路径同 `/etc/agentforge/env`,内容见
+`docker/agent-data/.env.example`):只含 DB_PASSWORD/REDIS_PASSWORD/WEAVIATE_API_KEY
+三把密钥(与控制面同值)+ JDCLOUD_OSS_*(备份/恢复用)。数据层缺这三把密钥同样启动失败,
+不会像旧版那样自动生成。
+
+**4.4 编排配置**:supervisord / nginx 配置已打进镜像(`docker/agent-forge/*`;mysql/redis/weaviate
+编排在 `docker/agent-data/*`),默认**无需**平台侧再挂;
 运维钩子(`start_after.sh` 类)如有需要再加配置文件(勿占用 `/etc/agentforge/env` 这个业务配置入口)。
 
 **4.5 存储(强烈建议)**
 
-持久卷挂载两个目录:`/app-data`(MySQL/Redis/Weaviate 数据 + 自动生成的密钥)和 `/app/api/storage`(上传文件,api 内默认 OPENDAL_FS_ROOT=storage)。不挂载 = 每次部署全新初始化成空系统。
+控制面持久卷挂载:`/app-data`(plugin_daemon 数据 + 日志 + 自动生成的 3 个密钥
+SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY)和 `/app/api/storage`(上传文件,
+api 内默认 OPENDAL_FS_ROOT=storage)。MySQL/Redis/Weaviate 数据已移到数据层 agent-data
+的 `/app-data`(数据层实例另挂自己的持久卷,不挂 = 数据层每次重建全新初始化成空系统)。
+控制面不挂 `/app-data` = 换实例重建后自动生成的 3 个密钥变化(登录态/加密数据失效),
+但业务数据在数据层不受影响。
 
 **4.6 网络放行**
 
 - 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)。**db-decouple 后 :80 同时是 App Node 的 console 中继入口**(`/console/api/agent-nodes/*`,CONTROL_TOKEN Bearer 鉴权),node 机器必须可达
-- 内部:**6379 / 5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 §5.1 `SSRF_PROXY_*`,node 侧模型调 api_base 端点的出网全经它,见 §7.18)。~~3306~~ 已移除(db-decouple:节点不再直连控制面 DB)
-- 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**仅 console 组需要**,db-decouple 后 node 不接触对象存储)
+- 内部(控制面实例):**5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 §5.1 `SSRF_PROXY_*`,node 侧模型调 api_base 端点的出网全经它,见 §7.18)
+- 内部(数据层 agent-data 实例):**3306 / 8080 / 50051** 只对控制面实例放行;**6379** 对控制面实例 + App Node 机器放行(node 心跳连的是数据层 redis,见 §5.1)
+- 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**console 组 + 数据层组都需要**:api 文件存储走 console,备份/恢复走数据层)
 - 出网:`marketplace.dify.ai:443`(插件集市,见 §7.24;api 侧拉 manifest/pkg 直连它,**不经 squid**;**仅 console 组需要**;前端集市浏览是用户浏览器直连 marketplace.dify.ai,属用户终端网络,不在本放行清单)
 
 **4.7 对象存储(京东云 OSS,2026-11-09 定稿,取代 `/app/api/storage` 持久卷)**
@@ -245,15 +291,18 @@ NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 走 `jdcloud-oss` 驱动(代码原生支持,boto3 S3 兼容协议);**仅 console 组配置**——
 db-decouple 后 node 不再解密租户凭据(凭据由 console 解密后经 CONTROL_TOKEN 通道下发),
 privkeys 跨实例同步问题一并消失。桶用独享桶 **agent-forge**,对象直接落桶顶层
-(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`);桶侧 key
-只有读/写权限,DeleteObject 403(影响与应对见 §7.14)。所需的 6 条 KV 已并入 console
-配置文件(§4.3 的内容块里已列出,此处不再单独维护;node 侧 db-decouple 后不配存储)。
+(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`);桶侧已授
+`s3:DeleteObject`(2026-11-14 收口,见 §7.14),删除/轮替直接生效。所需的 6 条 KV 已并入
+console 配置文件(§4.3 的内容块里已列出)与数据层配置文件(备份/恢复用),此处不再单独维护;
+node 侧 db-decouple 后不配存储。
 
 OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
 (App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
 
-✅ 完成标准:部署 2~3 分钟后健康检查转绿;实例「终端」里 `ps aux` 能看到
-mysqld/redis/weaviate/api/web/worker/beat/plugin_daemon/nginx/supervisord 全在;日志出现 `[bootstrap] done`。
+✅ 完成标准:先部署数据层 agent-data(日志出现 `[data-init] done`),再部署控制面;
+2~3 分钟后健康检查转绿;控制面实例「终端」里 `ps aux` 能看到
+api/web/worker/beat/plugin_daemon/nginx/supervisord(不含 mysqld/redis/weaviate,那些在
+数据层实例);日志出现 `[bootstrap] done`。
 实例排障通道:实例行操作 = 目录 / 日志 / 终端。
 
 ---
@@ -282,8 +331,8 @@ Runner 镜像供给(2026-11-11 pull 化,取代「rootfs 内嵌 + docker import�
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
 AGENT_NODE_ID=node-1
-# --- 控制面回连(控制面也建议绑内网 LB,迁址只改 LB 后端) ---
-REDIS_HOST=<控制面域名或IP>
+# --- 回连(数据层 redis + 控制面 plugin_daemon;都建议绑内网 LB,迁址只改 LB 后端) ---
+REDIS_HOST=<agent-data域名或IP>
 REDIS_PASSWORD=<值3>
 PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
 PLUGIN_DAEMON_KEY=<值4>
@@ -338,12 +387,12 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 | # | 检查 | 通过标准 |
 |---|---|---|
 | 1 | 实例健康 | 健康检查 `/health` 转绿 |
-| 2 | 表总数 | `mysql -h<实例IP> -udify -p<值2>` 查 `dify` 139 张 + `dify_plugin` 13 张 |
+| 2 | 表总数 | `mysql -h<agent-data实例IP> -udify -p<值2>` 查 `dify` 139 张 + `dify_plugin` 13 张 |
 | 3 | `http://<实例>/install` | 可注册管理员并登录 |
 | 4 | 建 App 发消息 | 实例日志无 ERROR |
 | 5 | 知识库检索 | 上传文档后检索返回 chunk 引用 |
 | 6 | node 心跳(若装了步骤 5) | redis 扫描可见节点 |
-| 7 | 实例重建(挂了持久卷) | 数据/密钥保留,登录态不丢(/app-data/.secrets 未重生成) |
+| 7 | 实例重建(挂了持久卷) | 数据层数据/控制面登录态保留(三把自动生成密钥在控制面持久卷,/app-data/.secrets 未重生成) |
 
 ---
 
@@ -352,17 +401,17 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 1. **构建任务有先后,触发频率不同**:任务一只在升级 mysql/redis/系统依赖时重跑;claude-code/weaviate/plugin_daemon 升级只重跑任务二;日常业务发版只重跑任务二+重新部署。
 2. **FROM 与平台表单一致性**:根 `Dockerfile` 的 `ARG BASE_IMAGE` 是占位,平台按表单所选基础镜像执行;若基础镜像实际不含 uv/git/g++(没走任务一产物),pydeps 阶段率先炸,先对齐基础镜像再排查业务错误。平台「基础镜像构建」会忽略 Dockerfile 的 FROM 行、只构建 target=builder。
 3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**构建机 base 镜像 corepack=0.16.0 老版本不认识 `COREPACK_NPM_REGISTRY`(0.20+ 才支持)→ 已彻底绕开 corepack,webbuild 直接 `npm install -g pnpm@11.17.0` 与 package.json packageManager 同版**(第八轮实锤);**pnpm 11 供应链 policy(pnpm-workspace.yaml 的 `minimumReleaseAge`/`trustPolicy`/`resolutionMode=time-based`)cold install 时要读 npm metadata 逐版本 `time` 字段,京东内网源把该字段裁掉报 `TRUST_DOWNGRADE` → freeze 装时已加 `--trust-lockfile` 直接信任仓内已提交的 lockfile**(第九轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。**devEngines.runtime 触发 pnpm 拉 node 二进制时默认走 nodejs.org,构建机连通性抽奖(2026-11-09 两度 ETIMEDOUT)→ 已在 webbuild 阶段容器内 `.npmrc` 写入 `node-mirror:release=https://npm.m.jd.com/mirrors/node/`(目录结构与 nodejs.org/download/release 同构,tarball+SHASUMS 实测 200),engines 门禁语义保留**。
-4. **首启耗时不可压缩**:mysql `--initialize-insecure` + migration 约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
-5. **密钥不回看**:`/app-data/.secrets` 自动生成不入平台;正式使用务必把 7 个键固定到配置文件 `/etc/agentforge/env`(§4.3)。分组容器数=1 是硬约束,多副本=数据直接分裂。
-6. **App Node 回连端口裸奔依赖安全组**:6379/5002 必须只放行 App Node 机器(db-decouple 起 3306 不再需要,可收口);node 另经 :80 调 console `/console/api/agent-nodes/*`(CONTROL_TOKEN 鉴权),该面与 web 同源不宜只对 node 缩白名单,靠 token 强度兜底。生产不可接受此形态。
+4. **首启耗时不可压缩**:数据层 mysql `--initialize-insecure`(agent-data 实例)+ 控制面 migration 各约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
+5. **密钥不回看**:DB_PASSWORD/REDIS_PASSWORD/WEAVIATE_API_KEY 三把现已**必须**显式配置(数据层外置后不再自动生成,缺一启动失败);仅 SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY 仍由 `/app-data/.secrets` 自动生成(有持久卷时跨重建保持,无卷则换实例变化,登录态/加密数据失效)。数据层 agent-data 容器数=1 是硬约束(单 MySQL/Redis/Weaviate);控制面也先按 1 跑。
+6. **App Node 回连端口裸奔依赖安全组**:6379(数据层 redis)/5002(控制面 plugin_daemon)必须只放行 App Node 机器;3306/8080/50051 只放行控制面实例;node 另经 :80 调 console `/console/api/agent-nodes/*`(CONTROL_TOKEN 鉴权),该面与 web 同源不宜只对 node 缩白名单,靠 token 强度兜底。生产不可接受此形态。
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
-8. **共享失败域**:全部进程同容器,容器崩溃=全站不可用;数据层升级只能随镜像整体滚动。测试环境接受,生产需拆分。
-9. **将来回迁 DongDB**:拿 DDL 权限后把 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过)写进配置文件 `/etc/agentforge/env`,内嵌 mysqld 空转可忽略,应用零改动。
+8. **共享失败域(已拆分,2026-11-14)**:数据层(agent-data)已从控制面拆出,两容器独立滚动、控制面重建不再连带数据层(数据层无需前置备份);但数据层单实例仍是单点,测试环境接受。
+9. **将来回迁 DongDB**:拿 DDL 权限后把 `DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD`(+ `DB_PLUGIN_DATABASE` 并库,两链表名零冲突实测过)改写成 DongDB 连接即可,应用零改动(数据层外置后本就靠配置文件注入,改一行地址的事)。
 10. **squid 已内嵌(SSRF 出站代理)**:容器内 supervisord 拉起 squid,监听 `127.0.0.1:3128`,api/worker/beat 出站统一经此;入口已兜底 `SSRF_PROXY_HTTP_URL/HTTPS_URL=http://127.0.0.1:3128`,无需平台侧配置(除非要指向外部代理或让 App Node 跨机复用,此时设 `SSRF_HTTP_PORT=0.0.0.0:3128` 并放行 3128)。squid 为「默认放行」语义,不做二次 SSRF 拦截。
 11. **分组隔离**:`alarm-java` 分组跑着报警小助手存量容器(2026-04 老镜像),AgentForge 用独立的 `agent-forge` 分组(已建);别往 alarm-java 里部署,会顶掉别人的服务。
 12. **源码地址应用级绑定**:改 ddks-alarm 基本信息里的源码地址会切换该应用**全部**构建任务的拉码仓,动之前确认存量任务情况。
-13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → bootstrap 非零且 `autorestart=false` 不再拉起、marker 不落、api 永远不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。
-14. **agent-forge 独享桶与删权限(2026-11-09 实测,2026-11-10 改独享桶)**:桶为独享桶 **agent-forge**,对象直接落桶顶层(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`)。桶侧只授读/写、**DeleteObject 一律 403** → 两处已做降级兜底:备份轮替改告警(只增不减)、应用存储驱动 `jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功(删文件/重建索引/知识库清理链路不报错,孤儿对象留桶内)。**桶侧补授 `s3:DeleteObject` 后回滚这两个降级分支**(退出条件),并按目录批量清孤儿对象,另顺手清调试残留的 `.ak-probe*`(如 `.ak-probe`、`.ak-probe-verify-*`)。
+13. **京东云 OSS × boto3 校验和(2026-11-09 实测)**:boto3≥1.36 默认启用弹性校验和,PutObject 会带 `x-amz-trailer` 头,京东云 OSS 回 `NotImplemented`(仓内 boto3 起步 1.43,必踩);仓内三处 client 已全部回退为 `when_required` 口径(备份/恢复脚本 env 项 + `jdcloud_oss_storage.py` 的 Config)。配套两坑:AK/SK 无效时报 `InvalidAccessKeyId`(loader 哨兵只判非空,占位符 `<...>` 也会放行);首启恢复失败 → data-init 非零且 `autorestart=false` 不再拉起、marker 不落、控制面连不上库起不来 —— 修好 env 后**必须重启/重建实例**,不会自愈。mysqldump 另有 PROCESS 权限噪声,已用 `--no-tablespaces` 消掉。
+14. **agent-forge 独享桶与删权限(2026-11-14 已收口)**:桶为独享桶 **agent-forge**,对象直接落桶顶层(`privkeys/`、`mysql-backup/` 等按目录自组织,不设 `JDCLOUD_OSS_PATH`)。桶侧原只授读/写、DeleteObject 一律 403,曾做两处降级兜底(备份轮替只增不减、`jdcloud_oss_storage.py` 的 `delete()` 对 403 记 warning 视为成功);**2026-11-14 桶侧已补授 `s3:DeleteObject`,两个降级分支已回滚为直删**(备份轮替 `s3.delete_object` 直删、存储驱动 `delete()` 失败即抛)。遗留动作:按目录批量清孤儿对象、顺手清调试残留 `.ak-probe*`。
 15. **weaviate memberlist 无私网 IP(2026-11-09 实测)**:行云容器 IP 若在 11.x 段(非 RFC1918 私网段),weaviate 自动探测 advertise 地址报 `No private IP address found`,三次重试后 FATAL、向量库整个起不来(但 `/health` 不会因此变红,知识库写入/检索才暴雷)。`start-weaviate.sh` 已改为默认取容器自身 IP(`hostname -i`)显式作 `CLUSTER_HOSTNAME`,取不到退 `127.0.0.1`;仍可经 `WEAVIATE_CLUSTER_HOSTNAME` env 覆盖。是否发作取决于重建后 pod 分到的网段,属部署运气,勿以一次启动成功论安危。
 16. **mysql 客户端调脚本别带 `--no-defaults`(2026-11-10 实测)**:该 flag 必须严格放 argv[1](连 `ping` 一类 command 之前),放任何其他位置都会被 CLI 解析层报 `unknown option` 直接退出(实测把它放在 `ping` 后、其他参数前同样被拒)。备份脚本曾因此**每日静默失败**(就绪循环 ping 被拒→空等 240s→放弃,全程无指向性报错),桶里一份备份都没有。镜像内 mysql 配置文件只有 `[mysqld]` 组、客户端本就不读,flag 纯多余,**最终修法是从 mysql-backup-oss.sh 全部删除**。教训:防御性参数也要拿真二进制跑一遍再上线。配套观察:`supervisorctl status` 在本镜像**永远不可用**(conf 刻意不开 unix_http_server socket,全部输出去 pid1 stdout → 行云「日志」页),别拿它当编排健康探针,用 `ps aux` + 日志页。
 17. **运行集群的 hub.is.jd.com ≠ 构建机通道(2026-11-11 实测,forge 容器内 curl 验证)**:运行集群 pod 解析 hub.is.jd.com 到集群内置 mirror(nginx 前置),证书是**自签占位 CA**(subject CN=www.jd.com / issuer CN=example.ca.com)、**匿名可读**(GET `/v2/` 200、manifest 无凭证 200,含 OCI media type)、`:80` 关闭。判 docker 可用性以匿名 manifest pull 为准,别因 `curl -sI` 静默空输出误判。DinD dockerd 已加 `--insecure-registry=hub.is.jd.com` 定向豁免(runner pull 走它);**构建机**的 Hub 是另一条链路(§1.2 通道表),两边结论互不迁移。
@@ -376,26 +425,26 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 
 ## 8. 数据备份
 
-**MySQL → 京东云 OSS(2026-11-09 落地,容器内 supervisord 每日自动)**:
-`docker/agent-forge/mysql-backup-oss.sh` mysqldump 全量(dify + dify_plugin)→ gzip →
-独享桶 agent-forge 的 `mysql-backup/\<UTC时间戳\>.sql.gz`(不设
-`JDCLOUD_OSS_PATH`,直接落桶顶层),默认保留最近 7 份自动轮替(`MYSQL_BACKUP_KEEP_COUNT`
-可 env 覆盖;**当前桶侧未授 DeleteObject,轮替删除会 403 降级为告警,备份只增不减,
-见 §7.14**)。凭据与连接吃 loader 已注入的 DB_*/JDCLOUD_OSS_* 环境变量,
-**OSS 未配置时脚本空转跳过**。supervisord 首起立即跑一次(验证链路即得首份快照),
-之后每 24h(`MYSQL_BACKUP_INTERVAL_SECONDS` 可调)。
-手动触发(重建/重启前想先保一份;实例「终端」直接执行即可,脚本自 source loader,
-独立 ssh 环境下也拿得到 DB/OSS 凭据):`/app/bin/mysql-backup-oss.sh`。
+备份/恢复已随数据层移到 **agent-data** 容器(2026-11-14,脚本在 `docker/agent-data/`)。
 
-**首启自动恢复(同批落地)**:bootstrap 首启分支在建完库、migration 之前调
-`mysql-restore-oss.sh` —— OSS 桶 agent-forge 的 `mysql-backup/` 里有备份就拉最新一份灌入
-(dump 携 `alembic_version`,随后的 upgrade-db 负责升到当前 schema),没有就当全新初始化。
-触发条件 = 首启 marker 不存在,即**仅全新实例/未挂卷重建**时执行;挂了 `/app-data`
-持久卷的重启与重建不会触发,**不会把库回滚到上一备份**。失败时 bootstrap 非零、
-marker 不落 → 下次启动自动重灌(dump 表条自带 DROP TABLE,重复灌幂等)。
-⚠ 配套约束:备份里供应商凭据等加密字段用**产出备份那次部署的密钥**加密,
-恢复时必须沿用同一批 `SECRET_KEY` 等值,否则数据在、凭据全失效。
-手动强制恢复现库:实例终端 `/app/bin/mysql-restore-oss.sh`(全库覆盖,慎用)。
+**MySQL → 京东云 OSS(每日自动)**:`docker/agent-data/mysql-backup-oss.sh` mysqldump 全量
+(dify + dify_plugin)→ gzip → 独享桶 agent-forge 的 `mysql-backup/\<UTC时间戳\>.sql.gz`
+(不设 `JDCLOUD_OSS_PATH`,直接落桶顶层),默认保留最近 7 份自动轮替
+(`MYSQL_BACKUP_KEEP_COUNT` 可 env 覆盖;桶侧已授 DeleteObject,轮替删除直接生效)。
+凭据与连接吃 loader 已注入的 DB_*/JDCLOUD_OSS_* 环境变量(**OSS 未配置时脚本空转跳过**)。
+supervisord 等 data-init 完成后先睡满一个 `MYSQL_BACKUP_INTERVAL_SECONDS`(默认 86400)
+再进入「备份→睡」循环(空库基线教训见 §7 坑 #16)。
+手动触发(重建/重启前想先保一份;数据层实例「终端」直接执行即可):`/app/bin/mysql-backup-oss.sh`。
+
+**首启自动恢复**:数据层 data-init 首启分支在建完库/号之后调 `mysql-restore-oss.sh` ——
+OSS 桶 `mysql-backup/` 里有备份就拉最新一份灌入(dump 携 `alembic_version`,控制面随后的
+upgrade-db 负责升到当前 schema),没有就当全新初始化。触发条件 = 首启 marker 不存在,即
+**仅全新实例/未挂卷重建**时执行;挂了 `/app-data` 持久卷的重启与重建不会触发,
+**不会把库回滚到上一备份**。失败时 data-init 非零、marker 不落 → 下次启动自动重灌
+(dump 表条自带 DROP TABLE,重复灌幂等)。
+⚠ 配套约束:备份里供应商凭据等加密字段用**产出备份那次部署的密钥**加密,恢复时必须沿用
+同一批 `SECRET_KEY` 等值,否则数据在、凭据全失效。
+手动强制恢复现库:数据层实例终端 `/app/bin/mysql-restore-oss.sh`(全库覆盖,慎用)。
 
 **不备份的**:weaviate 向量(源文档在 OSS,丢了按文档全量 re-embed 重建)、
 redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/data/agent-apps`
@@ -406,10 +455,12 @@ redis(仅队列/缓存/心跳,丢了最多损失在途 Celery 任务)、node `/d
 | 资产 | 说明 |
 |---|---|
 | `agentforge-images` 仓(coding: auto-agent) | 任务一唯一源头:根 `Dockerfile`(基础镜像构建源)+ `manage.sh`(crane 搬运)+ `README.md`(网络定论/产物 digest 归档) |
-| 本仓 `docker/agent-forge/Dockerfile` | 控制面「镜像构建」入口;全家桶+代码薄层;剔除 claude-agent-sdk、不装 claude-code CLI |
+| 本仓 `docker/agent-forge/Dockerfile` | 控制面「镜像构建」入口;app 层(数据层已外置);剔除 claude-agent-sdk、不装 claude-code CLI |
+| 本仓 `docker/agent-data/Dockerfile` | 数据层「镜像构建」入口;mysqld+redis+weaviate+每日 OSS 备份;boto3 venv;不打包任何应用代码 |
 | 本仓 `docker/agent-node/Dockerfile` | 任务三:App Node 镜像(DinD);瘦镜像,无 web/数据层/SDK;运行期 pull runner(见 §5) |
 | 本仓 `docker/agent-node/agent-runner.Dockerfile` | 任务四(镜像构建):App 容器镜像(每 App 一个);venv 全量含 SDK + claude-code CLI |
-| `docker/agent-forge/` | console 编排资产:entrypoint(含配置文件 loader)/supervisord/各 start 脚本/bootstrap/nginx 模板/mysql.cnf(原 `docker/allinone/`) |
+| `docker/agent-forge/` | console 编排资产:entrypoint(含配置文件 loader)/supervisord/各 start 脚本/bootstrap/nginx 模板 |
+| `docker/agent-data/` | 数据层编排资产:entrypoint/mysql-init/data-init/start-redis/start-weaviate/mysql-backup-oss/mysql-restore-oss/mysql.cnf |
 | `docker/agent-node/` | node 编排资产:entrypoint.dind.sh(同款 loader)/dind-supervisord.conf/import-runner.sh(运行期 pull runner)/wait-runner.sh/health-server.py + systemd 形态参考文件 |
 | `docker/docker-compose.platform.yaml` | 备选:自有机器 compose 部署(数据层外置;镜像 env 默认值被 compose env 覆盖,内嵌数据层空转不干扰) |
 | Harbor `ddks-web-infra` | ddks-alarm-base(任务一)、weaviate、dify-plugin-daemon(依赖资产) + 任务二/三/四 ddks-alarm 产物 |
