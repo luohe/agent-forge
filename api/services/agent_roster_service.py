@@ -54,6 +54,16 @@ class RosterAgentNotFoundError(Exception):
     """
 
 
+class AgentNameConflictError(Exception):
+    """Raised when a rename collides with another active roster agent in the tenant.
+
+    The ``agents`` table carries a ``(tenant_id, roster_unique_name)`` unique
+    constraint (roster_unique_name is computed from name for active roster
+    agents), so a duplicate name would otherwise surface as an opaque
+    IntegrityError on commit.
+    """
+
+
 def _roster_conditions(tenant_id: str) -> list:
     return [
         Agent.tenant_id == tenant_id,
@@ -121,6 +131,68 @@ def resolve_runtime_app(*, session: Session, tenant_id: str, agent_id: str) -> A
             App.mode == AppMode.AGENT,
         )
     ).one_or_none()
+
+
+def update_agent(
+    *,
+    session: Session,
+    tenant_id: str,
+    agent_id: str,
+    name: str,
+    description: str | None,
+    role: str | None,
+    account_id: str,
+) -> Agent:
+    """Update a roster agent's name/description/role and sync the backing App.
+
+    The runtime node is intentionally not editable here: it is a deployment-time
+    placement decision reserved for the node-placement flow, not a rename of the
+    Agent identity. The ``node_id`` lives on the ``agent_app_node_bindings`` row
+    and is untouched by this path.
+
+    ``name`` is trimmed server-side and checked against the roster unique-name
+    constraint (collisions with other active roster agents raise
+    ``AgentNameConflictError``). The backing App's name/description are kept in
+    sync so the web-app share surfaces reflect the rename.
+    """
+    agent = session.scalars(
+        select(Agent).where(Agent.id == agent_id, *_roster_conditions(tenant_id)).with_for_update()
+    ).one_or_none()
+    if agent is None:
+        raise RosterAgentNotFoundError("agent not found")
+
+    new_name = name.strip()
+    if not new_name:
+        raise AgentNameConflictError("name must not be blank")
+
+    duplicate = session.scalar(
+        select(Agent.id).where(
+            Agent.tenant_id == tenant_id,
+            Agent.scope == AgentScope.ROSTER,
+            Agent.status == AgentStatus.ACTIVE,
+            Agent.name == new_name,
+            Agent.id != agent.id,
+        ).limit(1)
+    )
+    if duplicate is not None:
+        raise AgentNameConflictError("agent name already exists")
+
+    new_description = (description or "").strip()
+    new_role = (role or "").strip()
+    agent.name = new_name
+    agent.description = new_description
+    agent.role = new_role
+    agent.updated_by = account_id
+
+    if agent.app_id:
+        app = session.get(App, agent.app_id)
+        if app is not None and app.tenant_id == tenant_id:
+            app.name = new_name
+            app.description = new_description
+            app.updated_by = account_id
+
+    session.commit()
+    return agent
 
 
 _PROVIDER_CREDENTIAL_TYPES = frozenset({"provider", "provider_credential", "provider-credential"})

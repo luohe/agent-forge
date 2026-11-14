@@ -190,7 +190,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
       <div className={cn('py-2', expand && '-mx-1')}>
         <div
           className={cn(
-            'flex h-13 items-center rounded-xl py-1.5 pr-2 pl-1.5',
+            'flex items-center rounded-xl py-1.5 pr-2 pl-1.5',
             !expand && 'justify-center',
           )}
         >
@@ -206,7 +206,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
               />
             </span>
           </div>
-          <div className={cn('flex h-10 min-w-0 flex-1 items-center gap-2', !expand && 'hidden')}>
+          <div className={cn('flex min-w-0 flex-1 items-center gap-2', !expand && 'hidden')}>
             <div className="flex min-w-0 flex-1 flex-col justify-center">
               <div className="truncate system-md-semibold text-text-secondary">
                 {agent?.name ?? t(($) => $['agentDetail.title'])}
@@ -214,6 +214,11 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
               <div className="truncate system-2xs-medium-uppercase text-text-tertiary">
                 {agent?.role ?? t(($) => $['agentDetail.type'])}
               </div>
+              {agent?.description ? (
+                <div className="line-clamp-2 system-xs-regular text-text-tertiary">
+                  {agent.description}
+                </div>
+              ) : null}
             </div>
             {agent && expand && <AgentDetailSidebarActions agent={agent} />}
           </div>

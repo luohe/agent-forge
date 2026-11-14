@@ -16,6 +16,15 @@ export const zAgentAppCreatePayload = z.object({
 })
 
 /**
+ * AgentUpdatePayload
+ */
+export const zAgentUpdatePayload = z.object({
+  description: z.string().max(400).nullish(),
+  name: z.string().min(1).max(255),
+  role: z.string().max(255).nullish(),
+})
+
+/**
  * ComposerSavePayload
  */
 export const zComposerSavePayload = z.object({
@@ -296,6 +305,14 @@ export const zRosterAgentListResponse = z.object({
 })
 
 /**
+ * AgentNodeInfoResponse
+ */
+export const zAgentNodeInfoResponse = z.object({
+  display_name: z.string().nullish(),
+  node_id: z.string(),
+})
+
+/**
  * ComposerDraftResponse
  */
 export const zComposerDraftResponse = z.object({
@@ -387,6 +404,7 @@ export const zAgentAppDetailResponse = z.object({
   mode: z.string().optional().default('agent'),
   model_config: z.record(z.string(), z.unknown()).nullish(),
   name: z.string(),
+  node: zAgentNodeInfoResponse.nullish(),
   permission_keys: z.array(z.string()).optional(),
   role: z.string(),
   scope: z.string(),
@@ -1221,6 +1239,7 @@ export const zAgentAppDetailResponseWritable = z.object({
   mode: z.string().optional().default('agent'),
   model_config: z.record(z.string(), z.unknown()).nullish(),
   name: z.string(),
+  node: zAgentNodeInfoResponse.nullish(),
   permission_keys: z.array(z.string()).optional(),
   role: z.string(),
   scope: z.string(),
@@ -1275,6 +1294,17 @@ export const zGetAgentByAgentIdPath = z.object({
  * Roster agent retrieved
  */
 export const zGetAgentByAgentIdResponse = zAgentAppDetailResponse
+
+export const zPatchAgentByAgentIdBody = zAgentUpdatePayload
+
+export const zPatchAgentByAgentIdPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent updated
+ */
+export const zPatchAgentByAgentIdResponse = zAgentAppDetailResponse
 
 export const zGetAgentByAgentIdComposerPath = z.object({
   agent_id: z.uuid(),

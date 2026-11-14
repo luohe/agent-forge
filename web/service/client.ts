@@ -560,6 +560,26 @@ export const consoleQuery: RouterUtils<typeof consoleClient> = createTanstackQue
               },
             },
           },
+          patch: {
+            mutationOptions: {
+              onSuccess: (_updatedAgent, variables, _onMutateResult, context) => {
+                // Identity (name/description/role) drives both the roster list and
+                // the detail sidebar, so refresh both.
+                context.client.invalidateQueries({
+                  queryKey: consoleQuery.agent.get.key(),
+                })
+                context.client.invalidateQueries({
+                  queryKey: consoleQuery.agent.byAgentId.get.queryKey({
+                    input: {
+                      params: {
+                        agent_id: variables.params.agent_id,
+                      },
+                    },
+                  }),
+                })
+              },
+            },
+          },
         },
       },
       apiBasedExtension: {

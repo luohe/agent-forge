@@ -28,6 +28,7 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    AgentNameConflictHTTPError,
     AgentNodeRequiredHTTPError,
     ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
@@ -49,9 +50,11 @@ from fields.base import ResponseModel
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from libs.login import login_required
 from models import Account, App
+from models.agent_app_instance import AgentAppNodeBinding, Node
 from models.agent_config_entities import AgentSoulConfig
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    AgentNameConflictError,
     ModelCredentialUnavailableError,
     RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
@@ -62,6 +65,7 @@ from services.agent_roster_service import (
     publish_agent,
     resolve_runtime_app,
     save_composer,
+    update_agent,
 )
 from services.app_service import AppService, CreateAppParams
 from services.enterprise import rbac_service as enterprise_rbac_service
@@ -106,11 +110,35 @@ class AgentAppCreatePayload(BaseModel):
     node_id: str | None = Field(default=None, description="Selected Agent node id", max_length=255)
 
 
+class AgentUpdatePayload(BaseModel):
+    # Name/description/role are the editable identity fields. The runtime node is
+    # deliberately absent: it is a deployment-time placement decision, not a
+    # rename, and is read-only on the detail page (see the `node` response field).
+    name: str = Field(..., min_length=1, max_length=255, description="Agent name")
+    description: str | None = Field(default=None, description="Agent description (max 400 chars)", max_length=400)
+    role: str | None = Field(default=None, description="Agent role", max_length=255)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
 class ComposerSavePayload(BaseModel):
     # Keep the generated request contract compact; save_composer validates the
     # complete AgentSoulConfig and translates structural failures to business 422.
     agent_soul: dict[str, Any] = Field(..., description="Agent Soul configuration to persist")
     variant: Literal["agent_app"] = Field(default="agent_app", description="Composer variant")
+
+
+class AgentNodeInfoResponse(ResponseModel):
+    # Read-only view of the runtime node the Agent App is bound to. The edit flow
+    # shows it locked (name/description/role edit, node placement read-only).
+    node_id: str
+    display_name: str | None = None
 
 
 class RosterAgentResponse(ResponseModel):
@@ -157,6 +185,9 @@ class AgentAppDetailResponse(RosterAgentResponse):
     access_mode: str | None = None
     api_base_url: str | None = None
     icon_url: str | None = None
+    # Runtime node the Agent App is bound to (read-only in the edit flow). None
+    # when the agent has no backing app or no node binding yet.
+    node: AgentNodeInfoResponse | None = None
     # Backing App.maintainer (owner account id) — the detail-page access-control
     # button uses it to resolve who may manage the web app's access policy.
     maintainer: str | None = None
@@ -217,10 +248,11 @@ class PublishResponse(ResponseModel):
     published: bool
 
 
-register_schema_models(console_ns, RosterAgentListQuery, AgentAppCreatePayload, ComposerSavePayload)
+register_schema_models(console_ns, RosterAgentListQuery, AgentAppCreatePayload, AgentUpdatePayload, ComposerSavePayload)
 register_response_schema_models(
     console_ns,
     RosterAgentResponse,
+    AgentNodeInfoResponse,
     AgentAppDetailResponse,
     RosterAgentListResponse,
     ComposerDraftResponse,
@@ -241,6 +273,7 @@ def _agent_detail_payload(
     payload["has_published_config"] = getattr(agent, "last_published_at", None) is not None
     payload["icon_url"] = build_icon_url(payload.get("icon_type"), payload.get("icon"))
     payload["permission_keys"] = permission_keys or []
+    payload["node"] = _agent_node_payload(agent, session=session)
 
     app = _backing_app(agent, session=session)
     payload["enable_api"] = bool(app and app.enable_api)
@@ -266,6 +299,27 @@ def _agent_site_payload(app: App | None, *, session: Session) -> dict[str, Any] 
     if site is None:
         return None
     return AppDetailSiteResponse.model_validate(site, from_attributes=True).model_dump(mode="json")
+
+
+def _agent_node_payload(agent: Any, *, session: Session) -> dict[str, Any] | None:
+    """Serialize the runtime node the Agent App is bound to (read-only view).
+
+    The binding row keys on ``app_id`` and holds ``node_id``; the ``nodes`` table
+    supplies the human-facing ``display_name``. An agent without a backing app or
+    a binding (pre-placement) yields None.
+    """
+    app_id = getattr(agent, "app_id", None)
+    if not app_id:
+        return None
+    binding = session.get(AgentAppNodeBinding, app_id)
+    if binding is None:
+        return None
+    node = session.get(Node, binding.node_id)
+    if node is not None:
+        display_name = node.display_name or node.node_id
+    else:
+        display_name = binding.node_id
+    return {"node_id": binding.node_id, "display_name": display_name}
 
 
 @console_ns.route("/agent")
@@ -390,6 +444,49 @@ class RosterAgentDetailApi(Resource):
             )
             if agent is None:
                 raise NotFound("Agent not found")
+            permission_keys: list[str] = []
+            if agent.app_id:
+                permission_keys = enterprise_rbac_service.RBACService.AppPermissions.batch_get(
+                    str(current_user.current_tenant_id),
+                    current_user.id,
+                    [str(agent.app_id)],
+                    session=session,
+                ).get(str(agent.app_id), [])
+            return _agent_detail_payload(agent, session=session, permission_keys=permission_keys), 200
+
+    @console_ns.doc("update_roster_agent")
+    @console_ns.doc(description="Update a roster agent's name, description, and role")
+    @console_ns.doc(params={"agent_id": "Agent ID"})
+    @console_ns.expect(console_ns.models[AgentUpdatePayload.__name__])
+    @console_ns.response(200, "Agent updated", console_ns.models[AgentAppDetailResponse.__name__])
+    @console_ns.response(404, "Agent not found")
+    @console_ns.response(409, "Agent name conflict")
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_EDIT)
+    @edit_permission_required
+    @with_current_user
+    def patch(self, current_user: Account, agent_id: UUID):
+        # Name/description/role are the editable identity fields; the runtime node
+        # is read-only (see the `node` field on the detail response) and is not
+        # touched here — it stays on the `agent_app_node_bindings` row.
+        payload = AgentUpdatePayload.model_validate(request.get_json() or {})
+        with session_factory.create_session() as session:
+            try:
+                agent = update_agent(
+                    session=session,
+                    tenant_id=current_user.current_tenant_id,
+                    agent_id=str(agent_id),
+                    name=payload.name,
+                    description=payload.description,
+                    role=payload.role,
+                    account_id=current_user.id,
+                )
+            except RosterAgentNotFoundError:
+                raise NotFound("Agent not found")
+            except AgentNameConflictError as exc:
+                raise AgentNameConflictHTTPError() from exc
             permission_keys: list[str] = []
             if agent.app_id:
                 permission_keys = enterprise_rbac_service.RBACService.AppPermissions.batch_get(

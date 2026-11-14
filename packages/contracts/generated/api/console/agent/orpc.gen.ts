@@ -37,6 +37,9 @@ import {
   zGetAgentByAgentIdResponse,
   zGetAgentQuery,
   zGetAgentResponse,
+  zPatchAgentByAgentIdBody,
+  zPatchAgentByAgentIdPath,
+  zPatchAgentByAgentIdResponse,
   zPostAgentBody,
   zPostAgentByAgentIdPreviewAttachmentsUploadsBody,
   zPostAgentByAgentIdPreviewAttachmentsUploadsPath,
@@ -653,9 +656,25 @@ export const get10 = oc
   .input(z.object({ params: zGetAgentByAgentIdPath }))
   .output(zGetAgentByAgentIdResponse)
 
+/**
+ * Update a roster agent's name, description, and role
+ */
+export const patch = oc
+  .route({
+    description: "Update a roster agent's name, description, and role",
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'patchAgentByAgentId',
+    path: '/agent/{agent_id}',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPatchAgentByAgentIdBody, params: zPatchAgentByAgentIdPath }))
+  .output(zPatchAgentByAgentIdResponse)
+
 export const byAgentId = {
   delete: delete3,
   get: get10,
+  patch,
   composer,
   preview,
   publish,

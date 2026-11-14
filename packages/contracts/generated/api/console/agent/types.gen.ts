@@ -51,6 +51,7 @@ export type AgentAppDetailResponse = {
     [key: string]: unknown
   } | null
   name: string
+  node?: AgentNodeInfoResponse | null
   permission_keys?: Array<string>
   role: string
   scope: string
@@ -67,6 +68,12 @@ export type AgentAppDetailResponse = {
   workflow?: {
     [key: string]: unknown
   } | null
+}
+
+export type AgentUpdatePayload = {
+  description?: string | null
+  name: string
+  role?: string | null
 }
 
 export type ComposerResponse = {
@@ -264,6 +271,11 @@ export type RosterAgentResponse = {
   status: string
   updated_at: number
   updated_by?: string | null
+}
+
+export type AgentNodeInfoResponse = {
+  display_name?: string | null
+  node_id: string
 }
 
 export type AppDetailSiteResponse = {
@@ -837,6 +849,7 @@ export type AgentAppDetailResponseWritable = {
     [key: string]: unknown
   } | null
   name: string
+  node?: AgentNodeInfoResponse | null
   permission_keys?: Array<string>
   role: string
   scope: string
@@ -955,6 +968,27 @@ export type GetAgentByAgentIdResponses = {
 }
 
 export type GetAgentByAgentIdResponse = GetAgentByAgentIdResponses[keyof GetAgentByAgentIdResponses]
+
+export type PatchAgentByAgentIdData = {
+  body: AgentUpdatePayload
+  path: {
+    agent_id: string
+  }
+  query?: never
+  url: '/agent/{agent_id}'
+}
+
+export type PatchAgentByAgentIdErrors = {
+  404: unknown
+  409: unknown
+}
+
+export type PatchAgentByAgentIdResponses = {
+  200: AgentAppDetailResponse
+}
+
+export type PatchAgentByAgentIdResponse =
+  PatchAgentByAgentIdResponses[keyof PatchAgentByAgentIdResponses]
 
 export type GetAgentByAgentIdComposerData = {
   body?: never

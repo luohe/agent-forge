@@ -12,11 +12,13 @@ from controllers.common.errors import InvalidArgumentError
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AgentConfigNotReadyHTTPError,
+    AgentNameConflictHTTPError,
     AgentNodeRequiredHTTPError,
     ModelCredentialUnavailableHTTPError,
     UnsupportedRuntimeConfigHTTPError,
 )
 from controllers.console.agent.roster import (
+    AgentUpdatePayload,
     ComposerSavePayload,
     RosterAgentComposerApi,
     RosterAgentDetailApi,
@@ -27,6 +29,7 @@ from models.agent import Agent, AgentIconType, AgentScope, AgentSource, AgentSta
 from models.model import App
 from services.agent_roster_service import (
     AgentConfigNotReadyError,
+    AgentNameConflictError,
     ModelCredentialUnavailableError,
     RosterAgentNotFoundError,
     UnsupportedRuntimeConfigError,
@@ -261,13 +264,20 @@ def test_agent_detail_payload_uses_backing_app_api_access() -> None:
         site_with_session=Mock(return_value=None),
     )
     session = Mock()
-    session.get.return_value = backing_app
+
+    def _get(model, _key):
+        # Only the App lookup resolves; the node-binding lookup has no row.
+        if model is App:
+            return backing_app
+        return None
+
+    session.get.side_effect = _get
 
     payload = _agent_detail_payload(agent, session=session)
 
     assert payload["enable_api"] is False
     assert payload["api_base_url"] == "https://service.example.test/v1"
-    session.get.assert_called_once_with(App, agent.app_id)
+    session.get.assert_any_call(App, agent.app_id)
 
 
 def test_agent_detail_payload_marks_ever_published_agents() -> None:
@@ -724,3 +734,78 @@ def test_post_publish_skips_provision_when_app_unresolved(app: Flask, monkeypatc
 
     assert status == 200
     delay.assert_not_called()
+
+
+# --- PATCH endpoint: edit name/description/role, node stays read-only ---------
+
+
+def test_patch_agent_updates_identity_and_returns_detail(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    updated_agent = _make_roster_agent()
+    update = Mock(return_value=updated_agent)
+    monkeypatch.setattr("controllers.console.agent.roster.update_agent", update)
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.enterprise_rbac_service.RBACService.AppPermissions.batch_get",
+        Mock(return_value={updated_agent.app_id: ["edit"]}),
+    )
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+    payload = {"name": "New Name", "description": "New desc", "role": "researcher"}
+
+    with app.test_request_context(
+        "/agent/00000000-0000-0000-0000-000000000001", method="PATCH", json=payload
+    ):
+        body, status = unwrap(api.patch)(
+            api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001"
+        )
+
+    assert status == 200
+    assert body["id"] == updated_agent.id
+    assert body["name"] == "Research Bot"
+    assert update.call_args.kwargs["tenant_id"] == "tenant-a"
+    assert update.call_args.kwargs["account_id"] == "acc-1"
+    assert update.call_args.kwargs["name"] == "New Name"
+    assert update.call_args.kwargs["description"] == "New desc"
+    assert update.call_args.kwargs["role"] == "researcher"
+
+
+def test_patch_agent_name_conflict_returns_409(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.update_agent",
+        Mock(side_effect=AgentNameConflictError("agent name already exists")),
+    )
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context(
+        "/agent/00000000-0000-0000-0000-000000000001", method="PATCH", json={"name": "taken"}
+    ):
+        with pytest.raises(AgentNameConflictHTTPError) as exc_info:
+            unwrap(api.patch)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+    assert exc_info.value.code == 409
+    assert exc_info.value.error_code == "agent_name_conflict"
+
+
+def test_patch_agent_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "controllers.console.agent.roster.update_agent",
+        Mock(side_effect=RosterAgentNotFoundError("agent not found")),
+    )
+    api = RosterAgentDetailApi()
+    current_user = Mock(id="acc-1", current_tenant_id="tenant-a")
+
+    with app.test_request_context(
+        "/agent/00000000-0000-0000-0000-000000000001", method="PATCH", json={"name": "x"}
+    ):
+        with pytest.raises(NotFound):
+            unwrap(api.patch)(api, current_user=current_user, agent_id="00000000-0000-0000-0000-000000000001")
+
+
+def test_update_payload_rejects_blank_name() -> None:
+    with pytest.raises(ValidationError):
+        AgentUpdatePayload.model_validate({"name": "   "})
+
+
+def test_update_payload_trims_name() -> None:
+    payload = AgentUpdatePayload.model_validate({"name": "  New Name  "})
+    assert payload.name == "New Name"

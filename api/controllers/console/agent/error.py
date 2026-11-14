@@ -19,6 +19,12 @@ class AgentNodeNotAvailableHTTPError(BaseHTTPException):
     code = 409
 
 
+class AgentNameConflictHTTPError(BaseHTTPException):
+    error_code = "agent_name_conflict"
+    description = "An agent with this name already exists in this workspace."
+    code = 409
+
+
 class AgentModeNotSupportedHereHTTPError(BaseHTTPException):
     error_code = "agent_mode_not_supported_here"
     description = "Agent apps must be created via POST /console/api/agent with an explicit node_id."

@@ -9,6 +9,7 @@ from core.agent_sdk.node.model_proxy.provider_capabilities import BUILTIN_PROVID
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
 from models.enums import PermissionEnum
+from models.model import App
 from models.model_config import ModelConfig
 from models.provider import Provider, ProviderCredential, ProviderModel, ProviderModelCredential, ProviderType
 from services import agent_roster_service
@@ -1048,5 +1049,122 @@ def test_publish_agent_missing_agent_raises_not_found(monkeypatch: pytest.Monkey
             session=sqlite_session,
             tenant_id="tenant-1",
             agent_id="00000000-0000-0000-0000-000000000001",
+            account_id="account-1",
+        )
+
+
+# --- update_agent: editable identity fields (name/description/role) ----------
+
+
+def test_update_agent_updates_identity_and_syncs_backing_app(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "old name")
+
+    updated = agent_roster_service.update_agent(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        name="  new name  ",
+        description="  A fresh description  ",
+        role="  Researcher  ",
+        account_id="account-2",
+    )
+
+    assert updated.name == "new name"
+    assert updated.description == "A fresh description"
+    assert updated.role == "Researcher"
+    assert updated.updated_by == "account-2"
+    # The backing App's name/description stay in sync so web-app share surfaces
+    # reflect the rename.
+    app = sqlite_session.get(App, agent.app_id)
+    assert app.name == "new name"
+    assert app.description == "A fresh description"
+
+
+def test_update_agent_allows_clearing_description_and_role(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "keep name")
+
+    updated = agent_roster_service.update_agent(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        name="keep name",
+        description=None,
+        role="",
+        account_id="account-1",
+    )
+
+    assert updated.description == ""
+    assert updated.role == ""
+
+
+def test_update_agent_rejects_duplicate_name(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    _create_agent_app(sqlite_session, "tenant-1", "taken")
+    agent = _create_agent_app(sqlite_session, "tenant-1", "renamable")
+
+    with pytest.raises(agent_roster_service.AgentNameConflictError):
+        agent_roster_service.update_agent(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            name="taken",
+            description=None,
+            role=None,
+            account_id="account-1",
+        )
+
+
+def test_update_agent_rejects_blank_name(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+
+    with pytest.raises(agent_roster_service.AgentNameConflictError):
+        agent_roster_service.update_agent(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            name="   ",
+            description=None,
+            role=None,
+            account_id="account-1",
+        )
+
+
+def test_update_agent_keeps_name_when_unchanged(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    # Renaming an agent to its own current name must not trip the uniqueness check.
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "same")
+
+    updated = agent_roster_service.update_agent(
+        session=sqlite_session,
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        name="same",
+        description="d",
+        role="r",
+        account_id="account-1",
+    )
+
+    assert updated.name == "same"
+
+
+def test_update_agent_cross_tenant_raises_not_found(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    _disable_create_app_external_side_effects(monkeypatch)
+    agent = _create_agent_app(sqlite_session, "tenant-1", "a")
+
+    with pytest.raises(agent_roster_service.RosterAgentNotFoundError):
+        agent_roster_service.update_agent(
+            session=sqlite_session,
+            tenant_id="tenant-2",
+            agent_id=agent.id,
+            name="b",
+            description=None,
+            role=None,
             account_id="account-1",
         )

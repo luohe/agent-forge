@@ -10,12 +10,12 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAgentDialog } from '@/features/agent-v2/roster/components/delete-agent-dialog'
+import { EditAgentDialog } from '@/features/agent-v2/roster/components/edit-agent-dialog'
 
-type AgentDetailSidebarActionAgent = Pick<AgentAppDetailResponse, 'app_id' | 'id' | 'name'>
-
-export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebarActionAgent }) {
+export function AgentDetailSidebarActions({ agent }: { agent: AgentAppDetailResponse }) {
   const { t } = useTranslation('agentV2')
   const { t: tCommon } = useTranslation('common')
+  const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 
   return (
@@ -28,6 +28,10 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           <span aria-hidden className="i-ri-more-fill size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent placement="bottom-end" sideOffset={4} popupClassName="w-40">
+          <DropdownMenuItem className="gap-2" onClick={() => setIsEditOpen(true)}>
+            <span aria-hidden className="i-ri-edit-line size-4 shrink-0" />
+            <span>{tCommon(($) => $['operation.edit'])}</span>
+          </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             className="gap-2"
@@ -38,6 +42,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <EditAgentDialog agent={agent} open={isEditOpen} onOpenChange={setIsEditOpen} />
       <DeleteAgentDialog
         agentId={agent.id}
         agentName={agent.name}
