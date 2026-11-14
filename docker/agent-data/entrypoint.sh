@@ -9,6 +9,10 @@ set -e
 # 「环境变量未设置」的键 → 优先级:行云 env KV > 配置文件 > 下文默认。
 . /app/bin/load-env-file.sh
 
+# 数据目录根(平台分配的工作区根路径;默认 /export/app-data,行云配置文件/环境变量可覆盖,
+# 各程序所有数据/日志/标记统一铺在该根下,不直接散落工作区)
+export APP_DATA_DIR=${APP_DATA_DIR:-/export/app-data}
+
 # 数据层三把密钥:与控制面「连接凭据」同值共享(控制面按同样值连接本容器)。
 # 不自动生成:若本容器自行随机,控制面无从得知密码 → 无法连接。故缺一即启动失败,
 # 强制两侧配置文件(docker/agent-data/.env.example 与 docker/agent-forge/.env.example)
@@ -29,7 +33,7 @@ export DB_PLUGIN_DATABASE=${DB_PLUGIN_DATABASE:-dify_plugin}
 export REDIS_PORT=${REDIS_PORT:-6379}
 
 # 向量库(weaviate 内嵌;env 命名与 start-weaviate.sh / 控制面 api 侧 WEAVIATE_* 对齐)
-export WEAVIATE_PERSISTENCE_DATA_PATH=${WEAVIATE_PERSISTENCE_DATA_PATH:-/app-data/weaviate}
+export WEAVIATE_PERSISTENCE_DATA_PATH=${WEAVIATE_PERSISTENCE_DATA_PATH:-${APP_DATA_DIR}/weaviate}
 export WEAVIATE_QUERY_DEFAULTS_LIMIT=${WEAVIATE_QUERY_DEFAULTS_LIMIT:-25}
 export WEAVIATE_AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=${WEAVIATE_AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED:-false}
 export WEAVIATE_DEFAULT_VECTORIZER_MODULE=${WEAVIATE_DEFAULT_VECTORIZER_MODULE:-none}
@@ -41,10 +45,10 @@ export WEAVIATE_DISABLE_TELEMETRY=${WEAVIATE_DISABLE_TELEMETRY:-false}
 export WEAVIATE_PORT=${WEAVIATE_PORT:-8080}
 
 # 数据目录属主(mysqld 以 mysql、redis/weaviate 以 dify 跑;bind mount 进来可能是 root)
-mkdir -p /app-data/mysql /app-data/redis /app-data/weaviate /app-data/logs
-chown -R mysql:mysql /app-data/mysql 2>/dev/null || true
-chown -R dify:dify /app-data/redis /app-data/weaviate 2>/dev/null || true
-chmod 777 /app-data/logs
+mkdir -p "${APP_DATA_DIR}"/mysql "${APP_DATA_DIR}"/redis "${APP_DATA_DIR}"/weaviate "${APP_DATA_DIR}"/logs
+chown -R mysql:mysql "${APP_DATA_DIR}"/mysql 2>/dev/null || true
+chown -R dify:dify "${APP_DATA_DIR}"/redis "${APP_DATA_DIR}"/weaviate 2>/dev/null || true
+chmod 777 "${APP_DATA_DIR}"/logs
 
 # 平台终端通道:生成缺失的 sshd host key(幂等)
 ssh-keygen -A >/dev/null 2>&1 || true

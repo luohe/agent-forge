@@ -161,6 +161,9 @@ uv python install 的 github release 下载链通;**npm 链路已切内网 regis
 内含:mysqld(3306)+redis(6379)+weaviate(8080/50051)+sshd+每日 MySQL→OSS 备份,
 以及独立 boto3 venv(`/opt/oss-tools/venv`,备份/恢复脚本用,见 §8)。产物单独命名,
 与控制面 APP_IMAGE 分开选镜像部署。
+数据全部落 **数据目录根 `APP_DATA_DIR`(默认 `/export/app-data`,平台工作区;行云配置文件可覆盖)**,
+mysql/redis/weaviate/日志/就绪标记统一铺其下。健康检查另配:**URL 检查 `/health`(:80,
+全数据服务就绪后才开始监听,转绿=数据层真正就绪;启动延迟 ≥180s,见 §7.4 坑 #4)**。
 
 ---
 
@@ -257,7 +260,7 @@ NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 控制面持久卷挂载:`/app-data`(plugin_daemon 数据 + 日志 + 自动生成的 3 个密钥
 SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY)和 `/app/api/storage`(上传文件,
 api 内默认 OPENDAL_FS_ROOT=storage)。MySQL/Redis/Weaviate 数据已移到数据层 agent-data
-的 `/app-data`(数据层实例另挂自己的持久卷,不挂 = 数据层每次重建全新初始化成空系统)。
+的数据目录根 `APP_DATA_DIR`(默认 `/export/app-data`,持久卷挂这个根;不挂 = 数据层每次重建全新初始化成空系统)。
 控制面不挂 `/app-data` = 换实例重建后自动生成的 3 个密钥变化(登录态/加密数据失效),
 但业务数据在数据层不受影响。
 
@@ -283,8 +286,9 @@ node 侧 db-decouple 后不配存储。
 OSS 接不了的运行态(继续本地卷):MySQL/Weaviate 数据、node `/data/agent-apps`
 (App 工作区与 Claude transcript,runner 容器 bind-mount 需 POSIX)、`/var/lib/docker`。
 
-✅ 完成标准:先部署数据层 agent-data(日志出现 `[data-init] done`),再部署控制面;
-2~3 分钟后健康检查转绿;控制面实例「终端」里 `ps aux` 能看到
+✅ 完成标准:先部署数据层 agent-data(日志出现 `[data-init] done`,其 `/health` 转绿 =
+建库建号+OSS 恢复+redis/weaviate 全就绪),再部署控制面;
+2~3 分钟后控制面健康检查转绿;控制面实例「终端」里 `ps aux` 能看到
 api/web/worker/beat/plugin_daemon/nginx/supervisord(不含 mysqld/redis/weaviate,那些在
 数据层实例);日志出现 `[bootstrap] done`。
 实例排障通道:实例行操作 = 目录 / 日志 / 终端。
@@ -385,7 +389,7 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 1. **构建任务有先后,触发频率不同**:任务二(控制面)/任务三(node)/任务四(runner)/数据层(§3.1)各按需重跑;系统依赖(apt 包)变化直接改对应 Dockerfile 的内联 install 并重跑该任务;claude-code/weaviate/plugin_daemon 升级重跑任务二;日常业务发版只重跑任务二+重新部署。
 2. **FROM 与平台表单一致性**:四个应用 Dockerfile 已把 FROM **写死**为系统镜像 `ubuntu22-python3.12-node22-nginx`(不再用 ARG BASE_IMAGE 占位)。若「镜像构建」表单仍有「基础镜像」字段且会覆盖 FROM,选「系统基础镜像 → ubuntu22-python3.12-node22-nginx」;若表单只认写死 FROM,该字段可忽略。切勿再选已废弃的自定义底座 ddks-alarm-base。uv/git/g++ 等已由各 Dockerfile 阶段内联自装(apt 源先切 mirrors.jd.com),不依赖任何自定义底座。
 3. **构建机网络定论(2026-11-08 实测,取代旧版猜测)**:docker.io 系全死(buildkitd 直拉也超时),依赖镜像必须 Harbor 化;pypi/github/Azure blob 官方源直连全通,默认走官方源;**npm 已统一切换内网源 `registry.m.jd.com`**(仓根 `.npmrc` + Dockerfile `NPM_CONFIG_REGISTRY` 同口径),不再依赖 npmjs 外网慢链路;**构建机 base 镜像 corepack=0.16.0 老版本不认识 `COREPACK_NPM_REGISTRY`(0.20+ 才支持)→ 已彻底绕开 corepack,webbuild 直接 `npm install -g pnpm@11.17.0` 与 package.json packageManager 同版**(第八轮实锤);**pnpm 11 供应链 policy(pnpm-workspace.yaml 的 `minimumReleaseAge`/`trustPolicy`/`resolutionMode=time-based`)cold install 时要读 npm metadata 逐版本 `time` 字段,京东内网源把该字段裁掉报 `TRUST_DOWNGRADE` → freeze 装时已加 `--trust-lockfile` 直接信任仓内已提交的 lockfile**(第九轮实锤);`mirrors.jd.com/npm` 因 Nexus 后端机名泄露不可当 registry;`uv install.sh` 内部走 github 曾 504,基础镜像里 uv 一律 pip3 安装;本机 Docker Desktop 缺 JD 企业根 CA,推 Harbor 用 crane 通道。**devEngines.runtime 触发 pnpm 拉 node 二进制时默认走 nodejs.org,构建机连通性抽奖(2026-11-09 两度 ETIMEDOUT)→ 已在 webbuild 阶段容器内 `.npmrc` 写入 `node-mirror:release=https://npm.m.jd.com/mirrors/node/`(目录结构与 nodejs.org/download/release 同构,tarball+SHASUMS 实测 200),engines 门禁语义保留**。
-4. **首启耗时不可压缩**:数据层 mysql `--initialize-insecure`(agent-data 实例)+ 控制面 migration 各约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。
+4. **首启耗时不可压缩**:数据层 mysql `--initialize-insecure`(agent-data 实例)+ 控制面 migration 各约 1~3 分钟;健康检查启动延迟小于它会误判失败循环重启。数据层健康端点与之配套:`/app/bin/health-server.py` 等 `.data-init-ok` 落地 + redis/weaviate 可连后**才** bind :80/health(supervisord [program:health] 托管,就绪判据是静态的,语义=「启动完成」而非持续 liveness,与控制面 nginx :80/health 同路径但语义不同)。
 5. **密钥不回看**:DB_PASSWORD/REDIS_PASSWORD/WEAVIATE_API_KEY 三把现已**必须**显式配置(数据层外置后不再自动生成,缺一启动失败);仅 SECRET_KEY/PLUGIN_DAEMON_KEY/PLUGIN_DIFY_INNER_API_KEY 仍由 `/app-data/.secrets` 自动生成(有持久卷时跨重建保持,无卷则换实例变化,登录态/加密数据失效)。数据层 agent-data 容器数=1 是硬约束(单 MySQL/Redis/Weaviate);控制面也先按 1 跑。
 6. **App Node 回连端口裸奔依赖安全组**:6379(数据层 redis)/5002(控制面 plugin_daemon)必须只放行 App Node 机器;3306/8080/50051 只放行控制面实例;node 另经 :80 调 console `/console/api/agent-nodes/*`(CONTROL_TOKEN 鉴权),该面与 web 同源不宜只对 node 缩白名单,靠 token 强度兜底。生产不可接受此形态。
 7. **plugin_daemon 装插件 PyPI 包需外网/内网 pypi 镜像**:构建期已 `uv python install 3.12` 预置解释器,个别插件额外依赖失败时按其日志处理。
@@ -420,14 +424,14 @@ supervisord 等 data-init 完成后先睡满一个 `MYSQL_BACKUP_INTERVAL_SECOND
 再进入「备份→睡」循环(空库基线教训见 §7 坑 #16)。
 手动触发(重建/重启前想先保一份;数据层实例「终端」直接执行即可):`/app/bin/mysql-backup-oss.sh`。
 
-**备份状态核查**:数据层实例 `cat /app-data/.last-backup-status` → `OK <UTC>` = 最近一次成功;
-`FAIL <UTC> rc=N` = 失败(原因看 `/app-data/logs/mysql-backup.log`)。当前为「可查不可告」,
+**备份状态核查**:数据层实例 `cat ${APP_DATA_DIR:-/export/app-data}/.last-backup-status` → `OK <UTC>` = 最近一次成功;
+`FAIL <UTC> rc=N` = 失败(原因看 `${APP_DATA_DIR:-/export/app-data}/logs/mysql-backup.log`)。当前为「可查不可告」,
 主动告警(IM/邮件)待接入平台告警通道后补。
 
 **首启自动恢复**:数据层 data-init 首启分支在建完库/号之后调 `mysql-restore-oss.sh` ——
 OSS 桶 `mysql-backup/` 里有备份就拉最新一份灌入(dump 携 `alembic_version`,控制面随后的
 upgrade-db 负责升到当前 schema),没有就当全新初始化。触发条件 = 首启 marker 不存在,即
-**仅全新实例/未挂卷重建**时执行;挂了 `/app-data` 持久卷的重启与重建不会触发,
+**仅全新实例/未挂卷重建**时执行;挂了 `/export/app-data` 持久卷的重启与重建不会触发,
 **不会把库回滚到上一备份**。失败时 data-init 非零、marker 不落 → 下次启动自动重灌
 (dump 表条自带 DROP TABLE,重复灌幂等)。
 ⚠ 配套约束:备份里供应商凭据等加密字段用**产出备份那次部署的密钥**加密,恢复时必须沿用

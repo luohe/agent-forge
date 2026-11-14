@@ -5,7 +5,7 @@
 #
 # 调用点:data-init.sh 首启分支(建完用户/库之后)——
 #   dump 里的 alembic_version 随数据进入,控制面随后的 upgrade-db 自动把老 schema 升到当前。
-# 触发条件由 data-init 的首启 marker(/app-data/.mysql-app-ready)保证:
+# 触发条件由 data-init 的首启 marker(${APP_DATA_DIR}/.mysql-app-ready)保证:
 #   仅全新实例或空卷重建时执行;挂了持久卷的重启/重建不会进来(不回滚数据)。
 # 幂等:dump 每条表都带 DROP TABLE IF EXISTS,失败重灌安全;失败时本脚本非零退出
 #   且 marker 未落 → 下次启动重试,直到成功为止。

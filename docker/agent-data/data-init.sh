@@ -6,7 +6,8 @@
 set -e
 
 SOCK=/var/run/mysqld/mysqld.sock
-MARKER=/app-data/.data-init-ok
+APP_DATA_DIR="${APP_DATA_DIR:-/export/app-data}"
+MARKER="${APP_DATA_DIR}/.data-init-ok"
 
 echo "[data-init] waiting for mysqld"
 for _ in $(seq 1 150); do
@@ -19,7 +20,7 @@ DBP="${DB_PASSWORD:?DB_PASSWORD must be set (与控制面同值,entrypoint 已�
 APP_USER="${DB_USERNAME:-dify}"
 
 # 首启:root 仍是 initialize-insecure 的空密码,做账号与库初始化
-if [[ ! -f /app-data/.mysql-app-ready ]]; then
+if [[ ! -f "${APP_DATA_DIR}/.mysql-app-ready" ]]; then
   echo "[data-init] first boot: create user/databases"
   mysql --socket="$SOCK" -uroot <<SQL
 ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '${DBP}';
@@ -34,7 +35,7 @@ SQL
   # (dump 携 alembic_version,控制面随后的 upgrade-db 负责把老 schema 升到当前);
   # 失败即 data-init 非零退出、marker 不落 → 下次启动重试,不会半数据假装成功
   /app/bin/mysql-restore-oss.sh
-  touch /app-data/.mysql-app-ready
+  touch "${APP_DATA_DIR}/.mysql-app-ready"
 fi
 
 # 幂等兜底(用户中途手动清库/清号等场景):用 root@socket(与首启同源、最强本地权限),

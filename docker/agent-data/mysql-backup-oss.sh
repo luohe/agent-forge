@@ -8,10 +8,11 @@
 # - 被 supervisord [program:mysql-backup] 每日循环拉起;也可实例终端手动跑一次验证
 set -euo pipefail
 
-# 备份状态落盘 /app-data/.last-backup-status(OK/FAIL + UTC 时间戳):供运维一键核查
+# 备份状态落盘 ${APP_DATA_DIR}/.last-backup-status(OK/FAIL + UTC 时间戳):供运维一键核查
 # 每日备份是否在跑(否则失败只沉在日志里);主动告警通道另议(见 runbook §8)。
 # EXIT trap 读 $?,覆盖 set -e 中途失败与显式 exit 1;成功(rc=0)写 OK。
-STATUS_FILE=/app-data/.last-backup-status
+APP_DATA_DIR="${APP_DATA_DIR:-/export/app-data}"
+STATUS_FILE="${APP_DATA_DIR}/.last-backup-status"
 on_backup_exit() {
   local rc=$?
   if [ "$rc" = 0 ]; then
