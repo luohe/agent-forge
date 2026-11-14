@@ -101,21 +101,9 @@ class JDCloudOSSStorage(BaseStorage):
 
     @override
     def delete(self, filename: str):
+        # 桶侧已授 s3:DeleteObject(runbook §7.14 收口),直接删除,失败即向上抛不再降级。
         key = self.__wrapper_folder_filename(filename)
-        try:
-            self.client.delete_object(Bucket=self.bucket_name, Key=key)
-        except ClientError as ex:
-            # 独享桶 agent-forge 授权只有读/写,DeleteObject 一律 403(2026-11-09 实测)。
-            # 降级为告警并视为删除成功,保证删文件/重建索引/知识库清理等业务链路不报错;
-            # 孤儿对象留在桶内(对象按 privkeys/、mysql-backup/ 等目录自组织),桶侧补权后
-            # 按目录批量清理即可。
-            # ⚠ 临时兜底:桶侧补授 s3:DeleteObject 后应回滚本分支(退出条件见 runbook §7.14)。
-            err = ex.response.get("Error", {})
-            status = ex.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-            if err.get("Code") == "AccessDenied" or status == 403:
-                logger.warning("jdcloud-oss delete 被拒(AccessDenied),降级跳过: %s", key)
-                return
-            raise
+        self.client.delete_object(Bucket=self.bucket_name, Key=key)
 
     @override
     def generate_presigned_url(

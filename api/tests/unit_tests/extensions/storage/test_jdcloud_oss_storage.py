@@ -78,3 +78,11 @@ def test_exists_returns_false_on_head_failure() -> None:
     storage.client.head_object.side_effect = ClientError({"Error": {"Code": "404"}}, "HeadObject")
 
     assert storage.exists("missing.png") is False
+
+
+def test_delete_delegates_to_client() -> None:
+    storage = _build_storage(folder="app-data")
+
+    storage.delete("a.png")
+
+    storage.client.delete_object.assert_called_once_with(Bucket="test-bucket", Key="app-data/a.png")
