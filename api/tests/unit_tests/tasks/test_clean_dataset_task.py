@@ -226,8 +226,9 @@ class TestPipelineAndWorkflowDeletion:
         )
 
         # Assert - verify execute was called for delete operations
-        # 1 attachment JOIN query + 5 base deletes + 2 pipeline/workflow deletes = 8
-        assert mock_db_session.session.execute.call_count >= 8
+        # 1 attachment JOIN query + 5 base deletes + 1 pipeline delete = 7
+        # (Workflow 删除逻辑已随 636f587a 下线 workflow 数据表移除,故不再是 8)
+        assert mock_db_session.session.execute.call_count >= 7
 
     def test_clean_dataset_task_without_pipeline_id(
         self,
