@@ -32,10 +32,12 @@ done
 
 # Redis 就绪 + 认证(数据层外置后控制面跨机回连;与 MySQL 同口径 fail-fast)。
 # redis-cli PING 对错密码回 WRONGPASS(非 PONG),故 grep PONG 判成功而非看退出码。
+# ⚠ redis-cli 的 argv 是手工解析:-h/-p/-a 与值必须空格分开(2026-11-14 行云实测,
+# 连写报 "Unrecognized option ... '-h6.84.185.203'" 全灭;mysql 客户端连写可过,勿类推)。
 echo "[bootstrap] waiting for redis ${REDIS_HOST}:${REDIS_PORT}"
 for i in $(seq 1 150); do
-  redis-cli -h"${REDIS_HOST}" -p"${REDIS_PORT}" -a"${REDIS_PASSWORD}" --no-auth-warning PING 2>/dev/null | grep -q PONG && break
-  [ "$i" = 150 ] && { echo "[bootstrap] redis ${REDIS_HOST}:${REDIS_PORT} 未就绪或 REDIS_PASSWORD 与控制面/数据层不一致" >&2; exit 1; }
+  redis-cli -h "${REDIS_HOST}" -p "${REDIS_PORT}" -a "${REDIS_PASSWORD}" --no-auth-warning PING 2>/dev/null | grep -q PONG && break
+  [ "$i" = 150 ] && { echo "[bootstrap] redis ${REDIS_HOST}:${REDIS_PORT} 150 次探测未通过(最后一次原始输出如下);" >&2; redis-cli -h "${REDIS_HOST}" -p "${REDIS_PORT}" -a "${REDIS_PASSWORD}" --no-auth-warning PING >&2; exit 1; }
   sleep 1
 done
 
