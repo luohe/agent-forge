@@ -12,10 +12,19 @@ transport — a pure function over the application-layer contract.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, RootModel, field_validator
 
+from core.agent_sdk.application.session_management.contracts import (
+    AgentSessionCounts,
+    AgentSessionGroup,
+    AgentSessionPage,
+    AgentSessionSummary,
+    ClearArchivedResult,
+    NewGroupFromSessionResult,
+)
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent
 from fields.base import ResponseModel
 
@@ -40,6 +49,13 @@ class AgentMessagePayload(BaseModel):
         default_factory=list,
         max_length=5,
         description="Ordered unique temporary attachment upload identifiers.",
+    )
+    # First-message group placement: a group-scoped draft carries the target
+    # group id on its first send; the server re-validates it against the trusted
+    # scope. Absent → the row lands in Ungrouped (group_id=None).
+    group_id: str | None = Field(
+        default=None,
+        description="Optional group id for the first message of a group-scoped draft.",
     )
 
     @field_validator("upload_ids")
@@ -83,27 +99,10 @@ class AttachmentErrorResponse(ResponseModel):
     status: int
 
 
-class ConsoleSessionCreatedResponse(ResponseModel):
-    """Current Console create body. Web create still returns the wider summary."""
+class SessionCreatedResponse(ResponseModel):
+    """Draft-create body for both surfaces: a pre-allocated session id only."""
 
     session_id: str
-
-
-class SessionConfigIdentityResponse(ResponseModel):
-    role: str
-    source_kind: str
-    source_id: str
-    version: str
-    fingerprint: str
-
-
-class WebSessionCreatedResponse(ResponseModel):
-    """Current Web create body, including the runtime config identity."""
-
-    session_id: str
-    config_identity: SessionConfigIdentityResponse
-    title: str | None = None
-    status: str = "active"
 
 
 class AgentSessionListItemResponse(ResponseModel):
@@ -116,16 +115,6 @@ class AgentSessionListItemResponse(ResponseModel):
 
 class AgentSessionListResponse(RootModel[list[AgentSessionListItemResponse]]):
     root: list[AgentSessionListItemResponse]
-
-
-class ConsoleSessionDetailResponse(ResponseModel):
-    session_id: str
-    instance_status: str
-    messages: list[dict[str, Any]]
-
-
-class WebSessionDetailResponse(ConsoleSessionDetailResponse):
-    config_identity: SessionConfigIdentityResponse
 
 
 class SessionAcceptedResponse(ResponseModel):
@@ -184,3 +173,159 @@ def encode_session_event(event: RuntimeEvent) -> dict[str, Any]:
         }
     )
     return wire
+
+
+# ---------------------------------------------------------------------------
+# Session management wire shapes (接口契约 §3 / §6). ``revision`` is an opaque
+# string on the wire (the Catalog integer is a controller concern); datetimes
+# are RFC 3339 UTC strings.
+# ---------------------------------------------------------------------------
+
+
+def _iso_utc(value: datetime) -> str:
+    """Serialize a (naive) UTC datetime as RFC 3339."""
+    if value.tzinfo is None:
+        return value.isoformat() + "Z"
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class AgentSessionSummaryResponse(ResponseModel):
+    id: str
+    title: str
+    status: str
+    run_status: str
+    group_id: str | None = None
+    unread: bool = False
+    revision: str
+    last_activity_at: str
+    created_at: str
+    updated_at: str
+    archived_at: str | None = None
+    auto_archived: bool | None = None
+    transcript_status: str
+
+
+class AgentSessionCountsResponse(ResponseModel):
+    active_count: int = 0
+    ungrouped_count: int = 0
+    archived_count: int = 0
+
+
+class AgentSessionPageResponse(ResponseModel):
+    items: list[AgentSessionSummaryResponse]
+    next_cursor: str | None = None
+    has_more: bool = False
+    counts: AgentSessionCountsResponse
+
+
+class AgentSessionGroupResponse(ResponseModel):
+    id: str
+    name: str
+    revision: str
+    session_count: int
+    created_at: str
+    updated_at: str
+
+
+class AgentSessionGroupListResponse(ResponseModel):
+    items: list[AgentSessionGroupResponse]
+    counts: AgentSessionCountsResponse
+
+
+class ClearArchivedResultResponse(ResponseModel):
+    deleted: int
+    skipped_running: int
+
+
+class NewGroupFromSessionResponse(ResponseModel):
+    group: AgentSessionGroupResponse
+    session: AgentSessionSummaryResponse
+
+
+class AgentSessionDetailResponse(ResponseModel):
+    """Breaking detail shape (§6): ``{session_id, session, messages}``.
+
+    ``session`` is ``None`` for a draft (no Catalog row yet) — the transcript
+    is the sole message source and a draft has no messages either.
+    """
+
+    session_id: str
+    session: AgentSessionSummaryResponse | None = None
+    messages: list[dict[str, Any]]
+
+
+def agent_session_summary_to_wire(summary: AgentSessionSummary) -> AgentSessionSummaryResponse:
+    return AgentSessionSummaryResponse(
+        id=summary.id,
+        title=summary.title,
+        status=summary.status.value,
+        run_status=summary.run_status.value,
+        group_id=summary.group_id,
+        unread=summary.unread,
+        revision=str(summary.revision),
+        last_activity_at=_iso_utc(summary.last_activity_at),
+        created_at=_iso_utc(summary.created_at),
+        updated_at=_iso_utc(summary.updated_at),
+        archived_at=_iso_utc(summary.archived_at) if summary.archived_at is not None else None,
+        auto_archived=summary.auto_archived,
+        transcript_status=summary.transcript_status,
+    )
+
+
+def agent_session_counts_to_wire(counts: AgentSessionCounts) -> AgentSessionCountsResponse:
+    return AgentSessionCountsResponse(
+        active_count=counts.active_count,
+        ungrouped_count=counts.ungrouped_count,
+        archived_count=counts.archived_count,
+    )
+
+
+def agent_session_group_to_wire(group: AgentSessionGroup) -> AgentSessionGroupResponse:
+    return AgentSessionGroupResponse(
+        id=group.id,
+        name=group.name,
+        revision=str(group.revision),
+        session_count=group.session_count,
+        created_at=_iso_utc(group.created_at),
+        updated_at=_iso_utc(group.updated_at),
+    )
+
+
+def agent_session_page_to_wire(page: AgentSessionPage) -> AgentSessionPageResponse:
+    return AgentSessionPageResponse(
+        items=[agent_session_summary_to_wire(item) for item in page.items],
+        next_cursor=page.next_cursor,
+        has_more=page.has_more,
+        counts=agent_session_counts_to_wire(page.counts),
+    )
+
+
+def agent_session_group_list_to_wire(groups) -> AgentSessionGroupListResponse:
+    return AgentSessionGroupListResponse(
+        items=[agent_session_group_to_wire(group) for group in groups.items],
+        counts=agent_session_counts_to_wire(groups.counts),
+    )
+
+
+def clear_archived_to_wire(result: ClearArchivedResult) -> ClearArchivedResultResponse:
+    return ClearArchivedResultResponse(
+        deleted=result.deleted,
+        skipped_running=result.skipped_running,
+    )
+
+
+def new_group_from_session_to_wire(result: NewGroupFromSessionResult) -> NewGroupFromSessionResponse:
+    return NewGroupFromSessionResponse(
+        group=agent_session_group_to_wire(result.group),
+        session=agent_session_summary_to_wire(result.session),
+    )
+
+
+def agent_session_detail_to_wire(detail: dict[str, Any]) -> AgentSessionDetailResponse:
+    """Convert the service's ``{session_id, session|None, messages}`` to wire."""
+    session = detail.get("session")
+    return AgentSessionDetailResponse(
+        session_id=detail["session_id"],
+        session=agent_session_summary_to_wire(session) if session is not None else None,
+        messages=detail.get("messages") or [],
+    )

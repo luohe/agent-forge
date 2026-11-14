@@ -16,6 +16,7 @@ api = ExternalApi(
 web_ns = Namespace("web", description="Web application API operations", path="/")
 
 from . import (
+    agent_session_management,
     agent_sessions,
     agent_workspace,
     app,
@@ -32,6 +33,7 @@ from . import (
 api.add_namespace(web_ns)
 
 __all__ = [
+    "agent_session_management",
     "agent_sessions",
     "agent_workspace",
     "api",

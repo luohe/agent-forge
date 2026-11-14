@@ -1,6 +1,7 @@
 import { PASSPORT_HEADER_NAME, PUBLIC_API_PREFIX, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 
 vi.mock('@/service/webapp-auth', () => ({
+  getWebAppAccessToken: vi.fn(() => null),
   getWebAppPassport: vi.fn((code: string) => `passport-for-${code}`),
 }))
 
@@ -26,7 +27,7 @@ describe('createPublishedSessionTransport', () => {
     const transport = createPublishedSessionTransport('share-code-1')
     const result = await transport.createSession()
 
-    expect(result).toEqual({ sessionId: 'pub-1' })
+    expect(result).toEqual({ session_id: 'pub-1' })
     const request = fetchMock.mock.calls[0]![0] as unknown as Request
     expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions`)
     expect(request.method).toBe('POST')
@@ -92,16 +93,24 @@ describe('createPublishedSessionTransport', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('projects getSession status + messages from the published detail payload', async () => {
+  it('projects the breaking detail shape { session_id, session, messages } (no instance_status)', async () => {
     const { createPublishedSessionTransport } = await import('../session-transport')
     fetchMock.mockResolvedValueOnce(
-      okJson({ instance_status: 'ready', messages: [{ role: 'user', content: 'hi' }] }, 200),
+      okJson(
+        {
+          session_id: 'sess-9',
+          session: null,
+          messages: [{ role: 'user', content: 'hi' }],
+        },
+        200,
+      ),
     )
 
     const transport = createPublishedSessionTransport('share-code-1')
     const detail = await transport.getSession('sess-9')
 
-    expect(detail.instanceStatus).toBe('ready')
+    expect(detail.session_id).toBe('sess-9')
+    expect(detail.session).toBeNull()
     expect(detail.messages).toEqual([{ role: 'user', content: 'hi' }])
     const request = fetchMock.mock.calls[0]![0] as unknown as Request
     expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/sessions/sess-9`)

@@ -1234,6 +1234,28 @@ class CeleryScheduleTasksConfig(BaseSettings):
         default=7776000,
     )
 
+    # Agent Session Catalog maintenance (OFF by default; enable per environment)
+    ENABLE_AGENT_SESSION_AUTO_ARCHIVE_TASK: bool = Field(
+        description="Enable scheduled auto-archive of idle active Agent sessions",
+        default=False,
+    )
+    AGENT_SESSION_AUTO_ARCHIVE_IDLE_DAYS: int = Field(
+        description="Idle days after which an active Agent session is auto-archived",
+        default=14,
+    )
+    AGENT_SESSION_AUTO_ARCHIVE_BATCH_SIZE: int = Field(
+        description="Max Agent sessions to auto-archive per scope per pass",
+        default=100,
+    )
+    ENABLE_AGENT_SESSION_DELETING_RETRY_TASK: bool = Field(
+        description="Enable scheduled retry of Agent sessions stranded in the deleting state",
+        default=False,
+    )
+    AGENT_SESSION_DELETING_RETRY_INTERVAL_MINUTES: int = Field(
+        description="Interval in minutes for retrying deleting-state Agent sessions",
+        default=60,
+    )
+
 
 class PositionConfig(BaseSettings):
     POSITION_PROVIDER_PINS: str = Field(

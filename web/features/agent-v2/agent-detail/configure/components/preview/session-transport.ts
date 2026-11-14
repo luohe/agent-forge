@@ -19,6 +19,7 @@
 import type { UploadedAttachment } from './attachments/types'
 import type { ProjectedToolEvent } from './session-command-state'
 import type { SessionStreamEvent } from './session-stream-adapter'
+import type { SessionSummary } from './session-management/types'
 import { PASSPORT_HEADER_NAME, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
   agentSessionBlobRequest,
@@ -40,7 +41,10 @@ type AttachmentContentRef = {
   blockIndex: number
 }
 
-export type SessionSummary = {
+// The §11-compat bare-array list projection (`GET /sessions`). Distinct from the
+// Catalog `SessionSummary` (contract §3, re-exported above): this is only the
+// slim list shape used by the session hook's "pick most recent" probe.
+export type LegacySessionListSummary = {
   session_id: string
   // Populated by the node's list projection: a human title (may be empty) and
   // the last-activity epoch millis used for time grouping. Kept optional so a
@@ -50,6 +54,16 @@ export type SessionSummary = {
   // The node's session projection shape is finalized in Task 14; keep this
   // loose so the list survives partial/added fields.
   [key: string]: unknown
+}
+
+// Breaking detail shape (契约 §6): `{ session_id, session, messages }`. `session`
+// is the Catalog summary (null for a draft / deleted session); `messages` is the
+// sole message source (Claude transcript). No `instance_status` — readiness is
+// reactive via send/events fault codes.
+export type SessionDetail = {
+  session_id: string
+  session: SessionSummary | null
+  messages: ProjectedMessage[]
 }
 
 export type ProjectedMessage = {
@@ -78,6 +92,9 @@ export type SendMessageArgs = {
     client_message_id: string
     text: string
     upload_ids: string[]
+    // First-message group ownership for a group draft (契约 §5): only sent when
+    // the draft carries a group; ignored by the backend for an existing session.
+    group_id?: string | null
   }
 }
 
@@ -106,11 +123,9 @@ export type SessionTransport = {
   // Subscribe to the session's long-lived SSE events channel (all runs +
   // system notices). Returns a handle to abort (leave the session).
   subscribeEvents: (args: SubscribeEventsArgs) => StreamHandle
-  createSession: () => Promise<{ sessionId: string }>
-  listSessions: () => Promise<SessionSummary[]>
-  getSession: (
-    sessionId: string,
-  ) => Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>
+  createSession: () => Promise<{ session_id: string }>
+  listSessions: () => Promise<LegacySessionListSummary[]>
+  getSession: (sessionId: string) => Promise<SessionDetail>
   stop: (sessionId: string, clientMessageId: string) => Promise<void>
   // Answer a pending HITL interaction (allow/deny/answers). Routed by requestId
   // to the runtime's InteractionBroker; only the current takeover holder is
@@ -226,28 +241,27 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     return { abort: () => abortController.abort() }
   }
 
-  async function createSession(): Promise<{ sessionId: string }> {
+  async function createSession(): Promise<{ session_id: string }> {
     const data = await agentSessionJsonRequest<{ session_id: string }>('console', basePath, {
       method: 'POST',
     })
-    return { sessionId: data.session_id }
+    return { session_id: data.session_id }
   }
 
-  async function listSessions(): Promise<SessionSummary[]> {
-    const data = await agentSessionJsonRequest<SessionSummary[]>('console', basePath)
+  async function listSessions(): Promise<LegacySessionListSummary[]> {
+    const data = await agentSessionJsonRequest<LegacySessionListSummary[]>('console', basePath)
     return Array.isArray(data) ? data : []
   }
 
-  async function getSession(
-    sessionId: string,
-  ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
+  async function getSession(sessionId: string): Promise<SessionDetail> {
     const data = await agentSessionJsonRequest<{
-      instance_status?: string
+      session_id?: string
+      session?: SessionSummary | null
       messages?: ProjectedMessage[]
     }>('console', `${basePath}/${sessionId}`)
     return {
-      instanceStatus:
-        typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
+      session_id: typeof data?.session_id === 'string' ? data.session_id : sessionId,
+      session: data?.session ?? null,
       messages: Array.isArray(data?.messages) ? data.messages : [],
     }
   }
@@ -450,6 +464,9 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
           client_message_id: body.client_message_id,
           text: body.text,
           upload_ids: body.upload_ids,
+          ...(body.group_id !== undefined && body.group_id !== null
+            ? { group_id: body.group_id }
+            : {}),
         }),
       })
     } catch (error) {
@@ -474,31 +491,30 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     return { abort: () => abortController.abort() }
   }
 
-  async function createSession(): Promise<{ sessionId: string }> {
+  async function createSession(): Promise<{ session_id: string }> {
     const data = await agentSessionJsonRequest<{ session_id: string }>('published', basePath, {
       method: 'POST',
       headers: publishedHeaders(),
     })
-    return { sessionId: data.session_id }
+    return { session_id: data.session_id }
   }
 
-  async function listSessions(): Promise<SessionSummary[]> {
-    const data = await agentSessionJsonRequest<SessionSummary[]>('published', basePath, {
+  async function listSessions(): Promise<LegacySessionListSummary[]> {
+    const data = await agentSessionJsonRequest<LegacySessionListSummary[]>('published', basePath, {
       headers: publishedHeaders(),
     })
     return Array.isArray(data) ? data : []
   }
 
-  async function getSession(
-    sessionId: string,
-  ): Promise<{ instanceStatus: string; messages: ProjectedMessage[] }> {
+  async function getSession(sessionId: string): Promise<SessionDetail> {
     const data = await agentSessionJsonRequest<{
-      instance_status?: string
+      session_id?: string
+      session?: SessionSummary | null
       messages?: ProjectedMessage[]
     }>('published', `${basePath}/${sessionId}`, { headers: publishedHeaders() })
     return {
-      instanceStatus:
-        typeof data?.instance_status === 'string' ? data.instance_status : UNAVAILABLE,
+      session_id: typeof data?.session_id === 'string' ? data.session_id : sessionId,
+      session: data?.session ?? null,
       messages: Array.isArray(data?.messages) ? data.messages : [],
     }
   }

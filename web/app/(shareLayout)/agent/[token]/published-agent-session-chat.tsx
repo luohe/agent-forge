@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AgentSessionChat } from '@/features/agent-v2/agent-detail/configure/components/preview/agent-session-chat'
+import { createPublishedSessionManagementTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-management/transport'
 import { createPublishedSessionTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-transport'
 import { WorkspaceFilesPanel } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/panel'
 import { createPublishedWorkspaceTransport } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/transport'
@@ -23,6 +24,10 @@ export function PublishedAgentSessionChat() {
     () => createPublishedSessionTransport(cacheIdentity),
     [cacheIdentity],
   )
+  const managementTransport = useMemo(
+    () => createPublishedSessionManagementTransport(cacheIdentity),
+    [cacheIdentity],
+  )
   const workspaceTransport = useMemo(
     () => createPublishedWorkspaceTransport(cacheIdentity),
     [cacheIdentity],
@@ -36,6 +41,7 @@ export function PublishedAgentSessionChat() {
       conversation={(sidebarCollapsed, active) => (
         <AgentSessionChat
           transport={sessionTransport}
+          managementTransport={managementTransport}
           agentName={site?.title}
           agentIcon={site?.icon}
           agentIconBackground={site?.icon_background}

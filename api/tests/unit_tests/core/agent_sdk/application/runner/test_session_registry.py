@@ -171,3 +171,133 @@ class TestIdentityGuardedClose:
             assert registry.get("s1") is rebuilt
 
         asyncio.run(run())
+
+
+class DeleteActor:
+    """删除路径真正触及的最小 act 面:``close_if_idle`` 的忙/闲裁决。
+
+    不模拟真实关闭动作 —— registry 的 delete 在 ``close_if_idle`` 返回 True
+    后自行把条目摘表并 unlink,这里只需记调用与返回裁决。
+    """
+
+    def __init__(self, *, idle: bool = True) -> None:
+        self.idle = idle
+        self.close_if_idle_calls = 0
+
+    async def close_if_idle(self) -> bool:
+        self.close_if_idle_calls += 1
+        return self.idle
+
+
+@pytest.fixture
+def unlink_recorder(monkeypatch):
+    """把 registry 模块的 ``unlink_transcripts`` 换成记录器,可注入失败。"""
+    calls: list[str] = []
+
+    def _record(session_id: str) -> None:
+        calls.append(session_id)
+
+    monkeypatch.setattr(registry_module, "unlink_transcripts", _record)
+    return calls
+
+
+def _plain_registry() -> SessionRegistry:
+    return SessionRegistry(runtime_factory=lambda _sid: object())
+
+
+class TestDeleteTranscript:
+    def test_delete_without_actor_unlinks_and_returns_deleted(self, unlink_recorder):
+        async def run() -> None:
+            registry = _plain_registry()
+            assert await registry.delete("s1") == "deleted"
+            assert unlink_recorder == ["s1"]
+
+        asyncio.run(run())
+
+    def test_delete_busy_actor_returns_busy_and_leaves_actor(self, unlink_recorder):
+        """在途 run 的 actor → busy,不摘表、不 unlink,下一次重试再删。"""
+
+        async def run() -> None:
+            registry = _plain_registry()
+            actor = DeleteActor(idle=False)
+            registry._actors["s1"] = actor
+
+            assert await registry.delete("s1") == "busy"
+            assert actor.close_if_idle_calls == 1
+            assert registry.get("s1") is actor
+            assert unlink_recorder == []
+
+        asyncio.run(run())
+
+    def test_delete_idle_actor_pops_and_unlinks(self, unlink_recorder):
+        async def run() -> None:
+            registry = _plain_registry()
+            actor = DeleteActor(idle=True)
+            registry._actors["s1"] = actor
+
+            assert await registry.delete("s1") == "deleted"
+            assert actor.close_if_idle_calls == 1
+            assert registry.get("s1") is None
+            assert unlink_recorder == ["s1"]
+
+        asyncio.run(run())
+
+    def test_delete_concurrent_rebuild_returns_busy_without_unlink(self, unlink_recorder):
+        """close_if_idle 返回 True 后、摘表前,条目被 get_or_create 重建 → busy。
+
+        此刻 session 又活了,不能 unlink 它的 transcript。
+        """
+
+        async def run() -> None:
+            registry = _plain_registry()
+            old = DeleteActor(idle=True)
+            new = DeleteActor(idle=True)
+            registry._actors["s1"] = old
+
+            async def _close_and_rebuild() -> bool:
+                # 模拟 close 窗口内另一请求重建了同 id 的 actor
+                registry._actors["s1"] = new
+                return True
+
+            old.close_if_idle = _close_and_rebuild  # type: ignore[method-assign]
+
+            assert await registry.delete("s1") == "busy"
+            assert registry.get("s1") is new
+            assert unlink_recorder == []
+
+        asyncio.run(run())
+
+    def test_delete_unlink_oserror_propagates(self, monkeypatch):
+        def _raise(_session_id: str) -> None:
+            raise OSError("boom")
+
+        monkeypatch.setattr(registry_module, "unlink_transcripts", _raise)
+
+        async def run() -> None:
+            registry = _plain_registry()
+            with pytest.raises(OSError):
+                await registry.delete("s1")
+
+        asyncio.run(run())
+
+    def test_delete_many_mixes_deleted_busy_and_unlink_failure(self, monkeypatch):
+        calls: list[str] = []
+
+        def _record_or_fail(session_id: str) -> None:
+            if session_id == "s3":
+                raise OSError("boom")
+            calls.append(session_id)
+
+        monkeypatch.setattr(registry_module, "unlink_transcripts", _record_or_fail)
+
+        async def run() -> None:
+            registry = _plain_registry()
+            registry._actors["s2"] = DeleteActor(idle=False)
+
+            result = await registry.delete_many(["s1", "s2", "s3", "s4"])
+
+            # s3 的 unlink 失败被跳过(既不 deleted 也不 busy),留给下次重试
+            assert result == {"deleted": ["s1", "s4"], "busy": ["s2"]}
+            assert calls == ["s1", "s4"]
+
+        asyncio.run(run())

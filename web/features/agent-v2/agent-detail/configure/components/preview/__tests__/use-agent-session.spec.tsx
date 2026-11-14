@@ -1,8 +1,8 @@
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type {
+  LegacySessionListSummary,
   ProjectedMessage,
   SendMessageArgs,
-  SessionSummary,
   SessionTransport,
   SubscribeEventsArgs,
 } from '../session-transport'
@@ -81,10 +81,11 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
       captured.onDone = args.onDone
       return { abort }
     }),
-    createSession: vi.fn(async () => ({ sessionId: 'server-session-1' })),
-    listSessions: vi.fn(async () => [] as SessionSummary[]),
+    createSession: vi.fn(async () => ({ session_id: 'server-session-1' })),
+    listSessions: vi.fn(async () => [] as LegacySessionListSummary[]),
     getSession: vi.fn(async () => ({
-      instanceStatus: 'ready',
+      session_id: 's',
+      session: null,
       messages: [] as ProjectedMessage[],
     })),
     stop: vi.fn(async () => {}),
@@ -373,13 +374,13 @@ describe('useAgentSession', () => {
     }
   })
 
-  it('shows initializing immediately and drives readiness without polling', () => {
+  it('defaults to ready and never polls for instance status', () => {
     vi.useFakeTimers()
     try {
       const setInterval = vi.spyOn(globalThis, 'setInterval')
       const { transport } = createFakeTransport()
       const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
-      expect(result.current.instanceStatus).toBe('initializing')
+      expect(result.current.instanceStatus).toBe('ready')
       expect(setInterval).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
@@ -388,13 +389,15 @@ describe('useAgentSession', () => {
 
   it('preserves an initial runtime state that arrives before history hydration', async () => {
     let resolveSession:
-      | ((value: { instanceStatus: string; messages: ProjectedMessage[] }) => void)
+      | ((value: { session_id: string; session: null; messages: ProjectedMessage[] }) => void)
       | undefined
     const getSession = vi.fn(
       () =>
-        new Promise<{ instanceStatus: string; messages: ProjectedMessage[] }>((resolve) => {
-          resolveSession = resolve
-        }),
+        new Promise<{ session_id: string; session: null; messages: ProjectedMessage[] }>(
+          (resolve) => {
+            resolveSession = resolve
+          },
+        ),
     )
     const { transport, captured } = createFakeTransport({ getSession })
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
@@ -416,47 +419,18 @@ describe('useAgentSession', () => {
     expect(result.current.runtimeState?.permissionMode).toBe('default')
 
     await act(async () => {
-      resolveSession?.({ instanceStatus: 'ready', messages: [] })
+      resolveSession?.({ session_id: 's', session: null, messages: [] })
     })
     expect(result.current.runtimeState?.permissionMode).toBe('default')
   })
 
-  it('maps a ready instance status value from the probe (not through the fault codes)', async () => {
-    // Regression: getSession returns the raw status *value* ("ready"), which must
-    // map to ready — not fall through a fault-code table and mis-resolve.
+  it('stays ready after the detail probe hydrates history (no instance status value)', async () => {
+    // Regression: the detail no longer carries `instance_status` (契约 §6), so a
+    // successful probe keeps the session ready rather than mapping a status value.
     const { transport } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
     expect(result.current.canSend).toBe(true)
-  })
-
-  it('stays initializing and cannot send while the probe reports initializing', async () => {
-    const getSession = vi.fn(async () => ({
-      instanceStatus: 'initializing',
-      messages: [] as ProjectedMessage[],
-    }))
-    const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
-    await waitFor(() => expect(getSession).toHaveBeenCalled())
-    expect(result.current.instanceStatus).toBe('initializing')
-    // Composer is closed until the instance is ready.
-    expect(result.current.canSend).toBe(false)
-  })
-
-  it('polls while initializing and flips to ready once the instance is provisioned', async () => {
-    let call = 0
-    const getSession = vi.fn(async () => {
-      call += 1
-      return {
-        instanceStatus: call >= 2 ? 'ready' : 'initializing',
-        messages: [] as ProjectedMessage[],
-      }
-    })
-    const { transport } = createFakeTransport({ getSession })
-    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
-    // First probe: initializing (starts polling). A later poll sees ready.
-    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'), { timeout: 5000 })
-    expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
   it('accumulates multi-turn history without letting a new run overwrite prior turns', async () => {
@@ -1144,7 +1118,7 @@ describe('useAgentSession', () => {
   })
 
   it('restarts by creating a fresh session and clearing history', async () => {
-    const createSession = vi.fn(async () => ({ sessionId: 'server-session-2' }))
+    const createSession = vi.fn(async () => ({ session_id: 'server-session-2' }))
     const onSessionIdChange = vi.fn()
     const { transport, captured } = createFakeTransport({ createSession })
     const { result } = renderHook(() =>
@@ -1170,7 +1144,7 @@ describe('useAgentSession', () => {
   })
 
   it('lists sessions on mount', async () => {
-    const listSessions = vi.fn(async () => [{ session_id: 's1' }] as SessionSummary[])
+    const listSessions = vi.fn(async () => [{ session_id: 's1' }] as LegacySessionListSummary[])
     const { transport } = createFakeTransport({ listSessions })
     renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(listSessions).toHaveBeenCalledWith())
@@ -1178,7 +1152,8 @@ describe('useAgentSession', () => {
 
   it('hydrates history from the selected session projection', async () => {
     const getSession = vi.fn(async () => ({
-      instanceStatus: 'ready',
+      session_id: 'prior-session',
+      session: null,
       messages: [
         { id: 'm1', role: 'user', content: 'earlier question' },
         { id: 'm2', role: 'assistant', content: 'earlier answer' },
@@ -1197,7 +1172,8 @@ describe('useAgentSession', () => {
 
   it('maps tool_events on a hydrated assistant turn into toolInvocations so tool cards survive refresh', async () => {
     const getSession = vi.fn(async () => ({
-      instanceStatus: 'ready',
+      session_id: 'prior-session',
+      session: null,
       messages: [
         { id: 'u1', role: 'user', content: 'write hello.txt' },
         {
@@ -1235,7 +1211,8 @@ describe('useAgentSession', () => {
 
   it('loads the newly selected session history when sessionId changes', async () => {
     const getSession = vi.fn(async (sessionId: string) => ({
-      instanceStatus: 'ready',
+      session_id: sessionId,
+      session: null,
       messages:
         sessionId === 's2'
           ? [{ id: 'b1', role: 'assistant', content: 'from session two' }]
@@ -1259,12 +1236,12 @@ describe('useAgentSession', () => {
 
   it('reuses the most recent session when entering with no session selected', async () => {
     // First entry into Preview (sessionId=null): without picking a session the
-    // instance-status probe never runs and the panel is stuck "initializing".
-    // The most recent stored session must be adopted (history preserved).
+    // history probe never runs. The most recent stored session must be adopted
+    // (history preserved).
     const listSessions = vi.fn(
-      async () => [{ session_id: 'recent' }, { session_id: 'older' }] as SessionSummary[],
+      async () => [{ session_id: 'recent' }, { session_id: 'older' }] as LegacySessionListSummary[],
     )
-    const createSession = vi.fn(async () => ({ sessionId: 'should-not-be-called' }))
+    const createSession = vi.fn(async () => ({ session_id: 'should-not-be-called' }))
     const onSessionIdChange = vi.fn()
     const { transport } = createFakeTransport({ listSessions, createSession })
     renderHook(() => useAgentSession({ sessionId: null, transport, onSessionIdChange }))
@@ -1274,8 +1251,8 @@ describe('useAgentSession', () => {
   })
 
   it('creates a fresh session when entering with no session and no history', async () => {
-    const listSessions = vi.fn(async () => [] as SessionSummary[])
-    const createSession = vi.fn(async () => ({ sessionId: 'brand-new' }))
+    const listSessions = vi.fn(async () => [] as LegacySessionListSummary[])
+    const createSession = vi.fn(async () => ({ session_id: 'brand-new' }))
     const onSessionIdChange = vi.fn()
     const { transport } = createFakeTransport({ listSessions, createSession })
     renderHook(() => useAgentSession({ sessionId: null, transport, onSessionIdChange }))
@@ -1304,26 +1281,16 @@ describe('useAgentSession', () => {
     expect(result.current.messages.at(-1)).toMatchObject({ status: 'error' })
   })
 
-  it('recovers mid-session when the container is lost then rebuilt', async () => {
+  it('recovers to ready reactively when the container is lost then a message is accepted', async () => {
     // A ready session whose container is lost mid-session: the send fails with a
     // 409 app_instance_initializing (backend flipped UNAVAILABLE + triggered a
     // credentialed rebuild). The hook must NOT degrade to `unavailable` — it goes
-    // `initializing` and re-arms the detail probe, which polls back to `ready`
-    // once the rebuild lands. No manual Retry.
-    let sessionCall = 0
-    const getSession = vi.fn(async () => {
-      sessionCall += 1
-      // Ready on entry; after the container-loss send, the probe re-arms and the
-      // first re-probe still sees initializing, then ready.
-      return {
-        instanceStatus: sessionCall >= 3 ? 'ready' : sessionCall === 1 ? 'ready' : 'initializing',
-        messages: [] as ProjectedMessage[],
-      }
-    })
+    // `initializing`, and readiness restores once the rebuilt container accepts a
+    // message (`message_accepted` flips initializing → ready). No manual Retry.
     const sendMessage = vi.fn(async () => {
       throw new SendMessageError('app_instance_initializing', 409)
     })
-    const { transport } = createFakeTransport({ getSession, sendMessage })
+    const { transport, captured } = createFakeTransport({ sendMessage })
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
     await waitFor(() => expect(result.current.instanceStatus).toBe('ready'))
 
@@ -1333,8 +1300,9 @@ describe('useAgentSession', () => {
     // Container-loss send → initializing, NOT unavailable.
     expect(result.current.instanceStatus).toBe('initializing')
 
-    // The re-armed probe polls back to ready once the rebuild finishes.
-    await waitFor(() => expect(result.current.instanceStatus).toBe('ready'), { timeout: 5000 })
+    // The rebuilt container accepts the next message → ready again.
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0 })))
+    expect(result.current.instanceStatus).toBe('ready')
   })
 
   it('does not degrade to unavailable on a 409 initializing from the events channel', async () => {

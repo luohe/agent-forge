@@ -34,7 +34,7 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
     SdkThinkingDelta,
     SdkToolEvent,
 )
-from core.agent_sdk.application.runner.session_actor import _PING, SessionActor
+from core.agent_sdk.application.runner.session_actor import _PING, RuntimeControlError, SessionActor
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
 
 
@@ -2106,3 +2106,61 @@ def test_non_ephemeral_run_stays_open() -> None:
         await actor.close()
 
     asyncio.run(run())
+
+
+class TestCloseIfIdle:
+    def test_busy_while_service_run_active(self) -> None:
+        """有在途 run(service lease 同步置位)→ False,且不动 actor。"""
+
+        async def run() -> None:
+            h = ActorHarness()
+            await h.start()
+            execution = await h.actor.start_run(user_msg("service", client_message_id="c1"))
+
+            assert h.actor.has_active_service_run
+            assert await h.actor.close_if_idle() is False
+            assert not h.actor.is_closed
+
+            await execution.events.aclose()
+            await h.actor.close()
+
+        asyncio.run(run())
+
+    def test_busy_while_pending_interaction(self) -> None:
+        """挂起的 HITL interaction → False。"""
+
+        async def run() -> None:
+            h = ActorHarness()
+            await h.start()
+            request = InteractionRequest(tool_use_id="tu-1", kind="tool_permission", tool_name="Bash")
+            handler = h.port.permission_handler
+            assert handler is not None
+            decision_task = asyncio.create_task(handler(request))
+            await h.drain()
+
+            assert h.actor.has_pending_interactions
+            assert await h.actor.close_if_idle() is False
+            assert not h.actor.is_closed
+            # 决断仍未被动到,只有显式 resolve 才能收敛
+            assert not decision_task.done()
+
+            await h.actor.close()
+            if h._consumer is not None:
+                await h._consumer
+
+        asyncio.run(run())
+
+    def test_idle_actor_closes_and_subsequent_start_run_raises(self) -> None:
+        """空闲 → True 且已关;此后 start_run 观察 _closed 抛 RuntimeControlError。"""
+
+        async def run() -> None:
+            h = ActorHarness()
+            await h.start()
+
+            assert await h.actor.close_if_idle() is True
+            assert h.actor.is_closed
+
+            with pytest.raises(RuntimeControlError):
+                await h.actor.start_run(user_msg("after", client_message_id="c2"))
+
+        asyncio.run(run())

@@ -183,6 +183,15 @@ class NodeAgentClient:
     def get_messages(self, key: RuntimeInstanceKey, session_id: str) -> Any:
         return self._transport.get(self._url(key, f"/sessions/{session_id}/messages"))
 
+    def delete_session(self, key: RuntimeInstanceKey, session_id: str) -> Any:
+        return self._transport.delete(self._url(key, f"/sessions/{session_id}"))
+
+    def delete_sessions(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any:
+        return self._transport.post(self._url(key, "/sessions/delete-many"), {"session_ids": session_ids})
+
+    def session_run_statuses(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any:
+        return self._transport.post(self._url(key, "/sessions/run-status"), {"session_ids": session_ids})
+
     def get_attachment_content(
         self,
         key: RuntimeInstanceKey,

@@ -476,6 +476,24 @@ class SessionActor:
             await queue.put(_EVENTS_DONE)
         logger.info("actor close: sid=%s done", self._session_id)
 
+    async def close_if_idle(self) -> bool:
+        """Close the actor iff no run or interaction currently owns the session.
+
+        Serializes with :meth:`start_run` via ``_run_start_lock`` so a delete
+        cannot race a run that is just about to begin: once this returns True the
+        actor is closed and a subsequent ``start_run`` observes ``_closed`` and
+        raises instead of starting. Returns False when busy — an active/queued
+        run or a pending interaction — leaving the actor untouched so the caller
+        reports ``busy``. The busy re-check lives inside the lock, so a run
+        enqueued by a concurrent ``start_run`` is never missed by the
+        check-then-act that precedes it.
+        """
+        async with self._run_start_lock:
+            if self.has_active_run or self.has_active_service_run or self.has_pending_interactions:
+                return False
+            await self.close()
+            return True
+
     async def _disconnect_sdk(self) -> None:
         """Free the SDK CLI subprocess; record success in ``_disconnected``.
 
@@ -1096,12 +1114,8 @@ class SessionActor:
 
     def _count_transcript_absorbs(self) -> int:
         """Count ``absorbed_mid_turn`` markers in the Claude session transcript."""
-        config = Path(os.environ.get("CLAUDE_CONFIG_DIR", "/app-data/claude"))
-        projects = config / "projects"
-        if not projects.is_dir():
-            return 0
         total = 0
-        for path in projects.glob(f"*/{self._session_id}.jsonl"):
+        for path in _transcript_paths(self._session_id):
             try:
                 for line in path.read_text(encoding="utf-8").splitlines():
                     if "absorbed_mid_turn" in line:
@@ -1324,3 +1338,33 @@ def _redact_tool_input(tool_input: dict[str, Any]) -> dict[str, Any]:
         else:
             redacted[key] = f"<{type(value).__name__}>"
     return redacted
+
+
+def _transcript_paths(session_id: str) -> list[Path]:
+    """Locate a session's Claude transcript file(s) under the SDK config dir.
+
+    The Node serves one App, so in practice there is a single project directory;
+    the glob stays tolerant of the SDK's per-project layout. A missing config or
+    projects dir yields no paths (transcript absent — delete is idempotent).
+    """
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR", "/app-data/claude"))
+    projects = config / "projects"
+    if not projects.is_dir():
+        return []
+    return list(projects.glob(f"*/{session_id}.jsonl"))
+
+
+def unlink_transcripts(session_id: str) -> None:
+    """Idempotently delete a session's transcript file(s); missing = success.
+
+    The caller MUST have already closed the actor (freed the SDK CLI subprocess)
+    so no writer can re-create the file mid-delete. A non-``FileNotFoundError``
+    ``OSError`` (permissions, I/O) propagates so the HTTP surface maps it to
+    ``session_delete_failed`` and the Catalog keeps its ``deleting`` state for
+    retry.
+    """
+    for path in _transcript_paths(session_id):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue

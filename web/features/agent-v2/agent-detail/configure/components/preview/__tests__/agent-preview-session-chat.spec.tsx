@@ -42,12 +42,12 @@ vi.mock('../hooks/use-agent-session', () => ({
   useAgentSession: () => sessionState.current,
 }))
 
-// The session list is exercised in its own concerns; here we only assert the
+// The session sidebar is exercised in its own concerns; here we only assert the
 // panel mounts it and forwards selection to onSessionIdChange.
-vi.mock('../session-list', () => ({
-  AgentPreviewSessionList: (props: {
+vi.mock('../session-management/session-sidebar', () => ({
+  SessionSidebar: (props: {
     activeSessionId: string | null
-    onSelect: (id: string) => void
+    onSelect: (id: string, draftGroupId?: string | null) => void
   }) => (
     <button type="button" onClick={() => props.onSelect('picked-session')}>
       {`sessions active:${props.activeSessionId ?? 'none'}`}
@@ -135,11 +135,6 @@ describe('AgentPreviewSessionChat', () => {
       sessionButton,
     )
     expect(screen.getAllByText('Scout')).not.toHaveLength(0)
-    expect(
-      screen.queryByRole('button', {
-        name: 'agentV2.agentDetail.configure.preview.sessionList.expand',
-      }),
-    ).not.toBeInTheDocument()
   })
 
   it('renders the unavailable notice with a retry action when degraded', () => {

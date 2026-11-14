@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -34,12 +35,26 @@ from core.agent_sdk.application.session_runtime.ports import (
     RuntimeIdentityConfigResolver,
     SessionGateway,
     SessionGatewayFactory,
+    SessionLifecycleGate,
     SessionOwnershipPort,
     TakeoverRegistry,
 )
 from core.agent_sdk.permission_modes import SessionPermissionMode, is_available_permission_mode
+from libs.datetime_utils import naive_utc_now
+
+logger = logging.getLogger(__name__)
 
 _SERVICEABLE_STATUSES = frozenset({"ready", "running", "stopped"})
+
+
+def _is_activity_event(item: RuntimeStreamItem) -> bool:
+    """Whether a stream item marks durable session activity (not a transient frame)."""
+    event = item.event if item.kind == "event" else None
+    if event is None:
+        return False
+    if event.type == "committed":
+        return True
+    return event.type == "terminal" and event.payload.get("code") == "completed"
 
 
 class RuntimeSubscription:
@@ -54,18 +69,32 @@ class RuntimeSubscription:
     connection; it is safe to call more than once.
     """
 
-    def __init__(self, source: Any, *, on_container_gone: Callable[[], None]) -> None:
+    def __init__(
+        self, source: Any, *, on_container_gone: Callable[[], None], on_terminal: Callable[[], None] | None = None
+    ) -> None:
         self._source = source
         self._on_container_gone = on_container_gone
+        self._on_terminal = on_terminal
+        self._terminal_fired = False
 
     def __iter__(self) -> Iterator[RuntimeStreamItem]:
         try:
-            yield from self._source
+            for item in self._source:
+                self._maybe_fire_terminal(item)
+                yield item
         except RuntimeContainerGone:
             self._on_container_gone()
             return
         finally:
             self.close()
+
+    def _maybe_fire_terminal(self, item: RuntimeStreamItem) -> None:
+        """Fire the activity callback once, on the first durable activity event."""
+        if self._on_terminal is None or self._terminal_fired:
+            return
+        if _is_activity_event(item):
+            self._terminal_fired = True
+            self._on_terminal()
 
     def close(self) -> None:
         closer = getattr(self._source, "close", None)
@@ -76,9 +105,17 @@ class RuntimeSubscription:
 class RuntimeRunExecution:
     """Finite Run stream with container-gone self-heal and idempotent cleanup."""
 
-    def __init__(self, source: RunExecution, *, on_container_gone: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        source: RunExecution,
+        *,
+        on_container_gone: Callable[[], None],
+        on_terminal: Callable[[], None] | None = None,
+    ) -> None:
         self._source = source
         self._on_container_gone = on_container_gone
+        self._on_terminal = on_terminal
+        self._terminal_fired = False
         self._closed = False
 
     @property
@@ -87,12 +124,22 @@ class RuntimeRunExecution:
 
     def __iter__(self) -> Iterator[RuntimeStreamItem]:
         try:
-            yield from self._source
+            for item in self._source:
+                self._maybe_fire_terminal(item)
+                yield item
         except RuntimeContainerGone:
             self._on_container_gone()
             return
         finally:
             self.close()
+
+    def _maybe_fire_terminal(self, item: RuntimeStreamItem) -> None:
+        """Fire the activity callback once, on the first durable activity event."""
+        if self._on_terminal is None or self._terminal_fired:
+            return
+        if _is_activity_event(item):
+            self._terminal_fired = True
+            self._on_terminal()
 
     def close(self) -> None:
         if self._closed:
@@ -110,6 +157,7 @@ class AgentSessionRuntimeFacade:
         instances: InstanceRuntimePort,
         gateways: SessionGatewayFactory,
         takeover: TakeoverRegistry | None = None,
+        session_gate: SessionLifecycleGate | None = None,
     ) -> None:
         self._resolver = resolver
         self._ownership = ownership
@@ -119,6 +167,13 @@ class AgentSessionRuntimeFacade:
         # 消息的人). None keeps the legacy behavior (no takeover gate) so existing
         # wiring / tests that do not supply one are unaffected.
         self._takeover = takeover
+        # Optional management-plane lifecycle gate (Catalog row insert on first
+        # send, activity projection). None keeps the legacy behavior byte-for-byte.
+        self._session_gate = session_gate
+
+    def resolve_identity(self, request: RuntimeRequest) -> ResolvedRuntimeIdentity:
+        """Resolve a request to its trusted runtime identity (for scope derivation)."""
+        return self._resolver.resolve(request)
 
     def create_session(self, request: RuntimeRequest) -> SessionSummary:
         identity = self._resolver.resolve(request)
@@ -196,11 +251,27 @@ class AgentSessionRuntimeFacade:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
 
-    def send(self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput) -> CommandAck:
+    def send(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        runtime_input: RuntimeInput,
+        *,
+        group_id: str | None = None,
+        agent_id: str | None = None,
+    ) -> CommandAck:
         if runtime_input.attachments:
             raise UnsupportedAttachment("legacy message attachments are not supported")
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
+        self._maybe_gate_send(
+            identity,
+            request.principal,
+            session_id,
+            group_id=group_id,
+            agent_id=agent_id,
+            first_message_text=runtime_input.text,
+        )
         instance = self._require_instance(identity)
         runtime_input = self._input_with_actor(runtime_input, request.principal)
         try:
@@ -229,12 +300,28 @@ class AgentSessionRuntimeFacade:
             run_id=result.get("run_id"),
         )
 
-    def execute_run(self, request: RuntimeRequest, session_id: str, runtime_input: RuntimeInput) -> RuntimeRunExecution:
+    def execute_run(
+        self,
+        request: RuntimeRequest,
+        session_id: str,
+        runtime_input: RuntimeInput,
+        *,
+        group_id: str | None = None,
+        agent_id: str | None = None,
+    ) -> RuntimeRunExecution:
         """Atomically start a finite Run after resolving the trusted runtime boundary."""
         if runtime_input.attachments:
             raise UnsupportedAttachment("legacy message attachments are not supported")
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, session_id)
+        self._maybe_gate_send(
+            identity,
+            request.principal,
+            session_id,
+            group_id=group_id,
+            agent_id=agent_id,
+            first_message_text=runtime_input.text,
+        )
         instance = self._require_instance(identity)
         runtime_input = self._input_with_actor(runtime_input, request.principal)
         try:
@@ -244,7 +331,11 @@ class AgentSessionRuntimeFacade:
             raise InstanceInitializing("runtime container is being rebuilt") from None
         if self._takeover is not None:
             self._takeover.record(identity, request.principal, session_id)
-        return RuntimeRunExecution(source, on_container_gone=lambda: self._heal_container(identity, instance))
+        return RuntimeRunExecution(
+            source,
+            on_container_gone=lambda: self._heal_container(identity, instance),
+            on_terminal=self._activity_callback(identity, session_id),
+        )
 
     def subscribe_events(self, request: RuntimeRequest, session_id: str) -> RuntimeSubscription:
         identity = self._resolver.resolve(request)
@@ -260,7 +351,11 @@ class AgentSessionRuntimeFacade:
         except RuntimeContainerGone:
             self._heal_container(identity, instance)
             raise InstanceInitializing("runtime container is being rebuilt") from None
-        return RuntimeSubscription(source, on_container_gone=lambda: self._heal_container(identity, instance))
+        return RuntimeSubscription(
+            source,
+            on_container_gone=lambda: self._heal_container(identity, instance),
+            on_terminal=self._activity_callback(identity, session_id),
+        )
 
     def stop(self, request: RuntimeRequest, target: StopTarget, *, client_message_id: str) -> CommandAck:
         identity = self._resolver.resolve(request)
@@ -421,6 +516,61 @@ class AgentSessionRuntimeFacade:
         if not instance.node_id:
             raise InstanceUnavailable("runtime node is unavailable")
         return self._gateways.for_node(instance.node_id)
+
+    def _maybe_gate_send(
+        self,
+        identity: ResolvedRuntimeIdentity,
+        principal: RuntimePrincipal,
+        session_id: str,
+        *,
+        group_id: str | None,
+        agent_id: str | None,
+        first_message_text: str | None = None,
+    ) -> None:
+        """Lifecycle-gate a run entry point when a management gate is wired.
+
+        The gate inserts the Catalog row on the first message and refuses a
+        ``deleting`` session. ``first_message_text`` seeds the auto-title on that
+        insert. A missing gate (legacy wiring) is a no-op so the runtime plane
+        never depends on the Catalog existing.
+        """
+        if self._session_gate is None:
+            return
+        self._session_gate.ensure_send(
+            identity,
+            principal,
+            session_id,
+            group_id=group_id,
+            agent_id=agent_id,
+            first_message_text=first_message_text,
+        )
+
+    def _activity_callback(self, identity: ResolvedRuntimeIdentity, session_id: str) -> Callable[[], None] | None:
+        """One-shot callback projecting durable activity to the Catalog (if gated).
+
+        Returns ``None`` when no gate is wired, so subscription/run iteration keeps
+        its legacy byte-for-byte behavior.
+        """
+        if self._session_gate is None:
+            return None
+        return lambda: self._sync_activity(identity, session_id)
+
+    def _sync_activity(self, identity: ResolvedRuntimeIdentity, session_id: str) -> None:
+        """Best-effort project successful activity back to the Catalog.
+
+        Fires once per stream on the first durable event (committed, or a
+        completed terminal). Failures are logged, never raised — a Catalog fault
+        must not break a live message stream.
+        """
+        gate = self._session_gate
+        if gate is None:
+            return
+        try:
+            gate.sync_activity(
+                identity, session_id, event_time=naive_utc_now(), transcript_status="available"
+            )
+        except Exception:
+            logger.exception("session activity sync failed session_id=%s", session_id)
 
     @staticmethod
     def _input_with_actor(runtime_input: RuntimeInput, principal: RuntimePrincipal) -> RuntimeInput:

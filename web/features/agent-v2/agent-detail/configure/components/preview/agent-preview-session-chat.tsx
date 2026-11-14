@@ -8,6 +8,7 @@ import { useMemo } from 'react'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AgentSessionChat } from './agent-session-chat'
+import { createPreviewSessionManagementTransport } from './session-management/transport'
 import { createPreviewSessionTransport } from './session-transport'
 
 type AgentPreviewSessionChatProps = {
@@ -44,6 +45,10 @@ export function AgentPreviewSessionChat({
   onSessionIdChange,
 }: AgentPreviewSessionChatProps) {
   const transport = useMemo(() => createPreviewSessionTransport(agentId), [agentId])
+  const managementTransport = useMemo(
+    () => createPreviewSessionManagementTransport(agentId),
+    [agentId],
+  )
   const { modelList, defaultModel } = useModelListAndDefaultModel(ModelTypeEnum.textGeneration)
   const fallbackModel = defaultModel
     ? { provider: defaultModel.provider.provider, model: defaultModel.model }
@@ -52,6 +57,7 @@ export function AgentPreviewSessionChat({
   return (
     <AgentSessionChat
       transport={transport}
+      managementTransport={managementTransport}
       agentName={agentName}
       agentIcon={agentIcon}
       agentIconBackground={agentIconBackground}

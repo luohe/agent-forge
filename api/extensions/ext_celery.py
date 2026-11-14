@@ -247,6 +247,24 @@ def init_app(app: DifyApp) -> Celery:
         }
 
     if (
+        dify_config.ENABLE_AGENT_SESSION_AUTO_ARCHIVE_TASK
+        or dify_config.ENABLE_AGENT_SESSION_DELETING_RETRY_TASK
+    ):
+        imports.append("schedule.agent_session_maintenance_tasks")
+    if dify_config.ENABLE_AGENT_SESSION_AUTO_ARCHIVE_TASK:
+        beat_schedule["agent_session_auto_archive"] = {
+            "task": "schedule.agent_session_maintenance_tasks.auto_archive_sessions_schedule",
+            # Fixed daily run (04:00), decoupled from CELERY_BEAT_SCHEDULER_TIME
+            # which controls unrelated retention-style tasks.
+            "schedule": crontab(minute="0", hour="4", day_of_month="*"),
+        }
+    if dify_config.ENABLE_AGENT_SESSION_DELETING_RETRY_TASK:
+        beat_schedule["agent_session_deleting_retry"] = {
+            "task": "schedule.agent_session_maintenance_tasks.retry_deleting_sessions_schedule",
+            "schedule": timedelta(minutes=dify_config.AGENT_SESSION_DELETING_RETRY_INTERVAL_MINUTES),
+        }
+
+    if (
         dify_config.EDITION == "SELF_HOSTED"
         and not dify_config.ENTERPRISE_ENABLED
         and not dify_config.DISABLE_TELEMETRY

@@ -1,7 +1,66 @@
 from __future__ import annotations
 
-from controllers.common.agent_session_wire import encode_session_event
+from datetime import datetime, timezone
+
+from controllers.common.agent_session_wire import (
+    _iso_utc,
+    agent_session_counts_to_wire,
+    agent_session_detail_to_wire,
+    agent_session_group_list_to_wire,
+    agent_session_group_to_wire,
+    agent_session_page_to_wire,
+    agent_session_summary_to_wire,
+    clear_archived_to_wire,
+    encode_session_event,
+    new_group_from_session_to_wire,
+)
+from core.agent_sdk.application.session_management.contracts import (
+    AgentSessionCounts,
+    AgentSessionGroup,
+    AgentSessionGroupList,
+    AgentSessionPage,
+    AgentSessionStatus,
+    AgentSessionSummary,
+    ClearArchivedResult,
+    NewGroupFromSessionResult,
+    RunStatus,
+)
 from core.agent_sdk.application.session_runtime.contracts import RuntimeEvent
+
+NOW = datetime(2026, 1, 2, 3, 4, 5)
+
+
+def _summary(**overrides) -> AgentSessionSummary:
+    base = dict(
+        id="sess-1",
+        title="hello",
+        status=AgentSessionStatus.ACTIVE,
+        run_status=RunStatus.IDLE,
+        group_id=None,
+        unread=False,
+        revision=3,
+        last_activity_at=NOW,
+        created_at=NOW,
+        updated_at=NOW,
+        archived_at=None,
+        auto_archived=None,
+        transcript_status="available",
+    )
+    base.update(overrides)
+    return AgentSessionSummary(**base)
+
+
+def _group(**overrides) -> AgentSessionGroup:
+    base = dict(
+        id="grp-1",
+        name="releases",
+        revision=7,
+        session_count=2,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    base.update(overrides)
+    return AgentSessionGroup(**base)
 
 
 def _event(event_type: str, payload: dict, *, event_id: str | None = "evt-1") -> RuntimeEvent:
@@ -119,3 +178,111 @@ def test_hitl_events_map_to_their_own_wire_names() -> None:
     state = encode_session_event(_event("runtime_state", {"model": "m", "permission_mode": "default"}))
     assert state["event"] == "runtime_state"
     assert state["permission_mode"] == "default"
+
+
+# --- session-management wire shapes (§3 / §6): revision is a string, ----------
+# --- datetimes are RFC 3339 UTC -----------------------------------------------
+
+
+def test_iso_utc_appends_z_to_naive_utc() -> None:
+    assert _iso_utc(datetime(2026, 1, 2, 3, 4, 5)) == "2026-01-02T03:04:05Z"
+
+
+def test_iso_utc_normalizes_aware_datetime_to_utc_z() -> None:
+    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert _iso_utc(aware) == "2026-01-02T03:04:05Z"
+
+
+def test_summary_to_wire_serializes_revision_status_and_dates() -> None:
+    wire = agent_session_summary_to_wire(_summary()).model_dump(mode="json")
+
+    assert wire["revision"] == "3"
+    assert wire["status"] == "active"
+    assert wire["run_status"] == "idle"
+    assert wire["last_activity_at"] == "2026-01-02T03:04:05Z"
+    assert wire["created_at"] == "2026-01-02T03:04:05Z"
+    assert wire["updated_at"] == "2026-01-02T03:04:05Z"
+    assert wire["archived_at"] is None
+    assert wire["transcript_status"] == "available"
+
+
+def test_summary_to_wire_passes_archived_at_through() -> None:
+    archived_at = datetime(2026, 2, 1, 0, 0, 0)
+    wire = agent_session_summary_to_wire(_summary(archived_at=archived_at)).model_dump(mode="json")
+
+    assert wire["archived_at"] == "2026-02-01T00:00:00Z"
+
+
+def test_counts_to_wire() -> None:
+    counts = AgentSessionCounts(active_count=4, ungrouped_count=2, archived_count=9)
+    assert agent_session_counts_to_wire(counts).model_dump(mode="json") == {
+        "active_count": 4,
+        "ungrouped_count": 2,
+        "archived_count": 9,
+    }
+
+
+def test_group_to_wire_serializes_revision_as_string() -> None:
+    wire = agent_session_group_to_wire(_group()).model_dump(mode="json")
+
+    assert wire["revision"] == "7"
+    assert wire["session_count"] == 2
+    assert wire["created_at"] == "2026-01-02T03:04:05Z"
+
+
+def test_page_to_wire_maps_items_and_counts() -> None:
+    page = AgentSessionPage(
+        items=[_summary(id="sess-1")],
+        next_cursor="opaque",
+        has_more=True,
+        counts=AgentSessionCounts(active_count=1, ungrouped_count=1, archived_count=0),
+    )
+    wire = agent_session_page_to_wire(page).model_dump(mode="json")
+
+    assert wire["next_cursor"] == "opaque"
+    assert wire["has_more"] is True
+    assert wire["counts"]["active_count"] == 1
+    assert wire["items"][0]["id"] == "sess-1"
+
+
+def test_group_list_to_wire() -> None:
+    groups = AgentSessionGroupList(
+        items=[_group()],
+        counts=AgentSessionCounts(active_count=1, ungrouped_count=0, archived_count=0),
+    )
+    wire = agent_session_group_list_to_wire(groups).model_dump(mode="json")
+
+    assert wire["items"][0]["id"] == "grp-1"
+    assert wire["counts"]["active_count"] == 1
+
+
+def test_clear_archived_to_wire() -> None:
+    wire = clear_archived_to_wire(ClearArchivedResult(deleted=3, skipped_running=1)).model_dump(mode="json")
+
+    assert wire == {"deleted": 3, "skipped_running": 1}
+
+
+def test_new_group_from_session_to_wire() -> None:
+    result = NewGroupFromSessionResult(group=_group(), session=_summary())
+    wire = new_group_from_session_to_wire(result).model_dump(mode="json")
+
+    assert wire["group"]["id"] == "grp-1"
+    assert wire["session"]["id"] == "sess-1"
+
+
+def test_detail_to_wire_with_draft_keeps_null_session() -> None:
+    wire = agent_session_detail_to_wire({"session_id": "sess-1", "session": None, "messages": []}).model_dump(
+        mode="json"
+    )
+
+    assert wire == {"session_id": "sess-1", "session": None, "messages": []}
+
+
+def test_detail_to_wire_with_summary() -> None:
+    wire = agent_session_detail_to_wire(
+        {"session_id": "sess-1", "session": _summary(), "messages": [{"role": "user", "content": "hi"}]}
+    ).model_dump(mode="json")
+
+    assert wire["session"]["id"] == "sess-1"
+    assert wire["session"]["revision"] == "3"
+    assert wire["messages"] == [{"role": "user", "content": "hi"}]

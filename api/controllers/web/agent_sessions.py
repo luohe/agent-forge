@@ -25,21 +25,23 @@ from controllers.common.agent_session_wire import (
     ATTACHMENT_UPLOAD_PARAMS,
     AgentMessageAckResponse,
     AgentMessagePayload,
+    AgentSessionDetailResponse,
     AgentSessionListResponse,
     AttachmentContentQuery,
     AttachmentErrorResponse,
     AttachmentUploadResponse,
     SessionAcceptedResponse,
     SessionResolveResponse,
-    WebSessionCreatedResponse,
-    WebSessionDetailResponse,
+    SessionCreatedResponse,
     WebSessionStopResponse,
+    agent_session_detail_to_wire,
     encode_session_event,
     message_text_exceeds_limit,
 )
 from controllers.common.errors import NoFileUploadedError, TooManyFilesError
 from controllers.common.fields import BinaryFileResponse, EventStreamResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.session_management_http import SessionManagementHTTPError
 from controllers.web import web_ns
 from controllers.web.error import (
     AppInstanceConfigFaultHTTPError,
@@ -96,6 +98,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
+from core.agent_sdk.application.session_management.errors import SessionManagementError
 from core.agent_sdk.permission_modes import SessionPermissionMode
 from models import App, EndUser
 
@@ -160,9 +163,9 @@ register_response_schema_models(
     AgentMessageAckResponse,
     AttachmentErrorResponse,
     BinaryFileResponse,
-    WebSessionCreatedResponse,
+    SessionCreatedResponse,
     AgentSessionListResponse,
-    WebSessionDetailResponse,
+    AgentSessionDetailResponse,
     WebSessionStopResponse,
     SessionAcceptedResponse,
     SessionResolveResponse,
@@ -174,6 +177,12 @@ def build_runtime_facade():
     from services.agent_runtime_composition import build_agent_session_runtime_facade
 
     return build_agent_session_runtime_facade()
+
+
+def build_session_service():
+    from services.agent_session_management_composition import build_agent_session_service
+
+    return build_agent_session_service()
 
 
 def _published_request(app_model: App, end_user: EndUser) -> RuntimeRequest:
@@ -277,6 +286,8 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise ApprovalAuthorityTransferredHTTPError() from exc
     except RuntimeControlRejected as exc:
         raise RuntimeControlRejectedHTTPError() from exc
+    except SessionManagementError as exc:
+        raise SessionManagementHTTPError(exc) from exc
 
 
 @web_ns.route("/agent/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")
@@ -333,12 +344,12 @@ class PublishedAttachmentUploadApi(WebApiResource):
 
 @web_ns.route("/agent/sessions")
 class PublishedSessionListApi(WebApiResource):
-    @web_ns.response(201, "Published session created", web_ns.models[WebSessionCreatedResponse.__name__])
+    @web_ns.response(201, "Published session created", web_ns.models[SessionCreatedResponse.__name__])
     def post(self, app_model: App, end_user: EndUser):
-        summary = _translate_runtime_fault(
-            lambda: build_runtime_facade().create_session(_published_request(app_model, end_user))
+        session_id = _translate_runtime_fault(
+            lambda: build_session_service().create(_published_request(app_model, end_user))
         )
-        return summary.model_dump(mode="json"), 201
+        return {"session_id": session_id}, 201
 
     @web_ns.response(200, "Published sessions listed", web_ns.models[AgentSessionListResponse.__name__])
     def get(self, app_model: App, end_user: EndUser):
@@ -350,12 +361,12 @@ class PublishedSessionListApi(WebApiResource):
 
 @web_ns.route("/agent/sessions/<uuid:session_id>")
 class PublishedSessionDetailApi(WebApiResource):
-    @web_ns.response(200, "Published session detail", web_ns.models[WebSessionDetailResponse.__name__])
+    @web_ns.response(200, "Published session detail", web_ns.models[AgentSessionDetailResponse.__name__])
     def get(self, app_model: App, end_user: EndUser, session_id: UUID):
         detail = _translate_runtime_fault(
-            lambda: build_runtime_facade().get_session(_published_request(app_model, end_user), str(session_id))
+            lambda: build_session_service().get_detail(_published_request(app_model, end_user), str(session_id))
         )
-        return detail.model_dump(mode="json"), 200
+        return agent_session_detail_to_wire(detail).model_dump(mode="json"), 200
 
 
 @web_ns.route("/agent/sessions/<uuid:session_id>/messages")
@@ -378,10 +389,12 @@ class PublishedSessionMessagesApi(WebApiResource):
             upload_ids=payload.upload_ids,
         )
         ack = _translate_runtime_fault(
-            lambda: build_runtime_facade().send(
+            lambda: build_session_service().send(
                 _published_request(app_model, end_user),
                 str(session_id),
                 runtime_input,
+                group_id=payload.group_id,
+                agent_id=None,
             )
         )
         return AgentMessageAckResponse(

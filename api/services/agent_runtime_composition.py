@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import httpx
 
@@ -18,7 +18,12 @@ from core.agent_sdk.application.attachments.errors import (
     AttachmentIOError,
     AttachmentTooLarge,
 )
-from core.agent_sdk.application.session_runtime.contracts import RuntimeRequest, RuntimeRole
+from core.agent_sdk.application.session_runtime.contracts import (
+    ConfigIdentity,
+    ResolvedRuntimeIdentity,
+    RuntimeRequest,
+    RuntimeRole,
+)
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceConfigFault,
     InstanceInitializing,
@@ -37,6 +42,9 @@ from services.agent_runtime_resolver import (
     resolve_published_agent,
 )
 from services.agent_session_ownership import PreviewAppScopedSessionOwnership
+
+if TYPE_CHECKING:
+    from core.agent_sdk.application.session_management.contracts import SessionScope
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +155,7 @@ def build_agent_workspace_facade():
     )
 
 
-def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
+def build_agent_session_runtime_facade(session_gate=None) -> AgentSessionRuntimeFacade:
     from core.agent_sdk.adapters.redis_takeover_registry import RedisTakeoverRegistry
 
     return AgentSessionRuntimeFacade(
@@ -156,6 +164,54 @@ def build_agent_session_runtime_facade() -> AgentSessionRuntimeFacade:
         instances=_build_instances(),
         gateways=NodeSessionGatewayFactory(),
         takeover=RedisTakeoverRegistry(redis_client),
+        session_gate=session_gate,
+    )
+
+
+def _resolve_node_for_scope(scope: SessionScope) -> str | None:
+    """Resolve which Node hosts ``scope``'s app+runtime role (None if no instance).
+
+    The delete/run-status adapters need a concrete Node from the management-plane
+    ``SessionScope`` (tenant + app + runtime role). The instance adapter resolves
+    it via ``get_instance(app_id, runtime_role, tenant_id)``; the identity's
+    config fields are placeholders because node resolution only reads tenant/app/
+    role.
+    """
+    # ``source_kind`` is a placeholder for node resolution (which reads only
+    # tenant/app/role), but keep it semantically correct per role so a future
+    # source_kind-aware node selection does not mis-route a published delete.
+    source_kind = "frozen_snapshot" if scope.runtime_role == RuntimeRole.PUBLISHED else "draft"
+    identity = ResolvedRuntimeIdentity(
+        tenant_id=scope.tenant_id,
+        app_id=scope.app_id,
+        agent_id="",
+        config_identity=ConfigIdentity(
+            role=scope.runtime_role,
+            source_kind=source_kind,
+            source_id="",
+            version="",
+            fingerprint="",
+        ),
+    )
+    instance = _build_instances().resolve(identity)
+    return instance.node_id if (instance is not None and instance.node_id) else None
+
+
+def build_node_delete_port():
+    from core.agent_sdk.adapters.node_session_delete import NodeSessionDeletePort
+
+    return NodeSessionDeletePort(
+        gateway_factory=NodeSessionGatewayFactory().for_node,
+        resolve_node=_resolve_node_for_scope,
+    )
+
+
+def build_run_status_port():
+    from core.agent_sdk.adapters.node_session_run_status import NodeSessionRunStatusPort
+
+    return NodeSessionRunStatusPort(
+        gateway_factory=NodeSessionGatewayFactory().for_node,
+        resolve_node=_resolve_node_for_scope,
     )
 
 

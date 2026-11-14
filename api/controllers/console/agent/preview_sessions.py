@@ -21,16 +21,18 @@ from controllers.common.agent_session_wire import (
     AttachmentContentQuery,
     AttachmentErrorResponse,
     AttachmentUploadResponse,
-    ConsoleSessionCreatedResponse,
-    ConsoleSessionDetailResponse,
+    AgentSessionDetailResponse,
     SessionAcceptedResponse,
     SessionResolveResponse,
+    SessionCreatedResponse,
+    agent_session_detail_to_wire,
     encode_session_event,
     message_text_exceeds_limit,
 )
 from controllers.common.errors import NoFileUploadedError, TooManyFilesError
 from controllers.common.fields import BinaryFileResponse, EventStreamResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.session_management_http import SessionManagementHTTPError
 from controllers.console import console_ns
 from controllers.console.agent.error import (
     AppInstanceConfigFaultHTTPError,
@@ -86,6 +88,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
+from core.agent_sdk.application.session_management.errors import SessionManagementError
 from core.agent_sdk.permission_modes import SessionPermissionMode
 from libs.login import login_required
 from models import Account
@@ -150,9 +153,9 @@ register_response_schema_models(
     AgentMessageAckResponse,
     AttachmentErrorResponse,
     BinaryFileResponse,
-    ConsoleSessionCreatedResponse,
+    SessionCreatedResponse,
     AgentSessionListResponse,
-    ConsoleSessionDetailResponse,
+    AgentSessionDetailResponse,
     SessionAcceptedResponse,
     SessionResolveResponse,
     EventStreamResponse,
@@ -163,6 +166,12 @@ def build_runtime_facade():
     from services.agent_runtime_composition import build_agent_session_runtime_facade
 
     return build_agent_session_runtime_facade()
+
+
+def build_session_service():
+    from services.agent_session_management_composition import build_agent_session_service
+
+    return build_agent_session_service()
 
 
 def _runtime_request(current_user: Account, agent_id: UUID) -> RuntimeRequest:
@@ -264,6 +273,8 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise ApprovalAuthorityTransferredHTTPError() from exc
     except RuntimeControlRejected as exc:
         raise RuntimeControlRejectedHTTPError() from exc
+    except SessionManagementError as exc:
+        raise SessionManagementHTTPError(exc) from exc
 
 
 def _sse_response(stream: Callable[[], Iterator[str]]) -> Response:
@@ -275,16 +286,16 @@ def _sse_response(stream: Callable[[], Iterator[str]]) -> Response:
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions")
 class PreviewSessionListApi(Resource):
-    @console_ns.response(201, "Preview session created", console_ns.models[ConsoleSessionCreatedResponse.__name__])
+    @console_ns.response(201, "Preview session created", console_ns.models[SessionCreatedResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
     @with_current_user
     def post(self, current_user: Account, agent_id: UUID):
-        summary = _translate_runtime_fault(
-            lambda: build_runtime_facade().create_session(_runtime_request(current_user, agent_id))
+        session_id = _translate_runtime_fault(
+            lambda: build_session_service().create(_runtime_request(current_user, agent_id))
         )
-        return {"session_id": summary.session_id}, 201
+        return {"session_id": session_id}, 201
 
     @console_ns.response(200, "Preview sessions listed", console_ns.models[AgentSessionListResponse.__name__])
     @setup_required
@@ -316,10 +327,12 @@ class PreviewSessionMessagesApi(Resource):
         _validate_message(payload)
         _maybe_write_login_run_binding(current_user, agent_id, str(session_id))
         result = _translate_runtime_fault(
-            lambda: build_runtime_facade().send(
+            lambda: build_session_service().send(
                 _runtime_request(current_user, agent_id),
                 str(session_id),
                 _runtime_input(payload),
+                group_id=payload.group_id,
+                agent_id=str(agent_id),
             )
         )
         return AgentMessageAckResponse(
@@ -444,23 +457,19 @@ class PreviewSessionModelApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>")
 class PreviewSessionDetailApi(Resource):
-    @console_ns.response(200, "Preview session detail", console_ns.models[ConsoleSessionDetailResponse.__name__])
+    @console_ns.response(200, "Preview session detail", console_ns.models[AgentSessionDetailResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
     @with_current_user
     def get(self, current_user: Account, agent_id: UUID, session_id: UUID):
         detail = _translate_runtime_fault(
-            lambda: build_runtime_facade().get_session(
+            lambda: build_session_service().get_detail(
                 _runtime_request(current_user, agent_id),
                 str(session_id),
             )
         )
-        return {
-            "session_id": detail.session_id,
-            "instance_status": detail.instance_status,
-            "messages": detail.messages,
-        }, 200
+        return agent_session_detail_to_wire(detail).model_dump(mode="json"), 200
 
 
 @console_ns.route(

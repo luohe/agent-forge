@@ -39,12 +39,9 @@ from core.agent_sdk.application.attachments.errors import (
 )
 from core.agent_sdk.application.session_runtime.contracts import (
     CommandAck,
-    ConfigIdentity,
     RuntimeEvent,
     RuntimeRole,
     RuntimeStreamItem,
-    SessionDetail,
-    SessionSummary,
 )
 from core.agent_sdk.application.session_runtime.errors import (
     InstanceInitializing,
@@ -57,14 +54,6 @@ AGENT_ID = "00000000-0000-0000-0000-0000000000a1"
 SESSION_ID = "11111111-1111-1111-1111-111111111111"
 CLIENT_MESSAGE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 UPLOAD_ID = "a" * 32
-CONFIG = ConfigIdentity(
-    role=RuntimeRole.PREVIEW,
-    source_kind="active_snapshot",
-    source_id="snapshot-a",
-    version="1",
-    fingerprint="fingerprint-a",
-    transitional=True,
-)
 
 
 def _urls_for(resource: type) -> set[str]:
@@ -91,6 +80,12 @@ def _facade(monkeypatch) -> Mock:
     facade = Mock()
     monkeypatch.setattr("controllers.console.agent.preview_sessions.build_runtime_facade", Mock(return_value=facade))
     return facade
+
+
+def _service(monkeypatch) -> Mock:
+    service = Mock()
+    monkeypatch.setattr("controllers.console.agent.preview_sessions.build_session_service", Mock(return_value=service))
+    return service
 
 
 def test_preview_routes_registered() -> None:
@@ -198,15 +193,15 @@ def test_preview_attachment_upload_hides_untrusted_node_error(app: Flask, monkey
 
 
 def test_create_passes_trusted_preview_identity_to_shared_facade(app: Flask, monkeypatch) -> None:
-    facade = _facade(monkeypatch)
-    facade.create_session.return_value = SessionSummary(session_id=SESSION_ID, config_identity=CONFIG)
+    service = _service(monkeypatch)
+    service.create.return_value = SESSION_ID
     api = PreviewSessionListApi()
 
     with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions", method="POST"):
         body, status = unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID)
 
     assert (body, status) == ({"session_id": SESSION_ID}, 201)
-    runtime_request = facade.create_session.call_args.args[0]
+    runtime_request = service.create.call_args.args[0]
     assert runtime_request.role is RuntimeRole.PREVIEW
     assert runtime_request.principal.tenant_id == "tenant-a"
     assert runtime_request.principal.actor_id == "account-a"
@@ -214,13 +209,13 @@ def test_create_passes_trusted_preview_identity_to_shared_facade(app: Flask, mon
 
 
 def test_owner_chain_mismatch_remains_404(app: Flask, monkeypatch) -> None:
-    facade = _facade(monkeypatch)
-    facade.create_session.side_effect = RuntimeTargetNotFound("agent not found")
-    api = PreviewSessionListApi()
+    service = _service(monkeypatch)
+    service.get_detail.side_effect = RuntimeTargetNotFound("agent not found")
+    api = PreviewSessionDetailApi()
 
-    with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions", method="POST"):
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}", method="GET"):
         with pytest.raises(NotFound):
-            unwrap(api.post)(api, current_user=_user(), agent_id=AGENT_ID)
+            unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
 
 
 def test_message_payload_guards_run_before_facade(app: Flask, monkeypatch) -> None:
@@ -264,8 +259,8 @@ def test_preview_message_rejects_legacy_files_payload(app: Flask, monkeypatch) -
 
 
 def test_runtime_initializing_maps_to_existing_409(app: Flask, monkeypatch) -> None:
-    facade = _facade(monkeypatch)
-    facade.send.side_effect = InstanceInitializing("starting")
+    service = _service(monkeypatch)
+    service.send.side_effect = InstanceInitializing("starting")
     api = PreviewSessionMessagesApi()
 
     with app.test_request_context(
@@ -393,20 +388,57 @@ def test_events_preflight_faults_before_response(
 
 
 def test_detail_preserves_preview_wire_shape(app: Flask, monkeypatch) -> None:
-    facade = _facade(monkeypatch)
-    facade.get_session.return_value = SessionDetail(
-        session_id=SESSION_ID,
-        instance_status="initializing",
-        messages=[],
-        config_identity=CONFIG,
+    from datetime import datetime
+
+    from core.agent_sdk.application.session_management.contracts import (
+        AgentSessionStatus,
+        AgentSessionSummary,
+        RunStatus,
     )
+
+    now = datetime(2026, 1, 2, 3, 4, 5)
+    summary = AgentSessionSummary(
+        id=SESSION_ID,
+        title="hello",
+        status=AgentSessionStatus.ACTIVE,
+        run_status=RunStatus.IDLE,
+        group_id=None,
+        unread=False,
+        revision=3,
+        last_activity_at=now,
+        created_at=now,
+        updated_at=now,
+        archived_at=None,
+        auto_archived=None,
+        transcript_status="available",
+    )
+    service = _service(monkeypatch)
+    service.get_detail.return_value = {"session_id": SESSION_ID, "session": summary, "messages": []}
     api = PreviewSessionDetailApi()
 
     with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}", method="GET"):
         body, status = unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID)
 
     assert status == 200
-    assert body == {"session_id": SESSION_ID, "instance_status": "initializing", "messages": []}
+    assert body == {
+        "session_id": SESSION_ID,
+        "session": {
+            "id": SESSION_ID,
+            "title": "hello",
+            "status": "active",
+            "run_status": "idle",
+            "group_id": None,
+            "unread": False,
+            "revision": "3",
+            "last_activity_at": "2026-01-02T03:04:05Z",
+            "created_at": "2026-01-02T03:04:05Z",
+            "updated_at": "2026-01-02T03:04:05Z",
+            "archived_at": None,
+            "auto_archived": None,
+            "transcript_status": "available",
+        },
+        "messages": [],
+    }
 
 
 def test_stop_uses_current_run_semantics(app: Flask, monkeypatch) -> None:

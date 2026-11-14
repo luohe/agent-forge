@@ -142,3 +142,35 @@ class TakeoverRegistry(Protocol):
         letting an unestablished holder act.
         """
         ...
+
+
+class SessionLifecycleGate(Protocol):
+    """Optional management-plane hooks the runtime facade projects to the Catalog.
+
+    Wired in so run entry points (send/execute_run) gate on the durable Catalog
+    lifecycle — refuse ``deleting``, insert the Catalog row on the first message —
+    and successful activity is projected back (``sync_activity``). ``None`` keeps
+    the legacy behavior (no Catalog) byte-for-byte.
+    """
+
+    def ensure_send(
+        self,
+        identity: ResolvedRuntimeIdentity,
+        principal: RuntimePrincipal,
+        session_id: str,
+        *,
+        group_id: str | None = None,
+        agent_id: str | None = None,
+        first_message_text: str | None = None,
+    ) -> None: ...
+
+    def sync_activity(
+        self,
+        identity: ResolvedRuntimeIdentity,
+        session_id: str,
+        *,
+        event_time: Any,
+        auto_title: str | None = None,
+        transcript_status: str | None = None,
+    ) -> None: ...
+

@@ -21,7 +21,8 @@ import { RuntimeControls } from './hitl/runtime-controls'
 import { useAgentSession } from './hooks/use-agent-session'
 import { toThreadMessageLike } from './preview-message-converter'
 import { PreviewThread } from './preview-thread'
-import { AgentPreviewSessionList } from './session-list'
+import { SessionSidebar } from './session-management/session-sidebar'
+import type { SessionManagementTransport } from './session-management/transport'
 import { projectTaskList } from './task-list-state'
 
 // The App runtime session is unusable for sending in these states; the panel
@@ -96,6 +97,10 @@ export type AgentSessionChatProps = AgentSessionDisplay & {
   // stable across renders (the caller memoizes the factory result) so the hook
   // does not re-subscribe its events channel on every render.
   transport: SessionTransport
+  // The session management transport (catalog / groups / mutations), bound by
+  // the caller for the same surface. Drives the sidebar. MUST also be
+  // referentially stable (the caller memoizes the factory result).
+  managementTransport: SessionManagementTransport
   sessionId: string | null
   disabled?: boolean
   active?: boolean
@@ -191,12 +196,13 @@ function CreatingNotice() {
   )
 }
 
-// The runtime-agnostic Agent session chat: session-list sidebar + live thread +
+// The runtime-agnostic Agent session chat: SessionSidebar + live thread +
 // degraded/initializing/empty states, driven entirely by the injected transport.
 // Preview and Published each wrap this with their own memoized transport and
 // display metadata; nothing here is aware of agentId, share code, or auth.
 export function AgentSessionChat({
   transport,
+  managementTransport,
   agentName,
   agentIcon,
   agentIconBackground,
@@ -216,6 +222,10 @@ export function AgentSessionChat({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const isStoppingRef = useRef(false)
   const attachments = useChatAttachments(transport, sessionId)
+  // The group a just-created draft belongs to (client-side memory, 契约 §5.3):
+  // carried on the draft's first message so the backend lands the first Catalog
+  // row in the right group. Cleared once the first message is sent.
+  const [draftGroupId, setDraftGroupId] = useState<string | null>(null)
   // Ids of system notices already auto-dismissed from the header banner. The
   // underlying systemNotices array is append-only (never dropped, so init still
   // feeds the permission label); this set hides them from the banner after a
@@ -242,19 +252,6 @@ export function AgentSessionChat({
     setModel,
   } = session
 
-  // Signal the session list after each turn finishes (isRunning true→false)
-  // that a new session may now be listed. This is only a hint: the list itself
-  // decides whether to re-fetch (it does so only when the active session isn't
-  // yet listed — i.e. it was just created). Signalling on every turn is fine
-  // because continuing an already-listed session is ignored downstream, so the
-  // list is not re-pulled on every message.
-  const [sessionListRefresh, setSessionListRefresh] = useState(0)
-  const prevIsRunningRef = useRef(isRunning)
-  useEffect(() => {
-    if (prevIsRunningRef.current && !isRunning) setSessionListRefresh((n) => n + 1)
-    prevIsRunningRef.current = isRunning
-  }, [isRunning])
-
   const submitMessage = useCallback(
     async (message: string) => {
       if (disabled || !canSend || isSubmitting || !attachments.allUploaded) return
@@ -277,8 +274,10 @@ export function AgentSessionChat({
               ...item
             }) => item,
           ),
+          ...(draftGroupId ? { group_id: draftGroupId } : {}),
         })
         if (sent !== false) {
+          setDraftGroupId(null)
           attachments.transferLocalUrls(uploaded)
           attachments.clear()
         } else throw new Error('send_failed')
@@ -286,7 +285,7 @@ export function AgentSessionChat({
         setIsSubmitting(false)
       }
     },
-    [disabled, canSend, isSubmitting, attachments, sendMessage],
+    [disabled, canSend, isSubmitting, attachments, sendMessage, draftGroupId],
   )
 
   const handleSend = useCallback(
@@ -452,11 +451,16 @@ export function AgentSessionChat({
         }
       >
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <AgentPreviewSessionList
-            transport={transport}
+          <SessionSidebar
+            transport={managementTransport}
             activeSessionId={sessionId}
-            refreshSignal={sessionListRefresh}
-            onSelect={(nextSessionId) => onSessionIdChange?.(nextSessionId)}
+            onSelect={(nextSessionId, nextDraftGroupId) => {
+              // `nextDraftGroupId` is present only for a just-created draft:
+              // undefined → an existing session (clear any pending draft group),
+              // null → a top-level draft (Ungrouped), a group id → a group draft.
+              setDraftGroupId(nextDraftGroupId ?? null)
+              onSessionIdChange?.(nextSessionId)
+            }}
           />
         </div>
       </aside>

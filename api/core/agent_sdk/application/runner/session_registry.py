@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
-from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor
+from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor, unlink_transcripts
 
 logger = logging.getLogger(__name__)
 
@@ -299,3 +299,73 @@ class SessionRegistry:
         else:
             logger.info("reap: no victims this pass")
         return len(victims)
+
+    async def _delete_transcript_if_idle(self, session_id: str) -> str:
+        """Delete one session's transcript unless a live actor is busy.
+
+        Returns ``"deleted"`` or ``"busy"``. The busy re-check and close are
+        serialized with the actor's run-start lock (see
+        :meth:`SessionActor.close_if_idle`) so a run that is just about to begin
+        cannot slip past the check; a concurrent rebuild (a new actor for the
+        same id) is likewise treated as busy rather than unlinking a live
+        transcript. An ``OSError`` from the unlink propagates so the HTTP surface
+        maps it to ``session_delete_failed``.
+        """
+        async with self._lock:
+            actor = self._actors.get(session_id)
+        if actor is None:
+            await asyncio.to_thread(unlink_transcripts, session_id)
+            return "deleted"
+        if not await actor.close_if_idle():
+            return "busy"
+        async with self._lock:
+            if self._actors.get(session_id) is not actor:
+                # A concurrent get_or_create rebuilt the entry: the session is
+                # live again — do not unlink its transcript.
+                return "busy"
+            self._actors.pop(session_id, None)
+        await asyncio.to_thread(unlink_transcripts, session_id)
+        return "deleted"
+
+    async def delete(self, session_id: str) -> str:
+        """Delete one session's transcript, busy-checked by its live actor.
+
+        Returns ``"deleted"`` or ``"busy"``. A busy session has a live actor with
+        an in-flight/queued run; its Catalog stays archived and the caller retries.
+        An idle actor is closed first (frees the SDK CLI subprocess) before the
+        transcript is unlinked. An ``OSError`` from the unlink propagates so the
+        HTTP surface maps it to ``session_delete_failed``.
+        """
+        return await self._delete_transcript_if_idle(session_id)
+
+    async def delete_many(self, session_ids: list[str]) -> dict[str, list[str]]:
+        """Batch-delete transcripts; busy sessions skipped, unlink failures logged.
+
+        Applies the single-delete busy/idempotency rules per id and returns
+        ``{"deleted": [...], "busy": [...]}``. An id whose unlink raised is in
+        neither list (left for the next retry, where a missing file counts as
+        success), so the Catalog is never told to drop a row whose transcript
+        delete did not confirm.
+        """
+        deleted: list[str] = []
+        busy: list[str] = []
+        for sid in session_ids:
+            try:
+                verdict = await self._delete_transcript_if_idle(sid)
+            except OSError:
+                logger.exception("transcript unlink failed sid=%s; skipped for retry", sid)
+                continue
+            (deleted if verdict == "deleted" else busy).append(sid)
+        return {"deleted": deleted, "busy": busy}
+
+    def run_statuses(self, session_ids: list[str]) -> dict[str, str]:
+        """Best-effort ``running``/``idle`` projection per session id.
+
+        Read-only display marker sourced from each live actor's
+        ``has_active_run`` predicate; an id with no live actor is idle. Never
+        persisted and never used in any business decision.
+        """
+        return {
+            sid: ("running" if (actor := self._actors.get(sid)) is not None and actor.has_active_run else "idle")
+            for sid in session_ids
+        }

@@ -13,6 +13,9 @@ Endpoints (contract §5):
 - ``GET  /sessions``                   list_sessions projection
 - ``GET  /sessions/{id}/messages``     get_session_messages projection
 - ``POST /sessions/{id}/close``        disconnect the client (keeps files)
+- ``DELETE /sessions/{id}``            delete one session's transcript (busy-checked)
+- ``POST /sessions/delete-many``       batch-delete transcripts (一键清空归档)
+- ``POST /sessions/run-status``        read-only running/idle projection
 
 Auth: every endpoint except ``/health`` requires ``Authorization: Bearer
 <token>`` matching the per-container token the Node Agent injected. Missing or
@@ -120,6 +123,9 @@ class _RegistryLike(Protocol):
     async def close(self, session_id: str) -> None: ...
     async def drain_all(self, timeout: float) -> int: ...
     async def reap_idle(self) -> int: ...
+    async def delete(self, session_id: str) -> str: ...
+    async def delete_many(self, session_ids: list[str]) -> dict[str, list[str]]: ...
+    def run_statuses(self, session_ids: list[str]) -> dict[str, str]: ...
 
 
 _Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -353,6 +359,55 @@ async def _post_close(request: web.Request) -> web.Response:
     return web.json_response({"closed": True})
 
 
+async def _delete_session(request: web.Request) -> web.Response:
+    """Delete one session's transcript, busy-checked by its live actor (§4.8).
+
+    ``busy`` → 409 (Catalog unchanged, retry); a filesystem delete failure → 500
+    ``session_delete_failed`` (the control plane keeps the session ``deleting``
+    and retries). The 500 here is mapped to the public 503 by the Node gateway.
+    """
+    session_id = request.match_info["session_id"]
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    try:
+        result = await registry.delete(session_id)
+    except OSError:
+        return web.json_response({"code": "session_delete_failed"}, status=500)
+    if result == "busy":
+        return web.json_response({"code": "session_busy"}, status=409)
+    return web.json_response({"deleted": True})
+
+
+async def _delete_many_sessions(request: web.Request) -> web.Response:
+    """Batch-delete transcripts in one RPC (一键清空归档, §4.9).
+
+    Busy sessions are skipped into ``busy`` (never implicitly stopped/awaited);
+    an id whose unlink failed is in neither list, so the Catalog only drops rows
+    whose transcript delete the Node confirmed.
+    """
+    body = await request.json()
+    session_ids = body.get("session_ids") if isinstance(body, dict) else None
+    if not isinstance(session_ids, list) or not all(isinstance(sid, str) for sid in session_ids):
+        return web.json_response({"code": "invalid_request"}, status=422)
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    result = await registry.delete_many(session_ids)
+    return web.json_response(result)
+
+
+async def _post_run_status(request: web.Request) -> web.Response:
+    """Read-only ``run_status`` projection for a batch of session ids (§3.3).
+
+    The Node reports ``"running"`` for a live actor with an in-flight/queued run
+    and ``"idle"`` otherwise (including ids with no live actor). Purely a display
+    marker — never persisted and never used in any business decision.
+    """
+    body = await request.json()
+    session_ids = body.get("session_ids") if isinstance(body, dict) else None
+    if not isinstance(session_ids, list) or not all(isinstance(sid, str) for sid in session_ids):
+        return web.json_response({"code": "invalid_request"}, status=422)
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    return web.json_response(registry.run_statuses(session_ids))
+
+
 async def _get_sessions(request: web.Request) -> web.Response:
     reader: SessionReader = request.app[_READER_KEY]
     rows = await reader.list_sessions()
@@ -428,6 +483,9 @@ def create_runner_app(
     app.router.add_post("/sessions/{session_id}/runtime/model", _post_model)
     app.router.add_post("/drain", _post_drain)
     app.router.add_post("/sessions/{session_id}/close", _post_close)
+    app.router.add_delete("/sessions/{session_id}", _delete_session)
+    app.router.add_post("/sessions/delete-many", _delete_many_sessions)
+    app.router.add_post("/sessions/run-status", _post_run_status)
     app.router.add_get("/sessions", _get_sessions)
     app.router.add_get("/sessions/{session_id}/messages", _get_session_messages)
     app.router.add_get(

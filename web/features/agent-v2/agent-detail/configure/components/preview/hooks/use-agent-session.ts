@@ -57,6 +57,10 @@ type SendMessageInput = {
   text: string
   attachments: MessageAttachment[]
   uploadIds: string[]
+  // First-message group ownership for a group draft. Only carried on the first
+  // message (the client remembers the draft's group); the backend ignores it for
+  // an already-materialized session.
+  group_id?: string | null
 }
 
 // A non-conversational SDK notice surfaced to the UI (init / task_* / rate_limit
@@ -107,22 +111,6 @@ const INSTANCE_FAULT_STATUS: Record<string, PreviewInstanceStatus> = {
   app_instance_maintenance: 'maintenance',
   app_instance_initializing: 'initializing',
 }
-
-// The detail probe returns the raw instance *status value* (contract §3), not an
-// error code — mapped here separately from the 409 fault codes above.
-const INSTANCE_STATUS_VALUE: Record<string, PreviewInstanceStatus> = {
-  initializing: 'initializing',
-  ready: 'ready',
-  running: 'ready',
-  stopped: 'ready',
-  unavailable: 'unavailable',
-  maintenance: 'maintenance',
-}
-
-// Stop polling for readiness after this long so a permanently stuck instance
-// does not poll forever; the user still has the manual restart control.
-const INITIALIZING_POLL_INTERVAL_MS = 2000
-const INITIALIZING_POLL_TIMEOUT_MS = 120000
 
 function faultStatus(error: unknown): PreviewInstanceStatus | null {
   if (typeof error !== 'object' || error === null) return null
@@ -274,14 +262,10 @@ export function useAgentSession({
   const [runState, setRunState] = useState<SessionState>(createInitialSessionState)
   const [history, setHistory] = useState<PreviewChatMessage[]>([])
   const messageObjectUrlsRef = useRef(new Set<string>())
-  const [instanceStatus, setInstanceStatus] = useState<PreviewInstanceStatus>('initializing')
-  // Bumped to re-arm the detail probe after a mid-session container loss: the
-  // probe stops once it sees `ready`, so an in-session heal (send/events 409
-  // `app_instance_initializing`) has to explicitly restart polling. Kept separate
-  // from `instanceStatus` in the effect deps so ONLY an explicit re-probe request
-  // re-runs it — not every status write (which would clobber optimistic state and
-  // risk a ready→re-run→ready loop).
-  const [reprobeNonce, setReprobeNonce] = useState(0)
+  // Readiness is reactive (契约 §6): the detail endpoint no longer carries
+  // `instance_status`, so a session is optimistically ready until a send/events
+  // fault code (initializing / unavailable / maintenance) says otherwise.
+  const [instanceStatus, setInstanceStatus] = useState<PreviewInstanceStatus>('ready')
   const [error, setError] = useState<string | null>(null)
   // System notices (rate-limit / conversation-reset / mirror-error / init, etc.)
   // are not part of the conversation turns; they are surfaced separately so the
@@ -297,9 +281,9 @@ export function useAgentSession({
   // True once the user has driven local activity (sent a message) for the
   // current session, so a late history fetch never clobbers optimistic state.
   const hasLocalActivityRef = useRef(false)
-  // The sessionId the probe effect last ran a fresh-session reset for, so a bare
-  // re-probe (reprobeNonce bump, same session) is distinguished from a real
-  // session switch and does not wipe optimistic state.
+  // The sessionId the probe effect last ran a fresh-session reset for, so a
+  // session switch is distinguished from a same-session re-run and does not wipe
+  // optimistic state.
   const lastProbedSessionIdRef = useRef<string | null>(null)
   // Parent passes a fresh inline callback each render; hold it in a ref so the
   // probe effect can call it without listing it as a dependency (which would
@@ -475,15 +459,12 @@ export function useAgentSession({
   const handleStreamError = useCallback((code: string, _httpStatus?: number) => {
     // A mid-session container loss heals into a credentialed rebuild and answers
     // 409 `app_instance_initializing`. Treat it as "starting", NOT "unavailable":
-    // this re-arms the detail probe (its effect depends on instanceStatus) so the
-    // session polls back to ready once the rebuild lands — no manual Retry. Must
-    // be tested BEFORE the broad `409 && !maintenance` arm below, which would
-    // otherwise collapse it to `unavailable` and strand the panel.
+    // readiness is reactive, so the session returns to `ready` once a later
+    // `message_accepted` (or a successful re-send) lands. Must be tested BEFORE
+    // the broad `409 && !maintenance` arm below, which would otherwise collapse
+    // it to `unavailable` and strand the panel.
     if (code === 'app_instance_initializing') {
       setInstanceStatus('initializing')
-      // Re-arm the detail probe: it stopped polling once the session was ready,
-      // so a mid-session loss needs an explicit restart to poll back to ready.
-      setReprobeNonce((n) => n + 1)
     } else if (
       code === 'app_instance_unavailable' ||
       code === 'app_instance_config_fault' ||
@@ -524,14 +505,14 @@ export function useAgentSession({
 
   const ensureSession = useCallback(async (): Promise<string> => {
     if (sessionIdRef.current) return sessionIdRef.current
-    const { sessionId: created } = await transport.createSession()
+    const { session_id: created } = await transport.createSession()
     sessionIdRef.current = created
     onSessionIdChange?.(created)
     return created
   }, [transport, onSessionIdChange])
 
   const sendMessage = useCallback(
-    async ({ text, attachments, uploadIds }: SendMessageInput) => {
+    async ({ text, attachments, uploadIds, group_id }: SendMessageInput) => {
       if (!text.trim() && uploadIds.length === 0) return false
       const clientMessageId = newId()
       for (const attachment of attachments) {
@@ -567,7 +548,12 @@ export function useAgentSession({
       try {
         await transport.sendMessage({
           sessionId: activeSessionId,
-          body: { client_message_id: clientMessageId, text, upload_ids: uploadIds },
+          body: {
+            client_message_id: clientMessageId,
+            text,
+            upload_ids: uploadIds,
+            ...(group_id !== undefined && group_id !== null ? { group_id } : {}),
+          },
         })
       } catch (error) {
         for (const attachment of attachments) {
@@ -630,7 +616,7 @@ export function useAgentSession({
 
   const refresh = useCallback(async () => {
     try {
-      const { sessionId: created } = await transport.createSession()
+      const { session_id: created } = await transport.createSession()
       sessionIdRef.current = created
       onSessionIdChange?.(created)
     } catch {
@@ -645,17 +631,13 @@ export function useAgentSession({
     setRunState(fresh)
   }, [transport, onSessionIdChange])
 
-  // Probe the instance once per session + list sessions, and load the selected
-  // session's stored history. Re-runs when sessionId changes (session switch).
-  // Polls ONLY while the backend reports "initializing" (instance still being
-  // provisioned), with a hard timeout so a stuck instance never polls forever.
+  // Probe once per session + list sessions, and load the selected session's
+  // stored history. Re-runs when sessionId changes (session switch). There is no
+  // readiness polling: the detail endpoint no longer carries `instance_status`
+  // (契约 §6), so readiness is reactive via send/events fault codes.
   useEffect(() => {
     let cancelled = false
-    let pollTimer: ReturnType<typeof setInterval> | null = null
-    const startedAt = Date.now()
-    // A NEW session selection starts clean; allow history hydration for it. A bare
-    // re-probe (same session, container-loss heal) must NOT reset this flag, or it
-    // would clobber an in-flight optimistic turn — only a real session switch does.
+    // A NEW session selection starts clean; allow history hydration for it.
     if (lastProbedSessionIdRef.current !== sessionId) {
       lastProbedSessionIdRef.current = sessionId
       hasLocalActivityRef.current = false
@@ -665,10 +647,9 @@ export function useAgentSession({
     }
 
     // No session selected yet (first entry into Preview): pick one before probing.
-    // The instance-status probe rides on a sessionId, so without this the panel
-    // would never leave its initial "initializing" state. Reuse the most recent
-    // stored session (history preserved) or create a fresh one; the resulting id
-    // is lifted to the page-level state, which re-runs this effect with it set.
+    // Reuse the most recent stored session (history preserved) or create a fresh
+    // draft; the resulting id is lifted to the page-level state, which re-runs
+    // this effect with it set.
     if (!sessionId) {
       transport
         .listSessions()
@@ -679,7 +660,7 @@ export function useAgentSession({
             onSessionIdChangeRef.current?.(mostRecent)
             return
           }
-          return transport.createSession().then(({ sessionId: created }) => {
+          return transport.createSession().then(({ session_id: created }) => {
             if (!cancelled) onSessionIdChangeRef.current?.(created)
           })
         })
@@ -692,55 +673,36 @@ export function useAgentSession({
     }
     void transport.listSessions().catch(() => [])
 
-    const stopPolling = () => {
-      if (pollTimer !== null) {
-        clearInterval(pollTimer)
-        pollTimer = null
-      }
-    }
+    transport
+      .getSession(sessionId)
+      .then((res) => {
+        if (cancelled) return
+        // A successful detail read means the runtime is addressable; the detail
+        // no longer reports container readiness, so treat it as ready and let
+        // fault codes degrade it reactively from here.
+        setInstanceStatus('ready')
+        // History is authoritative for committed messages, while active local
+        // optimistic turns survive a late hydrate until their commit arrives.
+        runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
+        const authoritative = projectHistory(res.messages)
+        setHistory((items) =>
+          replaceWithAuthoritativeHistory(
+            items,
+            authoritative,
+            hasLocalActivityRef.current,
+            (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+          ),
+        )
+      })
+      .catch((probeError) => {
+        if (cancelled) return
+        setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
+      })
 
-    const probe = () => {
-      transport
-        .getSession(sessionId)
-        .then((res) => {
-          if (cancelled) return
-          const mapped = INSTANCE_STATUS_VALUE[res.instanceStatus] ?? 'unavailable'
-          setInstanceStatus(mapped)
-          if (mapped === 'initializing') {
-            // Keep polling until ready (or timeout); do not hydrate an empty
-            // history over the top of nothing repeatedly.
-            if (pollTimer === null && Date.now() - startedAt < INITIALIZING_POLL_TIMEOUT_MS)
-              pollTimer = setInterval(probe, INITIALIZING_POLL_INTERVAL_MS)
-            else if (Date.now() - startedAt >= INITIALIZING_POLL_TIMEOUT_MS) stopPolling()
-            return
-          }
-          stopPolling()
-          // History is authoritative for committed messages, while active local
-          // optimistic turns survive a late hydrate until their commit arrives.
-          runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
-          const authoritative = projectHistory(res.messages)
-          setHistory((items) =>
-            replaceWithAuthoritativeHistory(
-              items,
-              authoritative,
-              hasLocalActivityRef.current,
-              (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
-            ),
-          )
-        })
-        .catch((probeError) => {
-          if (cancelled) return
-          stopPolling()
-          setInstanceStatus(faultStatus(probeError) ?? 'unavailable')
-        })
-    }
-
-    probe()
     return () => {
       cancelled = true
-      stopPolling()
     }
-  }, [sessionId, transport, reprobeNonce])
+  }, [sessionId, transport])
 
   // Subscribe to the session-level events channel once a session is selected.
   // One long-lived SSE carries ALL runs' events + system notices (broadcast on

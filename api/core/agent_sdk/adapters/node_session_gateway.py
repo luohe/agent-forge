@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -21,6 +21,8 @@ from core.agent_sdk.application.attachments.errors import (
     AttachmentUploadNotReady,
 )
 from core.agent_sdk.application.contracts import RunExecutionPolicy
+from core.agent_sdk.application.session_management.contracts import RunStatus
+from core.agent_sdk.application.session_management.errors import RuntimeUnavailable
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeEvent,
     RuntimeInput,
@@ -100,6 +102,14 @@ def _call_node[Result](operation: Callable[[], Result]) -> Result:
         raise
     except httpx.RequestError as error:
         raise InstanceUnavailable("runtime node is unreachable") from error
+
+
+def _node_error_code(error: httpx.HTTPStatusError) -> str | None:
+    try:
+        payload = error.response.json()
+        return payload.get("code") if isinstance(payload, dict) else None
+    except (TypeError, ValueError):
+        return None
 
 
 class NodeSessionGateway:
@@ -257,6 +267,59 @@ class NodeSessionGateway:
 
     def history(self, key: RuntimeInstanceKey, session_id: str) -> list[dict[str, Any]]:
         return _call_node(lambda: self._client.get_messages(key, session_id))
+
+    def delete(self, key: RuntimeInstanceKey, session_id: str) -> Literal["deleted", "busy", "failed"]:
+        """Map one transcript delete against the Node to a literal verdict.
+
+        ``unavailable`` is NOT a verdict: a transport failure (or a Node that
+        cannot be resolved) raises :class:`RuntimeUnavailable` so the controller
+        maps it to 503 (retryable) — the caller must not drop the Catalog row.
+        """
+        try:
+            self._client.delete_session(key, session_id)
+        except httpx.HTTPStatusError as error:
+            code = _node_error_code(error)
+            if error.response.status_code == 409 and code == "session_busy":
+                return "busy"
+            if error.response.status_code == 500 and code == "session_delete_failed":
+                return "failed"
+            raise
+        except httpx.RequestError as error:
+            raise RuntimeUnavailable("runtime node is unreachable") from error
+        return "deleted"
+
+    def delete_many(self, key: RuntimeInstanceKey, session_ids: list[str]) -> dict[str, list[str]]:
+        """Batch-delete transcripts; the Node reports which ids it confirmed.
+
+        A transport failure raises :class:`RuntimeUnavailable` (nothing was
+        confirmed); otherwise the Node's ``deleted``/``busy`` lists are returned
+        verbatim so the Catalog only drops rows the Node actually deleted.
+        """
+        try:
+            result = self._client.delete_sessions(key, session_ids)
+        except httpx.RequestError as error:
+            raise RuntimeUnavailable("runtime node is unreachable") from error
+        if not isinstance(result, dict):
+            return {"deleted": [], "busy": []}
+        deleted = result.get("deleted")
+        busy = result.get("busy")
+        return {
+            "deleted": list(deleted) if isinstance(deleted, list) else [],
+            "busy": list(busy) if isinstance(busy, list) else [],
+        }
+
+    def run_statuses(self, key: RuntimeInstanceKey, session_ids: list[str]) -> dict[str, RunStatus]:
+        """Best-effort read-only running/idle projection; a failure yields ``{}``."""
+        try:
+            result = self._client.session_run_statuses(key, session_ids)
+        except Exception:
+            return {}
+        if not isinstance(result, dict):
+            return {}
+        return {
+            str(session_id): (RunStatus.RUNNING if value == "running" else RunStatus.IDLE)
+            for session_id, value in result.items()
+        }
 
     def attachment_content(
         self,

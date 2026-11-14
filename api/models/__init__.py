@@ -38,6 +38,12 @@ from .agent_app_instance import (
     Node,
     NodeStatus,
 )
+from .agent_session import (
+    AgentSession,
+    AgentSessionGroup,
+    SessionLifecycle,
+    TranscriptStatus,
+)
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .credential_permission import CredentialPermission
 from .credential_permission import CredentialType as CredentialPermissionType
@@ -152,6 +158,8 @@ __all__ = [
     "AgentRuntimeSessionOwnerType",
     "AgentRuntimeSessionStatus",
     "AgentScope",
+    "AgentSession",
+    "AgentSessionGroup",
     "AgentSource",
     "AgentStatus",
     "ApiToken",
@@ -216,6 +224,7 @@ __all__ = [
     "ProviderQuotaType",
     "ProviderType",
     "RevokedReason",
+    "SessionLifecycle",
     "Site",
     "SnippetType",
     "Tag",
@@ -232,6 +241,7 @@ __all__ = [
     "ToolLabelBinding",
     "ToolModelInvoke",
     "TraceAppConfig",
+    "TranscriptStatus",
     "TriggerOAuthSystemClient",
     "TriggerOAuthTenantClient",
     "TriggerSubscription",
