@@ -290,7 +290,7 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise SessionManagementHTTPError(exc) from exc
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")
+@web_ns.route("/agent/sessions/<string:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")
 class PublishedAttachmentContentApi(WebApiResource):
     @web_ns.doc(params=query_params_from_model(AttachmentContentQuery), produces=["application/octet-stream"])
     @web_ns.response(200, "Attachment content", web_ns.models[BinaryFileResponse.__name__])
@@ -298,7 +298,7 @@ class PublishedAttachmentContentApi(WebApiResource):
     @web_ns.response(413, "Attachment content too large", web_ns.models[AttachmentErrorResponse.__name__])
     @web_ns.response(415, "Attachment unsupported", web_ns.models[AttachmentErrorResponse.__name__])
     @web_ns.response(422, "Attachment invalid", web_ns.models[AttachmentErrorResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser, session_id: UUID, message_uuid: UUID, block_index: int):
+    def get(self, app_model: App, end_user: EndUser, session_id: str, message_uuid: UUID, block_index: int):
         query = AttachmentContentQuery.model_validate(request.args.to_dict(flat=True))
         download = query.download == "true"
         attachment = _translate_runtime_fault(
@@ -359,24 +359,24 @@ class PublishedSessionListApi(WebApiResource):
         return [item.model_dump(mode="json") if isinstance(item, BaseModel) else item for item in sessions], 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>")
+@web_ns.route("/agent/sessions/<string:session_id>")
 class PublishedSessionDetailApi(WebApiResource):
     @web_ns.response(200, "Published session detail", web_ns.models[AgentSessionDetailResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def get(self, app_model: App, end_user: EndUser, session_id: str):
         detail = _translate_runtime_fault(
             lambda: build_session_service().get_detail(_published_request(app_model, end_user), str(session_id))
         )
         return agent_session_detail_to_wire(detail).model_dump(mode="json"), 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/messages")
+@web_ns.route("/agent/sessions/<string:session_id>/messages")
 class PublishedSessionMessagesApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedMessagePayload.__name__])
     @web_ns.response(200, "Message accepted", web_ns.models[AgentMessageAckResponse.__name__])
     @web_ns.response(404, "Attachment upload not found", web_ns.models[AttachmentErrorResponse.__name__])
     @web_ns.response(409, "Attachment upload not ready", web_ns.models[AttachmentErrorResponse.__name__])
     @web_ns.response(422, "Invalid message attachment contract", web_ns.models[AttachmentErrorResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def post(self, app_model: App, end_user: EndUser, session_id: str):
         payload = PublishedMessagePayload.model_validate(request.get_json() or {})
         if message_text_exceeds_limit(payload):
             raise MessageTooLargeHTTPError()
@@ -405,11 +405,11 @@ class PublishedSessionMessagesApi(WebApiResource):
         ).model_dump(mode="json"), 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/events")
+@web_ns.route("/agent/sessions/<string:session_id>/events")
 class PublishedSessionEventsApi(WebApiResource):
     @web_ns.doc(produces=["text/event-stream"])
     @web_ns.response(200, "Published session event stream", web_ns.models[EventStreamResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def get(self, app_model: App, end_user: EndUser, session_id: str):
         events = _translate_runtime_fault(
             lambda: build_runtime_facade().subscribe_events(_published_request(app_model, end_user), str(session_id))
         )
@@ -432,11 +432,11 @@ class PublishedSessionEventsApi(WebApiResource):
         return response
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/stop")
+@web_ns.route("/agent/sessions/<string:session_id>/stop")
 class PublishedSessionStopApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedStopPayload.__name__])
     @web_ns.response(200, "Published run stop requested", web_ns.models[WebSessionStopResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def post(self, app_model: App, end_user: EndUser, session_id: str):
         payload = PublishedStopPayload.model_validate(request.get_json() or {})
         ack = _translate_runtime_fault(
             lambda: build_runtime_facade().stop(
@@ -448,11 +448,11 @@ class PublishedSessionStopApi(WebApiResource):
         return ack.model_dump(mode="json"), 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/interactions/<request_id>/resolve")
+@web_ns.route("/agent/sessions/<string:session_id>/interactions/<request_id>/resolve")
 class PublishedSessionResolveInteractionApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedResolveInteractionPayload.__name__])
     @web_ns.response(200, "Interaction resolved", web_ns.models[SessionResolveResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID, request_id: str):
+    def post(self, app_model: App, end_user: EndUser, session_id: str, request_id: str):
         payload = PublishedResolveInteractionPayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().resolve_interaction(
@@ -465,11 +465,11 @@ class PublishedSessionResolveInteractionApi(WebApiResource):
         return result, 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/runtime/permission-mode")
+@web_ns.route("/agent/sessions/<string:session_id>/runtime/permission-mode")
 class PublishedSessionPermissionModeApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedSessionPermissionModePayload.__name__])
     @web_ns.response(200, "Permission mode updated", web_ns.models[SessionAcceptedResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def post(self, app_model: App, end_user: EndUser, session_id: str):
         payload = PublishedSessionPermissionModePayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_permission_mode(
@@ -482,11 +482,11 @@ class PublishedSessionPermissionModeApi(WebApiResource):
         return result, 200
 
 
-@web_ns.route("/agent/sessions/<uuid:session_id>/runtime/model")
+@web_ns.route("/agent/sessions/<string:session_id>/runtime/model")
 class PublishedSessionModelApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedModelPayload.__name__])
     @web_ns.response(200, "Session model updated", web_ns.models[SessionAcceptedResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID):
+    def post(self, app_model: App, end_user: EndUser, session_id: str):
         payload = PublishedModelPayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_model(

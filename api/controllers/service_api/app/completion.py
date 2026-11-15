@@ -196,10 +196,10 @@ class ChatApi(Resource):
         )
 
 
-@service_api_ns.route("/chat-messages/<uuid:session_id>/runs/<string:run_id>/stop")
+@service_api_ns.route("/chat-messages/<string:session_id>/runs/<string:run_id>/stop")
 class AgentChatRunStopApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID, run_id: str):
+    def post(self, app_model: App, end_user: EndUser, session_id: str, run_id: str):
         if AppMode.value_of(app_model.mode) != AppMode.AGENT:
             raise NotChatAppError()
         payload = AgentStopPayload.model_validate(request.get_json() or {})
@@ -214,10 +214,10 @@ class AgentChatRunStopApi(Resource):
         return ack.model_dump(mode="json"), 200
 
 
-@service_api_ns.route("/chat-messages/<uuid:session_id>/runs/<string:run_id>/interactions/<string:request_id>/resolve")
+@service_api_ns.route("/chat-messages/<string:session_id>/runs/<string:run_id>/interactions/<string:request_id>/resolve")
 class AgentChatInteractionResolveApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, session_id: UUID, run_id: str, request_id: str):
+    def post(self, app_model: App, end_user: EndUser, session_id: str, run_id: str, request_id: str):
         if AppMode.value_of(app_model.mode) != AppMode.AGENT:
             raise NotChatAppError()
         payload = AgentResolveInteractionPayload.model_validate(request.get_json() or {})

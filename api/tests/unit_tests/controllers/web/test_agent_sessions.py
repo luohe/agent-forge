@@ -56,10 +56,10 @@ def test_published_transport_is_registered_on_expected_paths() -> None:
     routes = _routes_by_resource()
     assert routes[PublishedAttachmentUploadApi] == ("/agent/attachments/uploads",)
     assert routes[PublishedSessionListApi] == ("/agent/sessions",)
-    assert routes[PublishedSessionDetailApi] == ("/agent/sessions/<uuid:session_id>",)
-    assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<uuid:session_id>/messages",)
-    assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<uuid:session_id>/events",)
-    assert routes[PublishedSessionStopApi] == ("/agent/sessions/<uuid:session_id>/stop",)
+    assert routes[PublishedSessionDetailApi] == ("/agent/sessions/<string:session_id>",)
+    assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<string:session_id>/messages",)
+    assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<string:session_id>/events",)
+    assert routes[PublishedSessionStopApi] == ("/agent/sessions/<string:session_id>/stop",)
 
 
 def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, monkeypatch) -> None:

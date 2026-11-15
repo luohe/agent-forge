@@ -309,7 +309,7 @@ class PreviewSessionListApi(Resource):
         return [item.model_dump(mode="json") if isinstance(item, BaseModel) else item for item in sessions], 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/messages")
 class PreviewSessionMessagesApi(Resource):
     @console_ns.expect(console_ns.models[PreviewMessagePayload.__name__])
     @console_ns.response(200, "Message accepted", console_ns.models[AgentMessageAckResponse.__name__])
@@ -322,7 +322,7 @@ class PreviewSessionMessagesApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def post(self, current_user: Account, agent_id: UUID, session_id: str):
         payload = PreviewMessagePayload.model_validate(request.get_json() or {})
         _validate_message(payload)
         _maybe_write_login_run_binding(current_user, agent_id, str(session_id))
@@ -343,7 +343,7 @@ class PreviewSessionMessagesApi(Resource):
         ).model_dump(mode="json"), 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/events")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/events")
 class PreviewSessionEventsApi(Resource):
     @console_ns.doc(produces=["text/event-stream"])
     @console_ns.response(200, "Preview session event stream", console_ns.models[EventStreamResponse.__name__])
@@ -351,7 +351,7 @@ class PreviewSessionEventsApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def get(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def get(self, current_user: Account, agent_id: UUID, session_id: str):
         runtime_request = _runtime_request(current_user, agent_id)
         facade = build_runtime_facade()
 
@@ -372,7 +372,7 @@ class PreviewSessionEventsApi(Resource):
         return _sse_response(_stream)
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/stop")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/stop")
 class PreviewSessionStopApi(Resource):
     @console_ns.expect(console_ns.models[PreviewStopPayload.__name__])
     @console_ns.response(200, "Preview run stop requested", console_ns.models[SessionAcceptedResponse.__name__])
@@ -380,7 +380,7 @@ class PreviewSessionStopApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def post(self, current_user: Account, agent_id: UUID, session_id: str):
         payload = PreviewStopPayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().stop(
@@ -392,7 +392,7 @@ class PreviewSessionStopApi(Resource):
         return {"accepted": result.accepted}, 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/interactions/<request_id>/resolve")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/interactions/<request_id>/resolve")
 class PreviewSessionResolveInteractionApi(Resource):
     @console_ns.expect(console_ns.models[PreviewResolveInteractionPayload.__name__])
     @console_ns.response(200, "Interaction resolved", console_ns.models[SessionResolveResponse.__name__])
@@ -400,7 +400,7 @@ class PreviewSessionResolveInteractionApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def post(self, current_user: Account, agent_id: UUID, session_id: UUID, request_id: str):
+    def post(self, current_user: Account, agent_id: UUID, session_id: str, request_id: str):
         payload = PreviewResolveInteractionPayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().resolve_interaction(
@@ -413,7 +413,7 @@ class PreviewSessionResolveInteractionApi(Resource):
         return result, 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/permission-mode")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/runtime/permission-mode")
 class PreviewSessionPermissionModeApi(Resource):
     @console_ns.expect(console_ns.models[PreviewSessionPermissionModePayload.__name__])
     @console_ns.response(200, "Permission mode updated", console_ns.models[SessionAcceptedResponse.__name__])
@@ -421,7 +421,7 @@ class PreviewSessionPermissionModeApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def post(self, current_user: Account, agent_id: UUID, session_id: str):
         payload = PreviewSessionPermissionModePayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_permission_mode(
@@ -434,7 +434,7 @@ class PreviewSessionPermissionModeApi(Resource):
         return result, 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/runtime/model")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/runtime/model")
 class PreviewSessionModelApi(Resource):
     @console_ns.expect(console_ns.models[PreviewModelPayload.__name__])
     @console_ns.response(200, "Session model updated", console_ns.models[SessionAcceptedResponse.__name__])
@@ -442,7 +442,7 @@ class PreviewSessionModelApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def post(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def post(self, current_user: Account, agent_id: UUID, session_id: str):
         payload = PreviewModelPayload.model_validate(request.get_json() or {})
         result = _translate_runtime_fault(
             lambda: build_runtime_facade().set_model(
@@ -455,14 +455,14 @@ class PreviewSessionModelApi(Resource):
         return result, 200
 
 
-@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>")
+@console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>")
 class PreviewSessionDetailApi(Resource):
     @console_ns.response(200, "Preview session detail", console_ns.models[AgentSessionDetailResponse.__name__])
     @setup_required
     @login_required
     @account_initialization_required
     @with_current_user
-    def get(self, current_user: Account, agent_id: UUID, session_id: UUID):
+    def get(self, current_user: Account, agent_id: UUID, session_id: str):
         detail = _translate_runtime_fault(
             lambda: build_session_service().get_detail(
                 _runtime_request(current_user, agent_id),
@@ -473,7 +473,7 @@ class PreviewSessionDetailApi(Resource):
 
 
 @console_ns.route(
-    "/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content"
+    "/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content"
 )
 class PreviewAttachmentContentApi(Resource):
     @console_ns.doc(
@@ -489,7 +489,7 @@ class PreviewAttachmentContentApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_user
-    def get(self, current_user: Account, agent_id: UUID, session_id: UUID, message_uuid: UUID, block_index: int):
+    def get(self, current_user: Account, agent_id: UUID, session_id: str, message_uuid: UUID, block_index: int):
         query = AttachmentContentQuery.model_validate(request.args.to_dict(flat=True))
         download = query.download == "true"
         attachment = _translate_runtime_fault(

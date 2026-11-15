@@ -92,11 +92,11 @@ def test_preview_routes_registered() -> None:
     assert _urls_for(PreviewAttachmentUploadApi) == {"/agent/<uuid:agent_id>/preview/attachments/uploads"}
     assert _urls_for(PreviewSessionListApi) == {"/agent/<uuid:agent_id>/preview/sessions"}
     assert _urls_for(PreviewSessionMessagesApi) == {
-        "/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/messages"
+        "/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/messages"
     }
-    assert _urls_for(PreviewSessionEventsApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/events"}
-    assert _urls_for(PreviewSessionStopApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>/stop"}
-    assert _urls_for(PreviewSessionDetailApi) == {"/agent/<uuid:agent_id>/preview/sessions/<uuid:session_id>"}
+    assert _urls_for(PreviewSessionEventsApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/events"}
+    assert _urls_for(PreviewSessionStopApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/stop"}
+    assert _urls_for(PreviewSessionDetailApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>"}
 
 
 def test_preview_attachment_upload_uses_authenticated_tenant_and_agent(app: Flask, monkeypatch) -> None:
