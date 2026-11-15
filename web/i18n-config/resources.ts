@@ -1,3 +1,4 @@
+import type agentNodes from '../i18n/en-US/agent-nodes.json'
 import type agentV2 from '../i18n/en-US/agent-v-2.json'
 import type appAnnotation from '../i18n/en-US/app-annotation.json'
 import type appApi from '../i18n/en-US/app-api.json'
@@ -43,6 +44,7 @@ type RawResources = {
   appDebug: typeof appDebug
   appLog: typeof appLog
   appOverview: typeof appOverview
+  agentNodes: typeof agentNodes
   agentV2: typeof agentV2
   billing: typeof billing
   common: typeof common
@@ -139,6 +141,7 @@ export const namespaces = [
   'appDebug',
   'appLog',
   'appOverview',
+  'agentNodes',
   'agentV2',
   'billing',
   'common',

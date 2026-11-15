@@ -13,6 +13,7 @@ import { langGeniusVersionInfoAtom } from '@/context/version-state'
 import {
   isCurrentWorkspaceDatasetOperatorAtom,
   isCurrentWorkspaceEditorAtom,
+  isCurrentWorkspaceOwnerAtom,
 } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
@@ -30,6 +31,7 @@ export function MainNav({ className }: MainNavProps) {
   const langGeniusVersionInfo = useAtomValue(langGeniusVersionInfoAtom)
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
   const isCurrentWorkspaceEditor = useAtomValue(isCurrentWorkspaceEditorAtom)
+  const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const showEnvTag =
     langGeniusVersionInfo.current_env === 'TESTING' ||
@@ -42,6 +44,7 @@ export function MainNav({ className }: MainNavProps) {
         isMainNavRouteVisible(route, {
           canUseAppDeploy,
           isCurrentWorkspaceDatasetOperator,
+          isCurrentWorkspaceOwner,
           marketplaceEnabled: systemFeatures.enable_marketplace,
         }),
       ).map((route) => ({
@@ -51,7 +54,7 @@ export function MainNav({ className }: MainNavProps) {
         icon: route.icon,
         activeIcon: route.activeIcon,
       })),
-    [canUseAppDeploy, isCurrentWorkspaceDatasetOperator, systemFeatures.enable_marketplace, t],
+    [canUseAppDeploy, isCurrentWorkspaceDatasetOperator, isCurrentWorkspaceOwner, systemFeatures.enable_marketplace, t],
   )
 
   const renderLogo = () => {
