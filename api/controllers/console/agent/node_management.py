@@ -423,7 +423,7 @@ class AgentNodeMgmtApi(Resource):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def patch(self, node_id: str, current_user: Account):
+    def patch(self, current_user: Account, node_id: str):
         try:
             fields = NodeUpdatePayloadValidator.parse(request.get_json(silent=True))
         except ValueError as error:
@@ -448,7 +448,7 @@ class AgentNodeMgmtApi(Resource):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def delete(self, node_id: str, current_user: Account):
+    def delete(self, current_user: Account, node_id: str):
         with session_factory.create_session() as session:
             try:
                 delete_node(session, node_id=node_id)
@@ -468,7 +468,7 @@ class AgentNodeMgmtAppsApi(Resource):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def get(self, node_id: str, current_user: Account):
+    def get(self, current_user: Account, node_id: str):
         with session_factory.create_session() as session:
             apps = list_node_apps(session, node_id=node_id)
         return dump_response(NodeAppsResponse, {"apps": apps}), 200
@@ -492,7 +492,7 @@ class AgentNodeMgmtBindApi(Resource):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         try:
             physical_node_id, internal_url = NodeBindPayloadValidator.parse(request.get_json(silent=True))
         except ValueError as error:
@@ -531,7 +531,7 @@ class _NodeActionApi(Resource):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         raise NotImplementedError
 
     def _run(self, node_id: str, action) -> tuple[dict[str, Any], int]:
@@ -557,7 +557,7 @@ class AgentNodeMgmtUnbindApi(_NodeActionApi):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         def _action(session, *, logical_node_id):
             return unbind_node(
                 session,
@@ -577,7 +577,7 @@ class AgentNodeMgmtOfflineApi(_NodeActionApi):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         return self._run(
             node_id,
             lambda session, *, logical_node_id: set_node_offline(
@@ -597,7 +597,7 @@ class AgentNodeMgmtOnlineApi(_NodeActionApi):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         return self._run(
             node_id,
             lambda session, *, logical_node_id: set_node_online(session, logical_node_id=logical_node_id),
@@ -613,7 +613,7 @@ class AgentNodeMgmtDeploymentOffApi(_NodeActionApi):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         return self._run(
             node_id,
             lambda session, *, logical_node_id: set_node_deployment_enabled(
@@ -631,7 +631,7 @@ class AgentNodeMgmtDeploymentOnApi(_NodeActionApi):
     @workspace_owner_required
     @account_initialization_required
     @with_current_user
-    def post(self, node_id: str, current_user: Account):
+    def post(self, current_user: Account, node_id: str):
         return self._run(
             node_id,
             lambda session, *, logical_node_id: set_node_deployment_enabled(
