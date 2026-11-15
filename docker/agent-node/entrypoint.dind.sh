@@ -9,6 +9,8 @@ set -e
 # 即环境变量,后续进程(含 Python,pydantic env 为最高优先级源)平等消费,*不依赖进程 cwd*。
 # AGENT_NODE_PHYSICAL_ID、STORAGE_TYPE 等键因下方无条件兜底导出,历史上放 .env 会被盖死;走本 loader
 # 则文件值先进 env、兜底自动让位,细长尾巴变量(DB/REDIS/PLUGIN/OSS 15 条)全部可入文件。
+# AGENT_NODE_WORKSPACE_BACKUP_*(工作区灾难备份 4 条)与 JDCLOUD_OSS_* 同走此 file 通道进 node
+# 进程环境,Python 侧自带默认值,此处不做兜底导出(避免把文件值盖死)。
 # 实现本体:/app/bin/load-env-file.sh(与 console 入口、备份/恢复运维脚本共用一份)
 . /app/bin/load-env-file.sh
 

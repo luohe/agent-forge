@@ -47,6 +47,7 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app
 from core.agent_sdk.node.self_config import NodeSelfConfig
+from core.agent_sdk.node.workspace_backup.scheduler import WorkspaceBackupService
 
 _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
@@ -140,6 +141,7 @@ def build_node_app(
         identity_forget=identity_forget,
         runner_tokens=runner_tokens,
     )
+    backup_service = WorkspaceBackupService(apps_root=apps_root, self_config=self_config)
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(
         docker_client, identity_forget=identity_forget, node_id=lambda: self_config.effective_node_id
@@ -182,8 +184,10 @@ def build_node_app(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=control_token,
         ),
+        workspace_backup_service=backup_service,
     )
     _attach_heartbeat(app, self_config=self_config, apps_root=apps_root)
+    _attach_workspace_backup(app, backup_service)
     return app
 
 
@@ -235,6 +239,24 @@ def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps
 
     async def _on_cleanup(_app: web.Application) -> None:
         await heartbeat.stop()
+
+    app.on_startup.append(_on_startup)
+    app.on_cleanup.append(_on_cleanup)
+
+
+def _attach_workspace_backup(app: web.Application, service: WorkspaceBackupService) -> None:
+    """Start the periodic workspace snapshot scheduler with the app lifecycle.
+
+    The scheduler reads ``AGENT_NODE_WORKSPACE_BACKUP_*`` at each sweep; when
+    the switch is off (default) nothing runs and the node only logs. Manual
+    snapshot/restore routes stay available whenever the service is available.
+    """
+
+    async def _on_startup(_app: web.Application) -> None:
+        await service.start_scheduler()
+
+    async def _on_cleanup(_app: web.Application) -> None:
+        await service.stop_scheduler()
 
     app.on_startup.append(_on_startup)
     app.on_cleanup.append(_on_cleanup)

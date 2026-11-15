@@ -47,6 +47,15 @@ from core.agent_sdk.application.workspace.errors import (
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError, RunnerStartingError
+from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError
+from core.agent_sdk.node.workspace_backup.restore import InvalidSnapshotKeyError, RestoreIOError
+from core.agent_sdk.node.workspace_backup.scheduler import (
+    BackupInProgressError,
+    BackupNotAvailableError,
+    RestoreInProgressError,
+    WorkspaceBackupService,
+)
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +78,7 @@ _ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
 _ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
 _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 _TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
+_WORKSPACE_BACKUP_SERVICE_KEY = web.AppKey("workspace_backup_service", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 _JSON_BODY_SIZE_MULTIPLIER = 6
 _REQUEST_BODY_MARGIN_BYTES = 64 * 1024
@@ -93,6 +103,7 @@ class _ContainerManagerLike(Protocol):
         generation: int | None = None,
     ) -> str | None: ...
     async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
+    async def self_check(self, key: RuntimeInstanceKey) -> Any: ...
 
 
 class _RunnerProxyLike(Protocol):
@@ -1639,6 +1650,98 @@ async def _attachment_upload(request: web.Request) -> web.Response:
     )
 
 
+def _backup_service(request: web.Request) -> WorkspaceBackupService | None:
+    return cast(WorkspaceBackupService | None, request.app.get(_WORKSPACE_BACKUP_SERVICE_KEY))
+
+
+def _backup_unavailable_response() -> web.HTTPServiceUnavailable:
+    return web.HTTPServiceUnavailable(
+        text=json.dumps({"code": "backup_not_enabled"}), content_type="application/json"
+    )
+
+
+async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
+    """Manual snapshot trigger (contract §2.1) — packs claude/ + workspace/ and uploads.
+
+    Shares the periodic scheduler's packing function and per-(app, role)
+    in-flight registry; retention cleanup runs after the upload and never fails
+    the response.
+    """
+    key = _key(request)
+    service = _backup_service(request)
+    if service is None or not service.is_available():
+        raise _backup_unavailable_response()
+    data_path = _derived_data_path(request, key)
+    try:
+        result = await service.snapshot(app_id=key.app_id, role=key.role.value, app_root=data_path)
+    except BackupNotAvailableError:
+        raise _backup_unavailable_response() from None
+    except BackupInProgressError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "backup_in_progress"}), content_type="application/json"
+        ) from error
+    except BackupIOError as error:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
+        ) from error
+    return web.json_response(
+        {"snapshot_key": result.snapshot_key, "size_bytes": result.size_bytes, "time": result.time}
+    )
+
+
+async def _workspace_backup_restore(request: web.Request) -> web.Response:
+    """Restore one snapshot (contract §2.2) — download, repair JSONL tails, atomic swap.
+
+    The node is the authoritative container-state check: a non-stopped
+    container is refused before any download starts. Check order follows the
+    contract preconditions: availability, body shape, container stopped, then
+    the service's key-prefix validation and in-flight lock.
+    """
+    key = _key(request)
+    service = _backup_service(request)
+    if service is None or not service.is_available():
+        raise _backup_unavailable_response()
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    snapshot_key = body.get("snapshot_key") if isinstance(body, dict) else None
+    if not isinstance(snapshot_key, str) or not snapshot_key:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json"
+        )
+    manager = _manager(request.app)
+    status = await manager.self_check(key)
+    if status is not None and getattr(status, "running", False):
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "container_running"}), content_type="application/json"
+        )
+    data_path = _derived_data_path(request, key)
+    try:
+        repaired = await service.restore(
+            app_id=key.app_id, role=key.role.value, app_root=data_path, snapshot_key=snapshot_key
+        )
+    except BackupNotAvailableError:
+        raise _backup_unavailable_response() from None
+    except InvalidSnapshotKeyError as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json"
+        ) from error
+    except RestoreInProgressError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "restore_in_progress"}), content_type="application/json"
+        ) from error
+    except SnapshotNotFoundError as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "snapshot_not_found"}), content_type="application/json"
+        ) from error
+    except RestoreIOError as error:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "restore_io_error"}), content_type="application/json"
+        ) from error
+    return web.json_response({"restored": True, "repaired_files": repaired})
+
+
 def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Application], Awaitable[None]]:
     async def _on_startup(_app: web.Application) -> None:
         if cleaner is not None:
@@ -1661,6 +1764,7 @@ def create_node_app(
     control_token: str,
     runner_tokens: object,
     tool_caller: _ToolCallerLike | None = None,
+    workspace_backup_service: WorkspaceBackupService | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1696,6 +1800,8 @@ def create_node_app(
     app[_SESSION_EVENT_RELAYS_KEY] = {}
     if tool_caller is not None:
         app[_TOOL_CALLER_KEY] = tool_caller
+    if workspace_backup_service is not None:
+        app[_WORKSPACE_BACKUP_SERVICE_KEY] = workspace_backup_service
 
     app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
@@ -1736,6 +1842,8 @@ def create_node_app(
     app.router.add_delete(f"{prefix}/workspace/directory", _workspace_directory_delete)
     app.router.add_post(f"{prefix}/workspace/rename", _workspace_rename)
     app.router.add_post(f"{prefix}/workspace/move", _workspace_move)
+    app.router.add_post(f"{prefix}/workspace-backup/snapshot", _workspace_backup_snapshot)
+    app.router.add_post(f"{prefix}/workspace-backup/restore", _workspace_backup_restore)
 
     app.on_startup.append(_make_startup_cleanup(container_cleaner))
     return app

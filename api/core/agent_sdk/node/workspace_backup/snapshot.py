@@ -1,0 +1,158 @@
+"""Pack an App's workspace into a streamed tar.zst snapshot and upload it.
+
+Snapshot scope (contract §1): only ``claude/`` and ``workspace/`` under
+``{apps_root}/{role}/{app_id}`` — ``attachments/`` and ``runtime/`` are
+excluded, and the archive's top level is exactly those two directory entries.
+Packing streams (``tarfile`` mode ``w|`` into a zstd stream writer) so large
+workspaces never sit in memory; the temp archive lives next to the app root so
+the upload source and the data are on one filesystem.
+
+Retention (contract §4): keep the newest ``retain_count`` objects per
+``{app_id}/{role}`` prefix and delete anything older than ``retention_days``;
+the timestamp in the key (node-local UTC, ``yyyyMMdd-HHmmss``) is the sort key,
+with ``LastModified`` as the fallback for unparsable names.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import tarfile
+import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import zstandard as zstd
+
+from core.agent_sdk.node.workspace_backup.oss import SnapshotObject, SnapshotOSS
+
+logger = logging.getLogger(__name__)
+
+BACKUP_KEY_PREFIX = "agent-workspace-backup"
+SNAPSHOT_SUBDIRS = ("claude", "workspace")
+ARCHIVE_SUFFIX = ".tar.zst"
+TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
+
+
+class BackupIOError(Exception):
+    """Packing or uploading failed; surfaces as ``backup_io_error``."""
+
+
+@dataclass(frozen=True)
+class SnapshotResult:
+    snapshot_key: str
+    size_bytes: int
+    time: str
+
+
+def snapshot_prefix(node_id: str, app_id: str, role: str) -> str:
+    return f"{BACKUP_KEY_PREFIX}/{node_id}/{app_id}/{role}/"
+
+
+def snapshot_key(node_id: str, app_id: str, role: str, moment: datetime) -> str:
+    return f"{snapshot_prefix(node_id, app_id, role)}{moment.strftime(TIMESTAMP_FORMAT)}{ARCHIVE_SUFFIX}"
+
+
+def _parse_key_timestamp(logical_key: str) -> datetime | None:
+    name = logical_key.rsplit("/", 1)[-1]
+    if not name.endswith(ARCHIVE_SUFFIX):
+        return None
+    try:
+        return datetime.strptime(name[: -len(ARCHIVE_SUFFIX)], TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def pack_snapshot(
+    *,
+    app_root: str | Path,
+    app_id: str,
+    role: str,
+    node_id: str,
+    oss: SnapshotOSS,
+    now: datetime | None = None,
+) -> SnapshotResult:
+    """Tar + zstd the app's ``claude/`` and ``workspace/`` and upload the archive."""
+
+    root = Path(app_root)
+    sources = [sub for sub in SNAPSHOT_SUBDIRS if (root / sub).is_dir()]
+    if not sources:
+        raise BackupIOError(f"no claude/ or workspace/ directory under {root}")
+    moment = now or datetime.now(UTC)
+    key = snapshot_key(node_id, app_id, role, moment)
+
+    fd, temp_name = tempfile.mkstemp(prefix=".workspace-backup-", suffix=ARCHIVE_SUFFIX, dir=root.parent)
+    os.close(fd)
+    temp_path = Path(temp_name)
+    size_bytes = 0
+    try:
+        with open(temp_path, "wb") as raw:
+            compressor = zstd.ZstdCompressor(level=3)
+            with compressor.stream_writer(raw) as zstream:
+                with tarfile.open(fileobj=zstream, mode="w|") as tar:
+                    for sub in sources:
+                        tar.add(root / sub, arcname=sub)
+        size_bytes = temp_path.stat().st_size
+        oss.put_snapshot(key, temp_path)
+    except BackupIOError:
+        raise
+    except Exception as error:
+        logger.warning("workspace snapshot failed for %s/%s: %s", app_id, role, error, exc_info=True)
+        raise BackupIOError(f"failed to pack or upload snapshot for {app_id}/{role}") from error
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    return SnapshotResult(
+        snapshot_key=key,
+        size_bytes=size_bytes,
+        time=moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+
+
+def retention_cleanup(
+    *,
+    node_id: str,
+    app_id: str,
+    role: str,
+    oss: SnapshotOSS,
+    retain_count: int,
+    retention_days: int,
+    now: datetime | None = None,
+) -> list[str]:
+    """Delete snapshots beyond the newest ``retain_count`` or older than ``retention_days``.
+
+    Returns the deleted logical keys. Individual delete failures are logged and
+    skipped so one bad object never blocks the sweep (or the snapshot that
+    triggered it).
+    """
+
+    objects = oss.list_snapshots(snapshot_prefix(node_id, app_id, role))
+    moment = now or datetime.now(UTC)
+    cutoff = moment - timedelta(days=retention_days)
+    epoch = datetime.fromtimestamp(0, tz=UTC)
+
+    ordered = sorted(
+        objects,
+        key=lambda entry: (_parse_key_timestamp(entry.logical_key) or epoch, entry.logical_key),
+        reverse=True,
+    )
+
+    def over_age(entry: SnapshotObject) -> bool:
+        timestamp = _parse_key_timestamp(entry.logical_key)
+        if timestamp is None and entry.last_modified is not None:
+            timestamp = entry.last_modified
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=UTC)
+        return timestamp is not None and timestamp < cutoff
+
+    deleted: list[str] = []
+    for index, entry in enumerate(ordered):
+        if index < retain_count and not over_age(entry):
+            continue
+        try:
+            oss.delete_object(entry.logical_key)
+            deleted.append(entry.logical_key)
+        except Exception:
+            logger.warning("failed to delete expired snapshot %s", entry.logical_key, exc_info=True)
+    return deleted

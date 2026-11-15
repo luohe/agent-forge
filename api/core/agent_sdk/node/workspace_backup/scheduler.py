@@ -1,0 +1,266 @@
+"""WorkspaceBackupService — shared backup plumbing + the periodic scheduler.
+
+One service instance per node process owns:
+
+- the per-(app, role) **in-flight registry** shared by the manual HTTP routes
+  (``POST .../workspace-backup/snapshot`` / ``/restore``) and the periodic
+  scheduler, so a scheduled sweep can never overlap a manual snapshot or a
+  restore on the same app;
+- the manual snapshot/restore entry points (pack + retention, restore) run on
+  worker threads (``asyncio.to_thread``) so a large workspace never blocks the
+  node's event loop;
+- the asyncio scheduler: one sweep at startup, then one every
+  ``AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS``. Disabled switch, missing
+  OSS credentials, or an unbound node (no ``logical_node_id``) all downgrade
+  to warning logs — snapshots only ever exist under a logical node identity
+  (``agent-workspace-backup/{logical_node_id}/...``).
+
+Config is env-only (contract §4): ``AGENT_NODE_WORKSPACE_BACKUP_ENABLED``
+(default false), ``_INTERVAL_SECONDS`` (3600), ``_RETAIN_COUNT`` (24),
+``_RETENTION_DAYS`` (7).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+from core.agent_sdk.node.workspace_backup import restore as restore_mod
+from core.agent_sdk.node.workspace_backup import snapshot as snapshot_mod
+from core.agent_sdk.node.workspace_backup.oss import SnapshotOSS, build_snapshot_oss, oss_credentials_present
+from core.agent_sdk.node.workspace_backup.restore import RestoreIOError
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, SnapshotResult
+
+if TYPE_CHECKING:
+    from core.agent_sdk.node.self_config import NodeSelfConfig
+
+logger = logging.getLogger(__name__)
+
+_ENV_ENABLED = "AGENT_NODE_WORKSPACE_BACKUP_ENABLED"
+_ENV_INTERVAL_SECONDS = "AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS"
+_ENV_RETAIN_COUNT = "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT"
+_ENV_RETENTION_DAYS = "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS"
+
+_ROLES = (RuntimeRole.PREVIEW.value, RuntimeRole.PUBLISHED.value)
+
+
+class BackupNotAvailableError(Exception):
+    """Backup disabled, OSS credentials missing, or node unbound; surfaces as 503."""
+
+
+class BackupInProgressError(Exception):
+    """A snapshot/restore is already in flight for this (app, role); 409."""
+
+
+class RestoreInProgressError(Exception):
+    """A snapshot/restore is already in flight for this (app, role); 409."""
+
+
+@dataclass(frozen=True)
+class BackupConfig:
+    enabled: bool = False
+    interval_seconds: int = 3600
+    retain_count: int = 24
+    retention_days: int = 7
+
+    @staticmethod
+    def _bool(raw: str | None, default: bool) -> bool:
+        if raw is None:
+            return default
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+    @staticmethod
+    def _int(raw: str | None, default: int, minimum: int) -> int:
+        if raw is None:
+            return default
+        try:
+            value = int(raw.strip())
+        except ValueError:
+            logger.warning("invalid integer env value %r; using default %d", raw, default)
+            return default
+        return value if value >= minimum else default
+
+    @classmethod
+    def from_env(cls) -> BackupConfig:
+        return cls(
+            enabled=cls._bool(os.environ.get(_ENV_ENABLED), False),
+            interval_seconds=cls._int(os.environ.get(_ENV_INTERVAL_SECONDS), 3600, minimum=1),
+            retain_count=cls._int(os.environ.get(_ENV_RETAIN_COUNT), 24, minimum=1),
+            retention_days=cls._int(os.environ.get(_ENV_RETENTION_DAYS), 7, minimum=1),
+        )
+
+
+class WorkspaceBackupService:
+    def __init__(
+        self,
+        *,
+        apps_root: str,
+        self_config: NodeSelfConfig,
+        oss_factory: Callable[[], SnapshotOSS | None] = build_snapshot_oss,
+    ) -> None:
+        self._apps_root = Path(apps_root)
+        self._self_config = self_config
+        self._oss_factory = oss_factory
+        self._oss: SnapshotOSS | None = None
+        self._oss_attempted = False
+        self._in_flight: set[tuple[str, str]] = set()
+        self._scheduler_task: asyncio.Task | None = None
+
+    # --- availability -------------------------------------------------------
+
+    def is_available(self) -> bool:
+        """Enabled switch + OSS credentials + bound logical node identity."""
+        return bool(BackupConfig.from_env().enabled and self._self_config.logical_node_id and oss_credentials_present())
+
+    def _require_available(self) -> tuple[str, SnapshotOSS]:
+        node_id = self._self_config.logical_node_id
+        if not node_id:
+            raise BackupNotAvailableError("node is not bound to a logical node id")
+        if not oss_credentials_present():
+            raise BackupNotAvailableError("JDCLOUD_OSS_* credentials are missing")
+        if not BackupConfig.from_env().enabled:
+            raise BackupNotAvailableError("AGENT_NODE_WORKSPACE_BACKUP_ENABLED is false")
+        if self._oss is None:
+            if self._oss_attempted:
+                raise BackupIOError("OSS storage construction previously failed")
+            self._oss_attempted = True
+            try:
+                self._oss = self._oss_factory()
+            except Exception as error:
+                raise BackupIOError("failed to construct OSS storage") from error
+        if self._oss is None:
+            raise BackupNotAvailableError("OSS storage is unavailable")
+        return node_id, self._oss
+
+    # --- in-flight registry (single event loop, acquire before first await) -
+
+    def _try_acquire(self, app_id: str, role: str) -> bool:
+        token = (app_id, role)
+        if token in self._in_flight:
+            return False
+        self._in_flight.add(token)
+        return True
+
+    def _release(self, app_id: str, role: str) -> None:
+        self._in_flight.discard((app_id, role))
+
+    # --- manual entry points (HTTP routes) ----------------------------------
+
+    async def snapshot(self, *, app_id: str, role: str, app_root: str) -> SnapshotResult:
+        node_id, oss = self._require_available()
+        if not self._try_acquire(app_id, role):
+            raise BackupInProgressError(f"snapshot already in flight for {app_id}/{role}")
+        try:
+            result = await asyncio.to_thread(
+                snapshot_mod.pack_snapshot,
+                app_root=app_root,
+                app_id=app_id,
+                role=role,
+                node_id=node_id,
+                oss=oss,
+            )
+            config = BackupConfig.from_env()
+            try:
+                deleted = await asyncio.to_thread(
+                    snapshot_mod.retention_cleanup,
+                    node_id=node_id,
+                    app_id=app_id,
+                    role=role,
+                    oss=oss,
+                    retain_count=config.retain_count,
+                    retention_days=config.retention_days,
+                )
+                if deleted:
+                    logger.info(
+                        "workspace backup retention removed %d snapshot(s) for %s/%s", len(deleted), app_id, role
+                    )
+            except Exception:
+                # Retention must never fail a completed snapshot (contract §4:
+                # "失败记日志不阻塞").
+                logger.warning("retention cleanup failed for %s/%s", app_id, role, exc_info=True)
+            return result
+        finally:
+            self._release(app_id, role)
+
+    async def restore(self, *, app_id: str, role: str, app_root: str, snapshot_key: str) -> list[str]:
+        node_id, oss = self._require_available()
+        restore_mod.validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
+        if not self._try_acquire(app_id, role):
+            raise RestoreInProgressError(f"restore already in flight for {app_id}/{role}")
+        try:
+            return await asyncio.to_thread(
+                restore_mod.restore_snapshot,
+                snapshot_key=snapshot_key,
+                node_id=node_id,
+                app_id=app_id,
+                role=role,
+                app_root=app_root,
+                oss=oss,
+            )
+        finally:
+            self._release(app_id, role)
+
+    # --- periodic scheduler ---------------------------------------------------
+
+    async def start_scheduler(self) -> None:
+        config = BackupConfig.from_env()
+        if not config.enabled:
+            logger.info("workspace backup scheduler disabled (%s=false)", _ENV_ENABLED)
+            return
+        if self._scheduler_task is not None:
+            return
+        self._scheduler_task = asyncio.create_task(self._loop(), name="agent-node-workspace-backup")
+
+    async def stop_scheduler(self) -> None:
+        task, self._scheduler_task = self._scheduler_task, None
+        if task is None:
+            return
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                await self.run_all_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("workspace backup sweep failed")
+            interval = BackupConfig.from_env().interval_seconds
+            await asyncio.sleep(interval)
+
+    async def run_all_once(self) -> None:
+        """One sweep over ``{apps_root}/{role}/{app_id}``; every failure is per-app."""
+
+        config = BackupConfig.from_env()
+        if not config.enabled:
+            logger.info("workspace backup sweep skipped: %s=false", _ENV_ENABLED)
+            return
+        if not self._self_config.logical_node_id:
+            logger.warning("workspace backup sweep skipped: node not bound (no logical node id)")
+            return
+        if not oss_credentials_present():
+            logger.warning("workspace backup sweep skipped: JDCLOUD_OSS_* credentials missing")
+            return
+        for role in _ROLES:
+            role_dir = self._apps_root / role
+            if not role_dir.is_dir():
+                continue
+            for child in sorted(role_dir.iterdir()):
+                if not child.is_dir() or child.name.startswith("."):
+                    continue
+                try:
+                    result = await self.snapshot(app_id=child.name, role=role, app_root=str(child))
+                    logger.info("workspace snapshot uploaded: %s (%d bytes)", result.snapshot_key, result.size_bytes)
+                except BackupInProgressError:
+                    logger.warning("workspace snapshot already in flight for %s/%s; sweep skips it", child.name, role)
+                except (BackupIOError, RestoreIOError, BackupNotAvailableError) as error:
+                    logger.warning("workspace snapshot failed for %s/%s: %s", child.name, role, error)
+                except Exception:
+                    logger.exception("workspace snapshot failed for %s/%s", child.name, role)
