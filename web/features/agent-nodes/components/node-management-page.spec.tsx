@@ -4,15 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { render } from '@/test/console/render'
 import { NodeManagementPage } from './node-management-page'
 
-const { mockNodes, mockPool, createMutate, updateMutate, deleteMutate, bindMutate, unbindMutate } = vi.hoisted(() => ({
-  mockNodes: { current: [] as LogicalNodeView[] },
-  mockPool: { current: [] as PhysicalNodeView[] },
-  createMutate: vi.fn(),
-  updateMutate: vi.fn(),
-  deleteMutate: vi.fn(),
-  bindMutate: vi.fn(),
-  unbindMutate: vi.fn(),
-}))
+const { mockNodes, mockPool, createMutate, updateMutate, deleteMutate, bindMutate, unbindMutate } =
+  vi.hoisted(() => ({
+    mockNodes: { current: [] as LogicalNodeView[] },
+    mockPool: { current: [] as PhysicalNodeView[] },
+    createMutate: vi.fn(),
+    updateMutate: vi.fn(),
+    deleteMutate: vi.fn(),
+    bindMutate: vi.fn(),
+    unbindMutate: vi.fn(),
+  }))
 
 vi.mock('../hooks/use-node-mgmt-list', () => ({
   useNodeMgmtList: () => ({ data: { nodes: mockNodes.current }, isPending: false }),
@@ -39,6 +40,17 @@ vi.mock('../hooks/use-node-mutations', () => ({
 vi.mock('./migrate-wizard', () => ({
   MigrateWizard: () => null,
 }))
+
+// agent-workspace-backup 附加：节点卡「备份全部应用」的 service mutation（react-query），打桩隔离
+vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/agent-workspace-backup')>()
+  return {
+    ...actual,
+    useBackupNode: () => ({ mutate: vi.fn(), isPending: false }),
+    useRestoreWorkspaceBackup: () => ({ mutate: vi.fn(), isPending: false }),
+    useBackupSnapshots: () => ({ data: undefined, isPending: false }),
+  }
+})
 
 const createNode = (overrides: Partial<LogicalNodeView> = {}): LogicalNodeView => ({
   node_id: 'node-prod-01',
@@ -160,7 +172,9 @@ describe('NodeManagementPage 结构动作流', () => {
     await user.click(screen.getByRole('button', { name: 'agentNodes.pool.bindTo' }))
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('heading', { name: 'agentNodes.bind.title' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'agentNodes.bind.title' }),
+    ).toBeInTheDocument()
   })
 
   it('点「新建逻辑节点」打开新建对话框', async () => {
@@ -172,6 +186,8 @@ describe('NodeManagementPage 结构动作流', () => {
     await user.click(screen.getByRole('button', { name: 'agentNodes.page.create' }))
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('heading', { name: 'agentNodes.create.title' })).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'agentNodes.create.title' }),
+    ).toBeInTheDocument()
   })
 })

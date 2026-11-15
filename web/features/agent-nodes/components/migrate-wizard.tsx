@@ -1,18 +1,42 @@
 'use client'
 
 import type { LogicalNodeView, NodeAppItem } from '../models'
+import type {
+  NodeBackupResultItem,
+  RestoreWorkspaceBackupResponse,
+  WorkspaceBackupRuntimeRole,
+} from '@/service/agent-workspace-backup'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogCloseButton, DialogContent, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseNodeMgmtError } from '@/service/agent-node-mgmt'
+import {
+  parseWorkspaceBackupError,
+  useBackupNode,
+  useBackupSnapshots,
+  useRestoreWorkspaceBackup,
+} from '@/service/agent-workspace-backup'
+import { formatFileSize } from '@/utils/format'
 import { useNodeApps } from '../hooks/use-node-apps'
 import { useBindAgentNode, useOfflineAgentNode } from '../hooks/use-node-mutations'
 import { usePhysicalNodePool } from '../hooks/use-physical-node-pool'
+import { ConfirmDialog } from './confirm-dialog'
 
-const STEP_KEYS = ['migrate.stepBackup', 'migrate.stepOffline', 'migrate.stepOnline', 'migrate.stepRestore'] as const
+const STEP_KEYS = [
+  'migrate.stepBackup',
+  'migrate.stepOffline',
+  'migrate.stepOnline',
+  'migrate.stepRestore',
+] as const
 
 type Step = 1 | 2 | 3 | 4
 
@@ -23,7 +47,7 @@ export type MigrateWizardProps = {
 }
 
 /** 名下应用列表（第 1 步备份、第 4 步恢复共用，per-app 复用 useNodeApps）。 */
-function NodeAppsList({ apps, loading }: { apps: NodeAppItem[], loading: boolean }) {
+function NodeAppsList({ apps, loading }: { apps: NodeAppItem[]; loading: boolean }) {
   const { t } = useTranslation('agentNodes')
 
   if (loading) {
@@ -42,14 +66,16 @@ function NodeAppsList({ apps, loading }: { apps: NodeAppItem[], loading: boolean
   }
   return (
     <ul className="flex flex-col gap-1">
-      {apps.map(app => (
+      {apps.map((app) => (
         <li
           key={app.app_id}
           className="flex min-w-0 items-baseline gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2"
         >
-          <span className="system-sm-medium truncate text-text-primary">{app.name ?? app.app_id}</span>
+          <span className="truncate system-sm-medium text-text-primary">
+            {app.name ?? app.app_id}
+          </span>
           {app.name && (
-            <span className="system-xs-regular truncate text-text-tertiary">{app.app_id}</span>
+            <span className="truncate system-xs-regular text-text-tertiary">{app.app_id}</span>
           )}
         </li>
       ))}
@@ -57,11 +83,222 @@ function NodeAppsList({ apps, loading }: { apps: NodeAppItem[], loading: boolean
   )
 }
 
+/** 换机向导第 1 步：逐项备份结果状态（与 logical-node-card 同口径，保持本无环依赖，不复用其内部实现）。 */
+const backupResultStatusKey = (
+  item: NodeBackupResultItem,
+): 'backup.resultSuccess' | 'backup.resultInProgress' | 'backup.resultFailed' => {
+  if (item.snapshot_key) return 'backup.resultSuccess'
+  if (item.error_code === 'backup_in_progress') return 'backup.resultInProgress'
+  return 'backup.resultFailed'
+}
+
+function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
+  const { t } = useTranslation('agentNodes')
+  const statusKey = backupResultStatusKey(item)
+  return (
+    <li className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span className="truncate system-xs-medium text-text-primary">{item.app_id}</span>
+      <span className="system-xs-regular text-text-tertiary">
+        {t(
+          ($) => $[item.runtime_role === 'preview' ? 'backup.rolePreview' : 'backup.rolePublished'],
+        )}
+      </span>
+      <span
+        className={cn(
+          'system-xs-medium',
+          statusKey === 'backup.resultSuccess' && 'text-text-success',
+          statusKey === 'backup.resultInProgress' && 'text-text-warning',
+          statusKey === 'backup.resultFailed' && 'text-text-destructive',
+        )}
+      >
+        {t(($) => $[statusKey])}
+      </span>
+      {item.snapshot_key && typeof item.size_bytes === 'number' && (
+        <span className="system-xs-regular text-text-tertiary">
+          {formatFileSize(item.size_bytes)}
+        </span>
+      )}
+    </li>
+  )
+}
+
+/** 恢复错误的结构化错误码映射（契约 §3.2 错误表）；读不到回通用文案。 */
+const restoreErrorKey = (
+  code?: string,
+):
+  | 'backup.errorNotEnabled'
+  | 'backup.errorRestoreInProgress'
+  | 'backup.errorContainerRunning'
+  | 'backup.errorInvalidSnapshot'
+  | 'backup.errorSnapshotNotFound'
+  | 'backup.errorRestoreGeneric' => {
+  switch (code) {
+    case 'backup_not_enabled':
+      return 'backup.errorNotEnabled'
+    case 'restore_in_progress':
+      return 'backup.errorRestoreInProgress'
+    case 'container_running':
+      return 'backup.errorContainerRunning'
+    case 'invalid_snapshot_key':
+      return 'backup.errorInvalidSnapshot'
+    case 'snapshot_not_found':
+      return 'backup.errorSnapshotNotFound'
+    default:
+      return 'backup.errorRestoreGeneric'
+  }
+}
+
+/**
+ * 换机向导第 4 步的 per-(app, role) 恢复区（FR-6 修订版：快照列表 + 单选恢复 + 二次确认 + loading）。
+ * 每个 (app, role) 独立的快照查询与恢复状态；控制面未配 OSS 凭证时呈现「未启用备份」，
+ * 不展示错误堆栈。
+ */
+function AppRoleRestoreSection({
+  nodeId,
+  app,
+  role,
+}: {
+  nodeId: string
+  app: NodeAppItem
+  role: WorkspaceBackupRuntimeRole
+}) {
+  const { t } = useTranslation('agentNodes')
+  const { data, isPending } = useBackupSnapshots(nodeId, app.app_id, role)
+  const restoreMutation = useRestoreWorkspaceBackup()
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [restoreError, setRestoreError] = useState<string | null>(null)
+  const [restoreDone, setRestoreDone] = useState<RestoreWorkspaceBackupResponse | null>(null)
+
+  const snapshots = data?.snapshots ?? []
+  const roleLabelKey = role === 'preview' ? 'backup.rolePreview' : 'backup.rolePublished'
+
+  const openConfirm = () => {
+    if (!selectedKey) return
+    setRestoreError(null)
+    setConfirmOpen(true)
+  }
+
+  const handleRestore = () => {
+    if (!selectedKey) return
+    setRestoreError(null)
+    restoreMutation.mutate(
+      { nodeId, appId: app.app_id, role, snapshotKey: selectedKey },
+      {
+        onSuccess: (result) => {
+          setConfirmOpen(false)
+          setRestoreDone(result)
+          setSelectedKey(null)
+        },
+        onError: (error) => {
+          void (async () => {
+            const parsed = await parseWorkspaceBackupError(error)
+            setRestoreError(t(($) => $[restoreErrorKey(parsed?.code)]))
+          })()
+        },
+      },
+    )
+  }
+
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="truncate system-sm-medium text-text-primary">
+          {app.name ?? app.app_id}
+        </span>
+        <span className="system-xs-regular text-text-tertiary">{t(($) => $[roleLabelKey])}</span>
+      </div>
+
+      {isPending && (
+        <p className="system-xs-regular text-text-tertiary">
+          {t(($) => $['backup.snapshotsLoading'])}
+        </p>
+      )}
+      {!isPending && data && !data.enabled && (
+        <p className="system-xs-regular text-text-tertiary">{t(($) => $['backup.notEnabled'])}</p>
+      )}
+      {!isPending && data?.enabled && snapshots.length === 0 && (
+        <p className="system-xs-regular text-text-tertiary">
+          {t(($) => $['backup.snapshotsEmpty'])}
+        </p>
+      )}
+
+      {data?.enabled && snapshots.length > 0 && !restoreDone && (
+        <>
+          <RadioGroup
+            value={selectedKey ?? ''}
+            onValueChange={(value) => setSelectedKey(value)}
+            aria-label={t(($) => $[roleLabelKey])}
+            className="flex-col items-stretch gap-1"
+          >
+            {snapshots.map((snapshot) => (
+              <RadioItem
+                key={snapshot.snapshot_key}
+                value={snapshot.snapshot_key}
+                disabled={restoreMutation.isPending}
+                className="flex w-full cursor-pointer items-start gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-state-accent-solid data-checked:bg-state-accent-hover data-disabled:cursor-not-allowed data-disabled:opacity-60"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate system-sm-medium text-text-primary">
+                    {snapshot.time}
+                  </span>
+                  <span className="block system-xs-regular text-text-tertiary">
+                    {formatFileSize(snapshot.size_bytes)}
+                  </span>
+                </span>
+              </RadioItem>
+            ))}
+          </RadioGroup>
+          <div>
+            <Button
+              variant="secondary"
+              size="small"
+              disabled={!selectedKey || restoreMutation.isPending}
+              loading={restoreMutation.isPending}
+              onClick={openConfirm}
+            >
+              {t(($) => $['migrate.restoreAction'])}
+            </Button>
+          </div>
+        </>
+      )}
+
+      {restoreDone && (
+        <div role="status" className="flex flex-col gap-0.5">
+          <p className="system-xs-regular text-text-success">
+            {t(($) => $['backup.restoreSuccess'])}
+          </p>
+          {restoreDone.repaired_files.length > 0 && (
+            <p className="system-xs-regular text-text-tertiary">
+              <span>{t(($) => $['backup.repairedFiles'])}</span>
+              {' · '}
+              {restoreDone.repaired_files.length}
+            </p>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={t(($) => $['backup.restoreConfirm.title'])}
+        description={t(($) => $['backup.restoreConfirm.description'])}
+        confirmText={t(($) => $['backup.restoreConfirm.confirm'])}
+        loading={restoreMutation.isPending}
+        errorText={restoreError}
+        onConfirm={handleRestore}
+        onClose={() => setConfirmOpen(false)}
+      />
+    </section>
+  )
+}
+
 /**
  * 换机四步向导（交互 §3.7，TRD §5）：[1 备份] → [2 下线] → [3 上线] → [4 恢复]。
  *
- * - 备份 / 恢复两步是**占位**：依赖 agent-workspace-backup 需求（PRD 已确认、代码未实现），
- *   动作禁用；管理员须显式确认「备份未实现、继续」才能进入下线。
+ * - 第 1 步（备份）：调节点级一键备份编排（POST /agent-nodes/mgmt/{node}/backup），
+ *   逐 app×role 汇总展示；任一失败停在该步可重试，全部成功（或名下无应用）才能继续。
+ * - 第 4 步（恢复）：逐个 app×role 列快照 + 单选恢复 + 二次确认 + loading，
+ *   enabled=false 时呈现「未启用备份」。
  * - 下线 / 绑定两步真实调用 mutation：失败停在当前步、内联错误、可重试；
  *   成功才推进（源数据与绑定保留，无半迁移残留）。
  * - 步骤指示器以序号 + 文字 + ✓ 区分当前/已完成步骤（交互 §8：不只靠颜色），
@@ -82,19 +319,44 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
   const { data: poolData } = usePhysicalNodePool()
   const offlineMutation = useOfflineAgentNode()
   const bindMutation = useBindAgentNode()
+  const backupNode = useBackupNode()
 
   const [step, setStep] = useState<Step>(1)
   const [stepError, setStepError] = useState<string | null>(null)
   const [selectedPhysicalId, setSelectedPhysicalId] = useState<string | null>(null)
+  const [backupResults, setBackupResults] = useState<NodeBackupResultItem[] | null>(null)
 
   const apps = appsData?.apps ?? []
   const physicalNodes = poolData?.physical_nodes ?? []
-  const selectedPhysical = physicalNodes.find(item => item.physical_node_id === selectedPhysicalId) ?? null
-  const canBind = !!selectedPhysical && selectedPhysical.internal_url !== null && !bindMutation.isPending
+  const selectedPhysical =
+    physicalNodes.find((item) => item.physical_node_id === selectedPhysicalId) ?? null
+  const canBind =
+    !!selectedPhysical && selectedPhysical.internal_url !== null && !bindMutation.isPending
+  // 第 1 步推进条件：名下无应用（无物可备）或逐项全部成功（任一失败停在第 1 步）。
+  const backupAllSucceeded =
+    backupResults !== null && backupResults.every((item) => !!item.snapshot_key && !item.error_code)
+  const canAdvanceFromBackup = apps.length === 0 ? !appsPending : backupAllSucceeded
 
   const advance = (next: Step) => {
     setStepError(null)
     setStep(next)
+  }
+
+  const handleBackup = () => {
+    setStepError(null)
+    backupNode.mutate(node.node_id, {
+      onSuccess: (data) => setBackupResults(data.results),
+      onError: (error) => {
+        void (async () => {
+          const parsed = await parseWorkspaceBackupError(error)
+          setStepError(
+            parsed?.code === 'backup_not_enabled'
+              ? t(($) => $['backup.errorNotEnabled'])
+              : t(($) => $['backup.failed']),
+          )
+        })()
+      },
+    })
   }
 
   const handleOffline = () => {
@@ -104,9 +366,11 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
       onError: (error) => {
         void (async () => {
           const parsed = await parseNodeMgmtError(error)
-          setStepError(parsed?.code === 'node_not_bound'
-            ? t(($) => $['runtime.errorNotBound'])
-            : t(($) => $['runtime.failedOffline']))
+          setStepError(
+            parsed?.code === 'node_not_bound'
+              ? t(($) => $['runtime.errorNotBound'])
+              : t(($) => $['runtime.failedOffline']),
+          )
         })()
       },
     })
@@ -175,14 +439,21 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
                   aria-hidden
                   className={cn(
                     'flex size-5 shrink-0 items-center justify-center rounded-full border system-xs-semibold',
-                    isCurrent && 'border-state-accent-solid bg-state-accent-hover text-text-primary',
-                    isDone && 'border-divider-deep bg-components-panel-on-panel-item-bg text-text-secondary',
+                    isCurrent &&
+                      'border-state-accent-solid bg-state-accent-hover text-text-primary',
+                    isDone &&
+                      'border-divider-deep bg-components-panel-on-panel-item-bg text-text-secondary',
                     !isCurrent && !isDone && 'border-divider-deep text-text-tertiary',
                   )}
                 >
                   {isDone ? '✓' : stepNo}
                 </span>
-                <span className={cn('system-xs-medium', isCurrent ? 'text-text-primary' : 'text-text-tertiary')}>
+                <span
+                  className={cn(
+                    'system-xs-medium',
+                    isCurrent ? 'text-text-primary' : 'text-text-tertiary',
+                  )}
+                >
                   {t(($) => $[key])}
                 </span>
               </li>
@@ -193,14 +464,37 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-2">
           {step === 1 && (
             <>
-              <h4 className="system-sm-semibold text-text-secondary">{t(($) => $['migrate.appsTitle'])}</h4>
+              <h4 className="system-sm-semibold text-text-secondary">
+                {t(($) => $['migrate.appsTitle'])}
+              </h4>
               <NodeAppsList apps={apps} loading={appsPending} />
-              <p className="rounded-lg border border-dashed border-divider-deep p-3 system-sm-regular text-text-warning" role="note">
-                {t(($) => $['migrate.backupPending'])}
+              <p className="system-sm-regular text-text-secondary">
+                {t(($) => $['migrate.backupHint'])}
               </p>
               <div>
-                <Button disabled>{t(($) => $['migrate.backupAction'])}</Button>
+                <Button
+                  loading={backupNode.isPending}
+                  disabled={appsPending || apps.length === 0 || backupNode.isPending}
+                  onClick={handleBackup}
+                >
+                  {t(($) => $['migrate.backupAction'])}
+                </Button>
               </div>
+              {backupResults && (
+                <div className="flex flex-col gap-1 rounded-lg border border-dashed border-divider-deep px-3 py-2">
+                  <p className="system-xs-semibold text-text-secondary">
+                    {t(($) => $['backup.resultsTitle'])}
+                  </p>
+                  <ul className="flex flex-col gap-1">
+                    {backupResults.map((item) => (
+                      <NodeBackupResultRow
+                        key={`${item.app_id}:${item.runtime_role}`}
+                        item={item}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
 
@@ -215,61 +509,72 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
               <p className="system-sm-regular text-text-secondary">
                 {t(($) => $['migrate.bindHint'])}
               </p>
-              {physicalNodes.length === 0
-                ? (
-                    <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
-                      {t(($) => $['bind.emptyPhysical'])}
-                    </p>
-                  )
-                : (
-                    <RadioGroup
-                      value={selectedPhysicalId ?? ''}
-                      onValueChange={value => setSelectedPhysicalId(value)}
-                      aria-label={t(($) => $['bind.pickPhysical'])}
-                      className="flex-col items-stretch gap-2"
-                    >
-                      {physicalNodes.map((item) => {
-                        const missingUrl = item.internal_url === null
-                        return (
-                          <RadioItem
-                            key={item.physical_node_id}
-                            value={item.physical_node_id}
-                            disabled={missingUrl}
-                            className="flex w-full cursor-pointer items-start gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-state-accent-solid data-checked:bg-state-accent-hover data-disabled:cursor-not-allowed data-disabled:opacity-60"
-                          >
-                            <span className="min-w-0">
-                              <span className="system-sm-medium block truncate text-text-primary">{item.physical_node_id}</span>
-                              <span className="system-xs-regular block truncate text-text-tertiary">
-                                {item.internal_url ?? t(($) => $['card.none'])}
-                                {' · '}
-                                {t(($) => $['card.diskFree'])}
-                                {' '}
-                                {item.disk_free_pct === null ? t(($) => $['card.none']) : `${item.disk_free_pct}%`}
-                              </span>
-                              {missingUrl && (
-                                <span className="system-xs-regular block text-text-warning">
-                                  {t(($) => $['bind.internalUrlMissing'])}
-                                </span>
-                              )}
+              {physicalNodes.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
+                  {t(($) => $['bind.emptyPhysical'])}
+                </p>
+              ) : (
+                <RadioGroup
+                  value={selectedPhysicalId ?? ''}
+                  onValueChange={(value) => setSelectedPhysicalId(value)}
+                  aria-label={t(($) => $['bind.pickPhysical'])}
+                  className="flex-col items-stretch gap-2"
+                >
+                  {physicalNodes.map((item) => {
+                    const missingUrl = item.internal_url === null
+                    return (
+                      <RadioItem
+                        key={item.physical_node_id}
+                        value={item.physical_node_id}
+                        disabled={missingUrl}
+                        className="flex w-full cursor-pointer items-start gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-state-accent-solid data-checked:bg-state-accent-hover data-disabled:cursor-not-allowed data-disabled:opacity-60"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate system-sm-medium text-text-primary">
+                            {item.physical_node_id}
+                          </span>
+                          <span className="block truncate system-xs-regular text-text-tertiary">
+                            {item.internal_url ?? t(($) => $['card.none'])}
+                            {' · '}
+                            {t(($) => $['card.diskFree'])}{' '}
+                            {item.disk_free_pct === null
+                              ? t(($) => $['card.none'])
+                              : `${item.disk_free_pct}%`}
+                          </span>
+                          {missingUrl && (
+                            <span className="block system-xs-regular text-text-warning">
+                              {t(($) => $['bind.internalUrlMissing'])}
                             </span>
-                          </RadioItem>
-                        )
-                      })}
-                    </RadioGroup>
-                  )}
+                          )}
+                        </span>
+                      </RadioItem>
+                    )
+                  })}
+                </RadioGroup>
+              )}
             </>
           )}
 
           {step === 4 && (
             <>
-              <h4 className="system-sm-semibold text-text-secondary">{t(($) => $['migrate.appsTitle'])}</h4>
+              <h4 className="system-sm-semibold text-text-secondary">
+                {t(($) => $['migrate.appsTitle'])}
+              </h4>
               <NodeAppsList apps={apps} loading={appsPending} />
-              <p className="rounded-lg border border-dashed border-divider-deep p-3 system-sm-regular text-text-warning" role="note">
-                {t(($) => $['migrate.restorePending'])}
+              <p className="system-sm-regular text-text-secondary">
+                {t(($) => $['migrate.restoreHint'])}
               </p>
-              <div>
-                <Button disabled>{t(($) => $['migrate.restoreAction'])}</Button>
-              </div>
+              {!appsPending &&
+                apps.flatMap((app) =>
+                  (['preview', 'published'] as const).map((role) => (
+                    <AppRoleRestoreSection
+                      key={`${app.app_id}:${role}`}
+                      nodeId={node.node_id}
+                      app={app}
+                      role={role}
+                    />
+                  )),
+                )}
             </>
           )}
 
@@ -282,13 +587,16 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
 
         <div className="flex shrink-0 justify-end gap-2 px-6 pt-4">
           {step < 4 && (
-            <Button onClick={onClose} disabled={offlineMutation.isPending || bindMutation.isPending}>
+            <Button
+              onClick={onClose}
+              disabled={offlineMutation.isPending || bindMutation.isPending || backupNode.isPending}
+            >
               {tCommon(($) => $['operation.cancel'])}
             </Button>
           )}
           {step === 1 && (
-            <Button variant="primary" onClick={() => advance(2)}>
-              {t(($) => $['migrate.backupAcknowledge'])}
+            <Button variant="primary" disabled={!canAdvanceFromBackup} onClick={() => advance(2)}>
+              {t(($) => $['migrate.backupContinue'])}
             </Button>
           )}
           {step === 2 && (
