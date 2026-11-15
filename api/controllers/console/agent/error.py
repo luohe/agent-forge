@@ -272,3 +272,54 @@ class PhysicalNodeUnavailableHTTPError(BaseHTTPException):
     error_code = "physical_node_unavailable"
     description = "The target physical node's heartbeat is not alive."
     code = 409
+
+
+# ───── agent-workspace-backup: Console 备份/恢复错误 ─────
+
+
+class BackupNotEnabledHTTPError(BaseHTTPException):
+    error_code = "backup_not_enabled"
+    description = "Workspace backup is disabled or the OSS credentials are missing."
+    code = 503
+
+
+class BackupInProgressHTTPError(BaseHTTPException):
+    error_code = "backup_in_progress"
+    description = "A snapshot is already in progress for this app and role."
+    code = 409
+
+
+class RestoreInProgressHTTPError(BaseHTTPException):
+    error_code = "restore_in_progress"
+    description = "A restore is already in progress for this app and role."
+    code = 409
+
+
+class ContainerRunningHTTPError(BaseHTTPException):
+    error_code = "container_running"
+    description = "The app container must be stopped before restoring; stop it first."
+    code = 409
+
+
+class InvalidSnapshotKeyHTTPError(BaseHTTPException):
+    error_code = "invalid_snapshot_key"
+    description = "The snapshot key does not belong to this node, app, and role."
+    code = 400
+
+
+class SnapshotNotFoundHTTPError(BaseHTTPException):
+    error_code = "snapshot_not_found"
+    description = "The snapshot object does not exist in the backup bucket."
+    code = 404
+
+
+class InvalidAppBindingHTTPError(BaseHTTPException):
+    error_code = "invalid_app_binding"
+    description = "The app is not bound to this node."
+    code = 400
+
+
+class NodeBackupFailedHTTPError(BaseHTTPException):
+    error_code = "node_backup_failed"
+    description = "The node failed to complete the backup or restore request."
+    code = 502

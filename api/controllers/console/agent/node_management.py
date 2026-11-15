@@ -25,7 +25,7 @@ raise the agent domain ``BaseHTTPException`` subclasses registered in
 from __future__ import annotations
 
 from functools import wraps
-from typing import Any
+from typing import Any, NoReturn
 
 from flask import request
 from flask_restx import Resource
@@ -36,13 +36,21 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.error import (
+    BackupInProgressHTTPError,
+    BackupNotEnabledHTTPError,
     BindingConflictHTTPError,
+    ContainerRunningHTTPError,
+    InvalidAppBindingHTTPError,
     InvalidNodeRequestHTTPError,
+    InvalidSnapshotKeyHTTPError,
+    NodeBackupFailedHTTPError,
     NodeIdConflictHTTPError,
     NodeMgmtNotFoundHTTPError,
     NodeNotBoundHTTPError,
     NodeStillBoundHTTPError,
     PhysicalNodeUnavailableHTTPError,
+    RestoreInProgressHTTPError,
+    SnapshotNotFoundHTTPError,
 )
 from controllers.console.wraps import (
     account_initialization_required,
@@ -51,6 +59,7 @@ from controllers.console.wraps import (
 )
 from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource, RedisRuntimeState
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from fields.base import ResponseModel
@@ -76,6 +85,26 @@ from services.agent_node_management_service import (
     unbind_node,
     update_node,
 )
+from services.agent_workspace_backup_service import (
+    BackupInProgressError,
+    BackupNotEnabledError,
+    ContainerRunningError,
+    InvalidAppBindingError,
+    InvalidSnapshotKeyError,
+    NodeBackupFailedError,
+    RestoreInProgressError,
+    SnapshotNotFoundError,
+)
+from services.agent_workspace_backup_service import (
+    backup_node as backup_node_workspace,
+)
+from services.agent_workspace_backup_service import (
+    list_snapshots as list_backup_snapshots,
+)
+from services.agent_workspace_backup_service import (
+    restore_snapshot as request_backup_restore,
+)
+
 
 def workspace_owner_required(f):
     """Owner-only gate: the first-time-setup system admin holds the OWNER role.
@@ -137,6 +166,21 @@ def _parse_max_apps(value: Any) -> int | None:
 
 def _parse_required_id(value: Any) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 255:
+        raise ValueError("invalid_node_request")
+    return value.strip()
+
+
+def _parse_runtime_role(value: Any) -> RuntimeRole:
+    """runtime_role ∈ {preview, published}（备份面 0-契约 §1 key 空间两态隔离）。"""
+    try:
+        return RuntimeRole(value)
+    except ValueError:
+        raise ValueError("invalid_node_request") from None
+
+
+def _parse_snapshot_key_field(value: Any) -> str:
+    """Body-level shape check only; the cross-app/role prefix rule lives in the service."""
+    if not isinstance(value, str) or not value.strip() or len(value) > 1024:
         raise ValueError("invalid_node_request")
     return value.strip()
 
@@ -242,6 +286,43 @@ class NodeAppsResponse(ResponseModel):
     apps: list[NodeAppItem]
 
 
+# ───── agent-workspace-backup (B2): 快照列表 / 恢复 / 节点级备份 ─────
+
+
+class BackupSnapshotItem(ResponseModel):
+    """One cold snapshot of a (node, app, role) prefix; ``time`` from the key stamp."""
+
+    snapshot_key: str
+    time: str
+    size_bytes: int
+
+
+class BackupSnapshotListResponse(ResponseModel):
+    enabled: bool
+    snapshots: list[BackupSnapshotItem]
+
+
+class BackupRestoreResponse(ResponseModel):
+    restored: bool
+    repaired_files: list[str]
+
+
+class NodeBackupResultItem(ResponseModel):
+    """One fan-out outcome: success carries the snapshot triple, failure the mapped code."""
+
+    app_id: str
+    runtime_role: str
+    snapshot_key: str | None = None
+    size_bytes: int | None = None
+    time: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+class NodeBackupResponse(ResponseModel):
+    results: list[NodeBackupResultItem]
+
+
 register_response_schema_models(
     console_ns,
     LogicalNodeView,
@@ -250,6 +331,11 @@ register_response_schema_models(
     PhysicalNodeListResponse,
     NodeAppItem,
     NodeAppsResponse,
+    BackupSnapshotItem,
+    BackupSnapshotListResponse,
+    BackupRestoreResponse,
+    NodeBackupResultItem,
+    NodeBackupResponse,
 )
 
 _MANAGEMENT_DOC = " cross-workspace; admin-only; internal_url visible here only."
@@ -316,10 +402,18 @@ _MANAGEMENT_ERRORS: dict[type[Exception], type] = {
     NodeStillBoundError: NodeStillBoundHTTPError,
     NodeNotBoundError: NodeNotBoundHTTPError,
     BindingConflictError: BindingConflictHTTPError,
+    BackupNotEnabledError: BackupNotEnabledHTTPError,
+    BackupInProgressError: BackupInProgressHTTPError,
+    RestoreInProgressError: RestoreInProgressHTTPError,
+    ContainerRunningError: ContainerRunningHTTPError,
+    InvalidSnapshotKeyError: InvalidSnapshotKeyHTTPError,
+    SnapshotNotFoundError: SnapshotNotFoundHTTPError,
+    InvalidAppBindingError: InvalidAppBindingHTTPError,
+    NodeBackupFailedError: NodeBackupFailedHTTPError,
 }
 
 
-def _raise_http(error: Exception) -> None:
+def _raise_http(error: Exception) -> NoReturn:
     """Translate a service-layer error into the registered console HTTP error."""
     for error_type, http_type in _MANAGEMENT_ERRORS.items():
         if isinstance(error, error_type):
@@ -638,3 +732,116 @@ class AgentNodeMgmtDeploymentOnApi(_NodeActionApi):
                 session, logical_node_id=logical_node_id, enabled=True
             ),
         )
+
+
+# ─────────────── agent-workspace-backup (B2): 灾难备份管理面 ───────────────
+
+_BACKUP_DOC = " agent-workspace-backup; owner-only, same trust stack as node mgmt."
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps/<string:app_id>/<string:runtime_role>/backup/snapshots")
+class AgentNodeBackupSnapshotsApi(Resource):
+    @console_ns.doc("list_workspace_backup_snapshots")
+    @console_ns.doc(
+        description=(
+            "List cold snapshots of one (node, app, role) — Console 直连 OSS(不经 Node Agent);"
+            "未配 JDCLOUD_OSS_* → enabled=false + 空列表." + _BACKUP_DOC
+        )
+    )
+    @console_ns.response(200, "Snapshots", console_ns.models[BackupSnapshotListResponse.__name__])
+    @console_ns.response(400, "Invalid application binding / runtime role")
+    @console_ns.response(404, "Node not found")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, node_id: str, app_id: str, runtime_role: str):
+        try:
+            role = _parse_runtime_role(runtime_role)
+        except ValueError as error:
+            raise InvalidNodeRequestHTTPError() from error
+        with session_factory.create_session() as session:
+            try:
+                payload = list_backup_snapshots(session, node_id=node_id, app_id=app_id, role=role.value)
+            except (NodeNotFoundError, InvalidAppBindingError) as error:
+                _raise_http(error)
+        return dump_response(BackupSnapshotListResponse, payload), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps/<string:app_id>/<string:runtime_role>/backup/restore")
+class AgentNodeBackupRestoreApi(Resource):
+    @console_ns.doc("restore_workspace_backup")
+    @console_ns.doc(
+        description=(
+            "Restore one (node, app, role) from a snapshot: prefix 校验 → app 绑定 → "
+            "实例 stopped(DB)→ 经 Node Agent 内网通道转发,节点错误码原样映射." + _BACKUP_DOC
+        )
+    )
+    @console_ns.response(200, "Restored", console_ns.models[BackupRestoreResponse.__name__])
+    @console_ns.response(400, "Invalid snapshot key / app binding / node not bound")
+    @console_ns.response(404, "Node or snapshot not found")
+    @console_ns.response(409, "Container running / restore in progress")
+    @console_ns.response(503, "Backup not enabled on the node")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, node_id: str, app_id: str, runtime_role: str):
+        try:
+            role = _parse_runtime_role(runtime_role)
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                raise ValueError("invalid_node_request")
+            snapshot_key = _parse_snapshot_key_field(body.get("snapshot_key"))
+        except ValueError as error:
+            raise InvalidNodeRequestHTTPError() from error
+        with session_factory.create_session() as session:
+            try:
+                payload = request_backup_restore(
+                    session,
+                    node_id=node_id,
+                    app_id=app_id,
+                    role=role,
+                    snapshot_key=snapshot_key,
+                )
+            except (
+                NodeNotFoundError,
+                NodeNotBoundError,
+                InvalidSnapshotKeyError,
+                InvalidAppBindingError,
+                ContainerRunningError,
+                BackupNotEnabledError,
+                RestoreInProgressError,
+                SnapshotNotFoundError,
+                NodeBackupFailedError,
+            ) as error:
+                _raise_http(error)
+        return dump_response(BackupRestoreResponse, payload), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/backup")
+class AgentNodeBackupApi(Resource):
+    @console_ns.doc("backup_node_workspaces")
+    @console_ns.doc(
+        description=(
+            "节点级一键备份(FR-7): 列名下应用,对每个 (app, role) fan-out 调节点快照;"
+            "逐 app 汇总、单个失败不阻断其余." + _BACKUP_DOC
+        )
+    )
+    @console_ns.response(200, "Per-app fan-out results", console_ns.models[NodeBackupResponse.__name__])
+    @console_ns.response(400, "Node not bound")
+    @console_ns.response(404, "Node not found")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, node_id: str):
+        with session_factory.create_session() as session:
+            try:
+                payload = backup_node_workspace(session, node_id=node_id)
+            except (NodeNotFoundError, NodeNotBoundError) as error:
+                _raise_http(error)
+        return dump_response(NodeBackupResponse, payload), 200
