@@ -269,6 +269,20 @@ export function AgentSessionChat({
     if (wasRunning) setCatalogRevision((value) => value + 1)
   }, [isRunning])
 
+  // Switching sessions must also reload the catalog. `run_status` is re-derived
+  // from the Node only on a catalog fetch, and the isRunning transition above
+  // only observes the ACTIVE session's run: a session whose run finished while
+  // it was backgrounded keeps its stale "running" dot until the next fetch. A
+  // switch between two idle sessions produces no isRunning transition, so the
+  // previously-running session would otherwise never clear its spinner even
+  // after the user switches back to it.
+  const prevSessionIdRef = useRef(sessionId)
+  useEffect(() => {
+    if (prevSessionIdRef.current === sessionId) return
+    prevSessionIdRef.current = sessionId
+    setCatalogRevision((value) => value + 1)
+  }, [sessionId])
+
   const submitMessage = useCallback(
     async (message: string) => {
       if (disabled || !canSend || isSubmitting || !attachments.allUploaded) return
