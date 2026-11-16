@@ -1,10 +1,12 @@
 'use client'
 
 // Session-management sidebar: a compact toolbar (🔍 expandable search,
-// ＋ New group, ＋ New session), custom groups, the Ungrouped partition, and a
-// lazily-fetched Archived partition. There is no lifecycle filter control:
-// every partition stays visible and run status is rendered per session row
-// (green dot), never as a grouping axis.
+// ⚡ running-only toggle, ＋ New group, ＋ New session), custom groups, the
+// Ungrouped partition, and a lazily-fetched Archived partition. Run status is
+// a per-session attribute, never a grouping axis: the ⚡ toggle is a VIEW
+// filter that narrows every partition in place (client-side over the loaded
+// catalog, like search), while the partitions themselves always stay mounted.
+// A green dot on the row marks the in-flight session regardless.
 // It is a pure view over the Catalog: the Runner and Catalog remain the sources
 // of truth, and every mutation goes through the management transport with
 // If-Match.
@@ -74,6 +76,10 @@ export function SessionSidebar({
 
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  // Run-status view filter: narrows every partition to in-flight sessions
+  // WITHOUT changing the grouping (client-side, like search — the catalog
+  // query has no run_status dimension).
+  const [runningOnly, setRunningOnly] = useState(false)
   const [modal, setModal] = useState<ModalState>({ kind: 'none' })
   const [newGroupDraft, setNewGroupDraft] = useState<NewGroupDraft | null>(null)
   const [archivedExpanded, setArchivedExpanded] = useState(false)
@@ -89,11 +95,12 @@ export function SessionSidebar({
   const { groups, counts, isLoading: groupsLoading, reload: reloadGroups } = useSessionGroups(transport)
   const active = useSessionCatalog(transport, { status: 'active', q: search })
   // Archived is lazy: fetched only when its partition is expanded, or while a
-  // search is active (so its badge can show the filtered count).
+  // filter narrows the view (search / running-only), so its badge can show the
+  // filtered count — archived sessions can be mid-run too.
   const archived = useSessionCatalog(transport, {
     status: 'archived',
     q: search,
-    enabled: archivedExpanded || searching,
+    enabled: archivedExpanded || searching || runningOnly,
   })
   const activeReload = active.reload
   const archivedReload = archived.reload
@@ -129,6 +136,15 @@ export function SessionSidebar({
   const ungroupedItems = useMemo(
     () => active.items.filter((session) => !session.group_id),
     [active.items],
+  )
+  // 未过滤的 ungroupedItems 还供 fallback 导航使用；可见列表才是过滤后的。
+  const matchesRun = useCallback(
+    (session: SessionSummary) => !runningOnly || session.run_status === 'running',
+    [runningOnly],
+  )
+  const visibleUngroupedItems = useMemo(
+    () => ungroupedItems.filter(matchesRun),
+    [ungroupedItems, matchesRun],
   )
 
   const sortedGroups = useMemo(
@@ -296,6 +312,8 @@ export function SessionSidebar({
   const loadMoreLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.loadMore'])
   const ungroupedPartition = t(($) => $['agentDetail.configure.preview.sessionManagement.partition.ungrouped'])
   const archivedPartition = t(($) => $['agentDetail.configure.preview.sessionManagement.partition.archived'])
+  const runningViewLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.view.running'])
+  const filterRunningAria = t(($) => $['agentDetail.configure.preview.sessionManagement.view.filterRunningAria'])
 
   const partitionMenuItems = (kind: 'ungrouped' | 'archived') =>
     groupMenuItems(kind).map((action) => ({
@@ -303,7 +321,10 @@ export function SessionSidebar({
       label: action.id === 'new-session' ? newSessionLabel : t(($) => $['agentDetail.configure.preview.sessionManagement.menu.clearArchived']),
     }))
 
-  const hasAnySessions = active.items.length > 0
+  const hasAnySessions = searching || runningOnly
+    ? visibleUngroupedItems.length > 0
+      || groupedSessions.size > 0
+    : active.items.length > 0
   const showEmpty = !groupsLoading && !active.isLoading && !hasAnySessions
 
   const closeSearch = () => {
@@ -349,6 +370,20 @@ export function SessionSidebar({
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <button
                 type="button"
+                aria-label={filterRunningAria}
+                aria-pressed={runningOnly}
+                title={runningViewLabel}
+                onClick={() => setRunningOnly((value) => !value)}
+                className={`flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden ${
+                  runningOnly
+                    ? 'bg-state-accent-hover text-text-accent'
+                    : 'text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary'
+                }`}
+              >
+                <span aria-hidden className="i-ri-flashlight-line size-4" />
+              </button>
+              <button
+                type="button"
                 aria-label={searchPlaceholder}
                 onClick={() => setSearchOpen(true)}
                 className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
@@ -390,12 +425,13 @@ export function SessionSidebar({
         ) : null}
 
         {sortedGroups.map((group) => {
-          const sessions = groupedSessions.get(group.id) ?? []
+          const sessions = (groupedSessions.get(group.id) ?? []).filter(matchesRun)
+          const filtering = searching || runningOnly
           return (
             <div key={group.id}>
               <SessionGroup
                 group={group}
-                countOverride={searching ? sessions.length : undefined}
+                countOverride={filtering ? sessions.length : undefined}
                 expanded={listState.expanded(group.id)}
                 onToggle={() => listState.toggleCollapse(group.id)}
                 onAction={(id, groupId) => void handleGroupAction(id, groupId)}
@@ -436,7 +472,7 @@ export function SessionSidebar({
             />
             <span className="truncate">{ungroupedPartition}</span>
             <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
-              {searching ? ungroupedItems.length : (counts?.ungrouped_count ?? ungroupedItems.length)}
+              {searching || runningOnly ? visibleUngroupedItems.length : (counts?.ungrouped_count ?? ungroupedItems.length)}
             </span>
           </button>
           <SessionRowMenu
@@ -451,7 +487,7 @@ export function SessionSidebar({
         </div>
         {listState.expanded('ungrouped') ? (
           <ul className="ml-2 flex flex-col gap-0.5">
-            {ungroupedItems.map((session) => (
+            {visibleUngroupedItems.map((session) => (
               <SessionListItem
                 key={session.id}
                 session={session}
@@ -484,7 +520,9 @@ export function SessionSidebar({
             />
             <span className="truncate">{archivedPartition}</span>
             <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
-              {searching ? archived.items.length : (counts?.archived_count ?? 0)}
+              {searching || runningOnly
+                ? archived.items.filter(matchesRun).length
+                : (counts?.archived_count ?? 0)}
             </span>
           </button>
           <SessionRowMenu
@@ -499,7 +537,7 @@ export function SessionSidebar({
         </div>
         {listState.expanded('archived') ? (
           <ul className="ml-2 flex flex-col gap-0.5">
-            {archived.items.map((session) => (
+            {archived.items.filter(matchesRun).map((session) => (
               <SessionListItem
                 key={session.id}
                 session={session}

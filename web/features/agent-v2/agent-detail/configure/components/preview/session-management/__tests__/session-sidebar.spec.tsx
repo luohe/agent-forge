@@ -81,6 +81,39 @@ describe('SessionSidebar', () => {
     expect(screen.getByRole('button', { name: 'G2 0' })).toBeInTheDocument()
   })
 
+  it('narrows every partition in place while the running-only filter is pressed', async () => {
+    const transport = createRunStatusTransport()
+    render(
+      <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
+    )
+
+    await screen.findByText('ungrouped busy')
+    // Unfiltered: the 2/2 partition totals come from the server's counts.
+    expect(partitionCount(label('partition.ungrouped'))).toBe(2)
+    expect(partitionCount(label('partition.archived'))).toBe(2)
+
+    fireEvent.click(screen.getByRole('button', { name: label('view.filterRunningAria') }))
+
+    // In place: partitions stay mounted, only running rows survive,
+    // badges follow the filtered view. G1 holds one idle session only.
+    expect(screen.getByText('grouped busy')).toBeInTheDocument()
+    expect(screen.getByText('ungrouped busy')).toBeInTheDocument()
+    expect(screen.queryByText('grouped idle')).not.toBeInTheDocument()
+    expect(screen.queryByText('ungrouped idle')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'G1 1' })).toBeInTheDocument()
+    expect(partitionCount(label('partition.ungrouped'))).toBe(1)
+    // The archived catalog is fetched lazily once the filter is pressed, so
+    // await its badge rather than assuming it is instant.
+    await waitFor(() => expect(partitionCount(label('partition.archived'))).toBe(1), {
+      timeout: 2000,
+    })
+
+    // Toggled off, everything returns.
+    fireEvent.click(screen.getByRole('button', { name: label('view.filterRunningAria') }))
+    expect(screen.getByText('grouped idle')).toBeInTheDocument()
+    expect(partitionCount(label('partition.ungrouped'))).toBe(2)
+  })
+
   it('makes the Ungrouped and Archived partition counts follow the search filter', async () => {
     const transport = createPartitionFilteringTransport()
     render(
@@ -148,6 +181,32 @@ function makeFilteringGroup(id: string, name: string, sessionCount: number): Ses
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   }
+}
+
+function createRunStatusTransport(): SessionManagementTransport {
+  const base = createFakeTransport()
+  const counts = { ungrouped_count: 2, archived_count: 2 }
+  const sessions: SessionSummary[] = [
+    { ...baseSession, id: 's1', title: 'grouped busy', group_id: 'g1', run_status: 'running' },
+    { ...baseSession, id: 's2', title: 'grouped idle', group_id: 'g1', run_status: 'idle' },
+    { ...baseSession, id: 's3', title: 'ungrouped busy', run_status: 'running' },
+    { ...baseSession, id: 's4', title: 'ungrouped idle', run_status: 'idle' },
+    { ...baseSession, id: 's5', title: 'archived busy', status: 'archived', run_status: 'running' },
+    { ...baseSession, id: 's6', title: 'archived idle', status: 'archived', run_status: 'idle' },
+  ]
+  return {
+    ...base,
+    listCatalog: vi.fn(async (query: { status?: string }) => ({
+      items: sessions.filter((s) => (query.status === 'archived' ? s.status === 'archived' : s.status === 'active')),
+      next_cursor: null,
+      has_more: false,
+      counts,
+    })),
+    listGroups: vi.fn(async () => ({
+      items: [makeFilteringGroup('g1', 'G1', 2)],
+      counts,
+    })),
+  } as unknown as SessionManagementTransport
 }
 
 function createFilteringTransport(): SessionManagementTransport {

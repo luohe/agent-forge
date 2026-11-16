@@ -215,6 +215,8 @@
   "agentDetail.configure.preview.sessionManagement.draft": "New session",
   "agentDetail.configure.preview.sessionManagement.unreadAria": "Unread",
   "agentDetail.configure.preview.sessionManagement.runningAria": "Running",
+  "agentDetail.configure.preview.sessionManagement.view.running": "Running only",
+  "agentDetail.configure.preview.sessionManagement.view.filterRunningAria": "Filter: running sessions only",
   "agentDetail.configure.preview.sessionManagement.partition.ungrouped": "Ungrouped",
   "agentDetail.configure.preview.sessionManagement.partition.archived": "Archived",
   "agentDetail.configure.preview.sessionManagement.menu.resume": "Resume",

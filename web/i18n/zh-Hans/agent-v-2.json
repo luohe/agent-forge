@@ -215,6 +215,8 @@
   "agentDetail.configure.preview.sessionManagement.draft": "新会话",
   "agentDetail.configure.preview.sessionManagement.unreadAria": "未读",
   "agentDetail.configure.preview.sessionManagement.runningAria": "运行中",
+  "agentDetail.configure.preview.sessionManagement.view.running": "仅看运行中",
+  "agentDetail.configure.preview.sessionManagement.view.filterRunningAria": "筛选：仅显示运行中会话",
   "agentDetail.configure.preview.sessionManagement.partition.ungrouped": "未分组",
   "agentDetail.configure.preview.sessionManagement.partition.archived": "已归档",
   "agentDetail.configure.preview.sessionManagement.menu.resume": "继续对话",
