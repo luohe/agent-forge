@@ -42,7 +42,7 @@ type PreviewMessageStatus = 'sending' | 'streaming' | 'done' | 'error'
 
 export type PreviewChatMessage = {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   content: string
   clientMessageId?: string
   status?: PreviewMessageStatus
@@ -157,9 +157,12 @@ function projectMessage(
     downloadable: attachment.downloadable,
   }))
   const isUser = m.role === 'user'
+  // CLI-written rows (Stop interrupt marker) carry `synthetic`; render them as a
+  // system note so a real user bubble is never faked from runtime plumbing.
+  const synthetic = (m as ProjectedMessage).synthetic === true
   return {
     id: typeof m.id === 'string' ? m.id : newId(),
-    role: isUser ? 'user' : 'assistant',
+    role: synthetic ? 'system' : isUser ? 'user' : 'assistant',
     content: typeof m.content === 'string' ? m.content : '',
     status,
     ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
@@ -183,6 +186,9 @@ function hydrateRunClientMessageMap(messages: ProjectedMessage[]): Map<string, s
   let lastUserId: string | null = null
   for (const message of messages) {
     if (message.role === 'user') {
+      // A CLI-written row (Stop interrupt marker) is not a real user turn and
+      // must never anchor a following assistant run.
+      if (message.synthetic) continue
       if (typeof message.id === 'string') lastUserId = message.id
       continue
     }

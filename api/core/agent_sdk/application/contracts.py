@@ -262,6 +262,11 @@ class SessionMessageView(BaseModel):
     # except redacted attachment bytes and thinking signatures. New SDK fields
     # arrive here without a per-field projection.
     info: list[dict[str, Any]] = Field(default_factory=list)
+    # True when the row was written by the CLI itself (e.g. the interrupt marker
+    # emitted on Stop) rather than submitted by the client. Provenance-based, not
+    # content-based: a real SDK message carries ``promptSource="sdk"``, a CLI row
+    # has none. The frontend renders these distinctly instead of as a user bubble.
+    synthetic: bool = False
 
 
 class RuntimeRef(BaseModel):

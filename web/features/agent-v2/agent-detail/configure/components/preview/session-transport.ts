@@ -83,6 +83,10 @@ export type ProjectedMessage = {
     downloadable: boolean
   }>
   run_id?: string | null
+  // Backend provenance flag: true when the row was written by the CLI itself
+  // (the Stop interrupt marker), not submitted by the client. The UI renders
+  // such rows as a system note rather than a user bubble.
+  synthetic?: boolean
   [key: string]: unknown
 }
 

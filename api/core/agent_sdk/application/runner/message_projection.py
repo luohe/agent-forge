@@ -43,6 +43,7 @@ def project_message(row: dict[str, Any]) -> SessionMessageView:
         tool_events=row.get("tool_events", []),
         attachments=row.get("attachments", []),
         info=row.get("info") or [],
+        synthetic=bool(row.get("synthetic")),
     )
 
 

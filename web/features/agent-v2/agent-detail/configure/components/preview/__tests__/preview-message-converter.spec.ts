@@ -24,6 +24,15 @@ describe('toThreadMessageLike', () => {
     expect(out.content).toEqual([{ type: 'text', text: 'hello' }])
   })
 
+  it('maps a system message to exactly one text part (assistant-ui system contract)', () => {
+    const out = toThreadMessageLike(
+      msg({ id: 's1', role: 'system', content: '[Request interrupted by user for tool use]' }),
+    )
+    expect(out.role).toBe('system')
+    expect(out.id).toBe('s1')
+    expect(out.content).toEqual([{ type: 'text', text: '[Request interrupted by user for tool use]' }])
+  })
+
   it('maps user attachments before text using a user-compatible data part', () => {
     const attachment = {
       blockIndex: 2,

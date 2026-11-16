@@ -1170,6 +1170,35 @@ describe('useAgentSession', () => {
     expect(getSession).toHaveBeenCalledWith('prior-session')
   })
 
+  it('renders a CLI-written (synthetic) user row as a system note, not a user bubble', async () => {
+    const getSession = vi.fn(async () => ({
+      session_id: 'prior-session',
+      session: null,
+      messages: [
+        { id: 'm1', role: 'user', content: 'first' },
+        { id: 'm2', role: 'assistant', content: 'answer one' },
+        { id: 'm3', role: 'user', content: '[Request interrupted by user for tool use]', synthetic: true },
+        { id: 'm4', role: 'user', content: 'second' },
+        { id: 'm5', role: 'assistant', content: 'answer two' },
+      ],
+    }))
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 'prior-session', transport }))
+
+    await waitFor(() => expect(result.current.messages.length).toBe(5))
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'system',
+      'user',
+      'assistant',
+    ])
+    expect(result.current.messages[2]).toMatchObject({
+      role: 'system',
+      content: '[Request interrupted by user for tool use]',
+    })
+  })
+
   it('maps tool_events on a hydrated assistant turn into toolInvocations so tool cards survive refresh', async () => {
     const getSession = vi.fn(async () => ({
       session_id: 'prior-session',

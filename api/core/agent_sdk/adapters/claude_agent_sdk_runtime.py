@@ -974,9 +974,19 @@ class _ClaudeRuntimeSession:
     async def _scan_user_messages(self, *, claimable: bool) -> None:
         if not self._sdk_session_id:
             return
-        messages = await asyncio.to_thread(get_session_messages, self._sdk_session_id, directory=self._directory)
-        projected_users = [project_message(row) for row in _project_transcript(messages) if row.get("role") == "user"]
-        for message in projected_users:
+        messages, user_prompt_sources = await asyncio.gather(
+            asyncio.to_thread(get_session_messages, self._sdk_session_id, directory=self._directory),
+            asyncio.to_thread(_read_user_prompt_sources, self._sdk_session_id, self._directory),
+        )
+        rows = _project_transcript(messages, user_prompt_sources=user_prompt_sources)
+        for row in rows:
+            if row.get("role") != "user":
+                continue
+            # CLI-written rows (interrupt marker, etc.) are never claim targets:
+            # a real client message must keep its own claim even after a Stop.
+            if row.get("synthetic"):
+                continue
+            message = project_message(row)
             if message.id in self._known_user_uuids:
                 continue
             self._known_user_uuids.add(message.id)
@@ -1252,11 +1262,14 @@ class ClaudeSdkSessionReader:
         return [_session_info_to_row(info) for info in infos]
 
     async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
-        messages, structured_results = await asyncio.gather(
+        messages, structured_results, user_prompt_sources = await asyncio.gather(
             asyncio.to_thread(get_session_messages, session_id, directory=self._directory),
             asyncio.to_thread(_read_transcript_tool_results, session_id, self._directory),
+            asyncio.to_thread(_read_user_prompt_sources, session_id, self._directory),
         )
-        return _project_transcript(messages, structured_results=structured_results)
+        return _project_transcript(
+            messages, structured_results=structured_results, user_prompt_sources=user_prompt_sources
+        )
 
     async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
         messages = await asyncio.to_thread(get_session_messages, session_id, directory=self._directory)
@@ -1601,8 +1614,64 @@ def _attach_sdk(
     pending.setdefault(tool_use_id, []).append(payload)
 
 
+def _read_user_prompt_sources(session_id: str, directory: str | None) -> dict[str, bool]:
+    """Map user-entry ``uuid`` → ``is_synthetic`` from the raw transcript.
+
+    The public :class:`SessionMessage` exposes only the inner ``message`` dict, so
+    provenance is stripped. Client-submitted messages carry ``promptSource="sdk"``
+    AND ``permissionMode="auto"``; rows the CLI writes itself (the Stop interrupt
+    marker, tool-result rejections) carry ``None`` for both. A row is synthetic
+    only when BOTH provenance fields are absent — the AND makes a single field's
+    drift fail toward "not synthetic" (never hiding a real message). Provenance,
+    not message text, is the structural signal. Bounded like
+    ``_read_transcript_tool_results``; a missing key means the scan never reached
+    that entry, which callers treat as "not synthetic" so real messages are never
+    wrongly hidden.
+    """
+    if not _SESSION_ID_RE.fullmatch(session_id):
+        return {}
+    try:
+        transcript_path = _resolve_session_file_path(session_id, directory)
+    except Exception:
+        return {}
+    if transcript_path is None:
+        return {}
+    sources: dict[str, bool] = {}
+    scanned_bytes = 0
+    scanned_lines = 0
+    try:
+        with transcript_path.open("rb") as transcript:
+            while scanned_lines < _TRANSCRIPT_MAX_LINES and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                if not line:
+                    break
+                scanned_bytes += len(line)
+                scanned_lines += 1
+                if len(line) > _TRANSCRIPT_MAX_LINE_BYTES:
+                    while line and not line.endswith(b"\n") and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                        remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                        line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                        scanned_bytes += len(line)
+                    continue
+                try:
+                    entry = json.loads(line.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeError, ValueError):
+                    continue
+                if isinstance(entry, dict) and entry.get("type") == "user" and isinstance(entry.get("uuid"), str):
+                    sources[entry["uuid"]] = (
+                        entry.get("promptSource") is None and entry.get("permissionMode") is None
+                    )
+        return sources
+    except Exception:
+        return {}
+
+
 def _project_transcript(
-    messages: list[Any], *, structured_results: dict[str, Any] | None = None
+    messages: list[Any],
+    *,
+    structured_results: dict[str, Any] | None = None,
+    user_prompt_sources: dict[str, bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
 
@@ -1629,6 +1698,7 @@ def _project_transcript(
     """
     tool_results: dict[str, tuple[Any, bool]] = {}
     structured_results = structured_results or {}
+    user_prompt_sources = user_prompt_sources or {}
     known_tool_use_ids = _known_tool_use_ids(messages)
     turns: dict[str, _AssistantTurn] = {}
     pending_sdk: dict[str, list[dict[str, Any]]] = {}
@@ -1646,10 +1716,18 @@ def _project_transcript(
             # correlation consume the exact same user projection.
             if getattr(message, "parent_tool_use_id", None) is not None:
                 continue
+            # Provenance (top-level promptSource + permissionMode) is the
+            # structural signal for a CLI-written row; the reader collapses it to
+            # an is_synthetic bool. Default False keeps a real message real when
+            # the scan never reached its entry.
+            synthetic = user_prompt_sources.get(message.uuid, False)
             if isinstance(content, str):
                 tool_use_id = _task_notification_tool_use_id(content, known_tool_use_ids)
                 if tool_use_id is None:
-                    ordered.append({"id": message.uuid, "role": "user", "content": content, "info": [payload]})
+                    row: dict[str, Any] = {"id": message.uuid, "role": "user", "content": content, "info": [payload]}
+                    if synthetic:
+                        row["synthetic"] = True
+                    ordered.append(row)
                 else:
                     _attach_sdk(turns, tool_use_id, payload, pending_sdk)
             elif isinstance(content, list):
@@ -1665,6 +1743,8 @@ def _project_transcript(
                         )
                 user_row = _project_user_content(message.uuid, content)
                 if user_row is not None:
+                    if synthetic:
+                        user_row["synthetic"] = True
                     user_row["info"] = [payload]
                     ordered.append(user_row)
                 else:

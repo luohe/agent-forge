@@ -156,6 +156,7 @@ def test_session_message_view_fields_and_json_round_trip():
         "tool_events",
         "attachments",
         "info",
+        "synthetic",
     }
     assert dumped["attachments"] == []
     assert dumped["info"] == []

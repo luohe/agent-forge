@@ -1051,6 +1051,85 @@ def test_user_message_correlation_uses_history_projection_to_exclude_task_notifi
     asyncio.run(run())
 
 
+def test_user_message_correlation_skips_cli_interrupt_marker(monkeypatch) -> None:
+    """A Stop writes a synthetic user row (no promptSource) that must never steal a
+    real message's claim — structurally, not by matching its text."""
+
+    async def run() -> None:
+        interrupt = _FakeSessionMessage(
+            "user",
+            "interrupt-1",
+            {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]},
+        )
+        snapshots = [[], [interrupt, _hist_user_text("user-1", "hello")]]
+        monkeypatch.setattr(car, "_USER_UUID_RETRY_DELAYS", (0.0,))
+        monkeypatch.setattr(car, "get_session_messages", lambda session_id, directory=None: snapshots.pop(0))
+        monkeypatch.setattr(
+            car,
+            "_read_user_prompt_sources",
+            lambda session_id, directory=None: {"interrupt-1": True, "user-1": False},
+        )
+        session, _ = _runtime_session_with_sdk_id()
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="hello"))
+
+        projected = await session.current_user_message()
+        assert projected is not None
+        assert projected.id == "user-1"
+        assert projected.content == "hello"
+        assert projected.synthetic is False
+
+    asyncio.run(run())
+
+
+def test_project_transcript_flags_cli_written_user_row_as_synthetic() -> None:
+    """Provenance (promptSource absent) tags the interrupt row, not its text."""
+    messages = [
+        _hist_user_text("user-1", "real message"),
+        _FakeSessionMessage(
+            "user",
+            "interrupt-1",
+            {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]},
+        ),
+    ]
+    rows = car._project_transcript(
+        messages,
+        user_prompt_sources={"user-1": False, "interrupt-1": True},
+    )
+    user_rows = [row for row in rows if row.get("role") == "user"]
+    assert [row["id"] for row in user_rows] == ["user-1", "interrupt-1"]
+    # A real client message carries no synthetic flag; the CLI row does.
+    assert "synthetic" not in user_rows[0]
+    assert user_rows[1]["synthetic"] is True
+    assert user_rows[1]["content"] == "[Request interrupted by user for tool use]"
+
+
+def test_read_user_prompt_sources_flags_synthetic_only_when_both_fields_absent(monkeypatch, tmp_path) -> None:
+    """AND hardening: a row is synthetic only when ``promptSource`` AND
+    ``permissionMode`` are both absent — a single field's drift fails toward "not
+    synthetic" so a real message is never wrongly hidden."""
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        '{"type":"user","uuid":"u-real","promptSource":"sdk","permissionMode":"auto"}\n'
+        + '{"type":"user","uuid":"u-cli","promptSource":null,"permissionMode":null}\n'
+        + '{"type":"user","uuid":"u-prompt-only-null","promptSource":null,"permissionMode":"auto"}\n'
+        + '{"type":"user","uuid":"u-mode-only-null","promptSource":"sdk","permissionMode":null}\n'
+        + '{"type":"assistant","uuid":"u-not-user","promptSource":null,"permissionMode":null}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    sources = car._read_user_prompt_sources(session_id, "/workspace")
+
+    assert sources == {
+        "u-real": False,
+        "u-cli": True,
+        "u-prompt-only-null": False,
+        "u-mode-only-null": False,
+    }
+
+
 def test_session_messages_translate_sdk_stream_to_neutral() -> None:
     async def run() -> None:
         fake = FakeClaudeSDKClient()
