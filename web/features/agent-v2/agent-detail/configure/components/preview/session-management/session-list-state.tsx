@@ -1,7 +1,11 @@
 // Lightweight sidebar UI state that is NOT persisted: which group/system
-// partitions are collapsed, and the in-flight draft session (uuid4 only, no
+// partitions are open, and the in-flight draft session (uuid4 only, no
 // Catalog row yet). Kept deliberately small — the Catalog and the Runner remain
 // the sources of truth; this is just view state.
+//
+// EVERY partition (custom groups, 未分组, 已归档) starts COLLAPSED: the
+// sidebar opens quiet and each header click expands its own partition. The
+// `open` set therefore holds EXPANDED keys (not collapsed ones).
 
 import { useCallback, useState } from 'react'
 
@@ -13,7 +17,7 @@ export type DraftSession = {
 }
 
 export type SessionListState = {
-  collapsed: ReadonlySet<PartitionKey>
+  open: ReadonlySet<PartitionKey>
   toggleCollapse: (key: PartitionKey) => void
   expanded: (key: PartitionKey) => boolean
   draft: DraftSession | null
@@ -21,11 +25,11 @@ export type SessionListState = {
 }
 
 export function useSessionListState(): SessionListState {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<PartitionKey>>(() => new Set())
+  const [open, setOpen] = useState<ReadonlySet<PartitionKey>>(() => new Set())
   const [draft, setDraft] = useState<DraftSession | null>(null)
 
   const toggleCollapse = useCallback((key: PartitionKey) => {
-    setCollapsed((previous) => {
+    setOpen((previous) => {
       const next = new Set(previous)
       if (next.has(key)) next.delete(key)
       else next.add(key)
@@ -33,7 +37,7 @@ export function useSessionListState(): SessionListState {
     })
   }, [])
 
-  const expanded = useCallback((key: PartitionKey) => !collapsed.has(key), [collapsed])
+  const expanded = useCallback((key: PartitionKey) => open.has(key), [open])
 
-  return { collapsed, toggleCollapse, expanded, draft, setDraft }
+  return { open, toggleCollapse, expanded, draft, setDraft }
 }

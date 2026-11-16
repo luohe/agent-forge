@@ -31,7 +31,7 @@ function createFakeTransport(): SessionManagementTransport {
 }
 
 describe('SessionSidebar', () => {
-  it('shows the Archived partition header by default and fetches its catalog lazily on expand', async () => {
+  it('starts every partition collapsed: a single archived click expands AND fetches', async () => {
     const transport = createFakeTransport()
     render(
       <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
@@ -87,6 +87,10 @@ describe('SessionSidebar', () => {
       <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
     )
 
+    // Every partition starts COLLAPSED — expand the ones this test inspects.
+    await screen.findByText(label('partition.ungrouped'))
+    fireEvent.click(screen.getByText(label('partition.ungrouped')))
+    fireEvent.click(screen.getByRole('button', { name: 'G1 2' }))
     await screen.findByText('ungrouped busy')
     // Unfiltered: the 2/2 partition totals come from the server's counts.
     expect(partitionCount(label('partition.ungrouped'))).toBe(2)
