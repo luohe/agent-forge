@@ -35,8 +35,13 @@ logger = logging.getLogger(__name__)
 
 
 def _error(error: ModelProxyError) -> web.Response:
+    # `message` carries the sanitized upstream reason when one was produced;
+    # otherwise it falls back to the stable machine code. It never echoes the
+    # internal exception text (which may hold tenant ids, credentials, URLs or
+    # raw bodies).
     return web.json_response(
-        {"type": "error", "error": {"type": error.code, "message": error.code}}, status=error.status
+        {"type": "error", "error": {"type": error.code, "message": error.detail or error.code}},
+        status=error.status,
     )
 
 
@@ -120,7 +125,7 @@ async def _messages(request: web.Request) -> web.StreamResponse:
         if isinstance(error, TimeoutError):
             proxy_error = ProviderTimeoutError("model provider stream timed out")
         if response is not None and response.prepared:
-            payload = {"type": "error", "error": {"type": proxy_error.code, "message": proxy_error.code}}
+            payload = {"type": "error", "error": {"type": proxy_error.code, "message": proxy_error.detail or proxy_error.code}}
             try:
                 encoded = json.dumps(payload, separators=(",", ":")).encode()
                 await response.write(b"event: error\ndata: " + encoded + b"\n\n")

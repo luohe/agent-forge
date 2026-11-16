@@ -135,7 +135,7 @@ def test_catalog_parses_filters_and_returns_wire_page(app: Flask, monkeypatch) -
         items=[_summary()],
         next_cursor="opaque",
         has_more=False,
-        counts=AgentSessionCounts(active_count=1, ungrouped_count=1, archived_count=0),
+        counts=AgentSessionCounts(ungrouped_count=1, archived_count=0),
     )
 
     with app.test_request_context(
@@ -148,7 +148,7 @@ def test_catalog_parses_filters_and_returns_wire_page(app: Flask, monkeypatch) -
     assert status == 200
     assert body["items"][0]["id"] == SESSION_ID
     assert body["next_cursor"] == "opaque"
-    assert body["counts"]["active_count"] == 1
+    assert body["counts"]["ungrouped_count"] == 1
     runtime_request, kwargs = service.list_catalog.call_args.args[0], service.list_catalog.call_args.kwargs
     assert runtime_request.role.value == "preview"
     assert kwargs == {
@@ -165,7 +165,7 @@ def test_catalog_parses_filters_and_returns_wire_page(app: Flask, monkeypatch) -
 def test_catalog_maps_ungrouped_group_id(app: Flask, monkeypatch) -> None:
     service = _service(monkeypatch)
     service.list_catalog.return_value = AgentSessionPage(
-        items=[], counts=AgentSessionCounts(active_count=0, ungrouped_count=0, archived_count=0)
+        items=[], counts=AgentSessionCounts(ungrouped_count=0, archived_count=0)
     )
 
     with app.test_request_context(f"/agent/{AGENT_ID}/preview/sessions/catalog?group_id=ungrouped"):

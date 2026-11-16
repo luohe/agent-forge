@@ -270,6 +270,26 @@ def test_list_and_get_route_to_runner() -> None:
     asyncio.run(run())
 
 
+def test_delete_delete_many_and_run_status_route_to_runner() -> None:
+    # The three session-management RPCs (single delete, batch delete, run-status
+    # projection) forward to the Runner with the exact method/path/body the Runner
+    # http_surface exposes (§4.8/§4.9/§3.3). These are the routes that were
+    # previously missing on the Node, which made every run_status projection
+    # fall back to idle and broke 一键清空归档.
+    async def run() -> None:
+        proxy, _, client = _proxy("127.0.0.1:49210")
+        await proxy.delete_session(_key(), "s1")
+        await proxy.delete_many(_key(), ["s1", "s2"])
+        await proxy.run_statuses(_key(), ["s1", "s2"])
+        assert client.json_calls == [
+            ("DELETE", "http://127.0.0.1:49210", "/sessions/s1", None),
+            ("POST", "http://127.0.0.1:49210", "/sessions/delete-many", {"session_ids": ["s1", "s2"]}),
+            ("POST", "http://127.0.0.1:49210", "/sessions/run-status", {"session_ids": ["s1", "s2"]}),
+        ]
+
+    asyncio.run(run())
+
+
 def test_missing_endpoint_raises_not_reachable() -> None:
     async def run() -> None:
         proxy, _, _ = _proxy(endpoint=None)

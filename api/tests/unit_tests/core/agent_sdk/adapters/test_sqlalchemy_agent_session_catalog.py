@@ -148,7 +148,7 @@ def test_list_page_title_substring_search_is_normalized(sqlite_session_factory):
     assert [s.id for s in catalog.list_page(_scope(), lifecycle="active", limit=10, query="world")] == ["s1"]
 
 
-def test_counts_break_down_active_ungrouped_archived(sqlite_session_factory):
+def test_counts_report_ungrouped_and_archived_partitions(sqlite_session_factory):
     catalog = _catalog(sqlite_session_factory)
     _seed(catalog, "s1", group_id="group-1")
     _seed(catalog, "s2")
@@ -157,7 +157,6 @@ def test_counts_break_down_active_ungrouped_archived(sqlite_session_factory):
 
     counts = catalog.counts(_scope())
 
-    assert counts.active_count == 2
     assert counts.ungrouped_count == 1
     assert counts.archived_count == 1
 

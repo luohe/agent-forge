@@ -226,6 +226,10 @@ export function AgentSessionChat({
   // carried on the draft's first message so the backend lands the first Catalog
   // row in the right group. Cleared once the first message is sent.
   const [draftGroupId, setDraftGroupId] = useState<string | null>(null)
+  // Bumped after each send so the sidebar reloads the catalog: a just-created
+  // draft has no catalog row until its first message, and the list should
+  // surface it without a manual refresh.
+  const [catalogRevision, setCatalogRevision] = useState(0)
   // Ids of system notices already auto-dismissed from the header banner. The
   // underlying systemNotices array is append-only (never dropped, so init still
   // feeds the permission label); this set hides them from the banner after a
@@ -251,6 +255,19 @@ export function AgentSessionChat({
     setPermissionMode,
     setModel,
   } = session
+
+  // `run_status` is a read-only projection the sidebar reads from the catalog,
+  // and `catalogRevision` is otherwise bumped only after a send — so without
+  // this a finished run (or one left idle for a long time) keeps its "running"
+  // spinner forever: the run's `message_end`/`agent_stopped` clears `isRunning`
+  // but nothing reloads the catalog to pick up the now-idle projection.
+  const prevIsRunningRef = useRef(isRunning)
+  useEffect(() => {
+    if (prevIsRunningRef.current === isRunning) return
+    const wasRunning = prevIsRunningRef.current
+    prevIsRunningRef.current = isRunning
+    if (wasRunning) setCatalogRevision((value) => value + 1)
+  }, [isRunning])
 
   const submitMessage = useCallback(
     async (message: string) => {
@@ -278,6 +295,7 @@ export function AgentSessionChat({
         })
         if (sent !== false) {
           setDraftGroupId(null)
+          setCatalogRevision((value) => value + 1)
           attachments.transferLocalUrls(uploaded)
           attachments.clear()
         } else throw new Error('send_failed')
@@ -454,6 +472,7 @@ export function AgentSessionChat({
           <SessionSidebar
             transport={managementTransport}
             activeSessionId={sessionId}
+            catalogRevision={catalogRevision}
             onSelect={(nextSessionId, nextDraftGroupId) => {
               // `nextDraftGroupId` is present only for a just-created draft:
               // undefined → an existing session (clear any pending draft group),

@@ -3,9 +3,16 @@
 // A custom group row: collapse chevron, name, session count, and a row-end
 // 「···」 menu whose fixed 3-item contract lives in `session-menu.ts`. The group
 // row right-click opens the SAME menu (browser context menu suppressed).
+// Renaming is inline (an `InlineNameInput` replaces the label). Typography
+// mirrors the workspace file tree rows: h-6, `size-4 text-text-tertiary`
+// chevron, `system-xs-regular text-text-tertiary` meta. The group name label is
+// `system-xs-semibold text-text-primary` (smaller, bolder, darker than the
+// session rows' `system-sm-regular text-text-secondary`) to read as a heading
+// above its sessions.
 
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InlineNameInput } from './inline-name-input'
 import { groupMenuItems, visibleMenuActions } from './session-menu'
 import type { MenuActionId } from './session-menu'
 import { SessionRowMenu } from './session-list-item'
@@ -13,14 +20,20 @@ import type { SessionGroup as SessionGroupType } from './types'
 
 export type SessionGroupProps = {
   group: SessionGroupType
+  // Client-side count of the sessions CURRENTLY listed under this group.
+  // Passed while a search filter is active so the badge follows the filter
+  // instead of the server's unfiltered `session_count`.
+  countOverride?: number
   expanded: boolean
   onToggle: () => void
   onAction: (id: MenuActionId, groupId: string) => void
+  onRename: (groupId: string, name: string) => Promise<void>
 }
 
-export function SessionGroup({ group, expanded, onToggle, onAction }: SessionGroupProps) {
+export function SessionGroup({ group, countOverride, expanded, onToggle, onAction, onRename }: SessionGroupProps) {
   const { t } = useTranslation('agentV2')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const label = (id: MenuActionId): string => {
     switch (id) {
@@ -40,7 +53,24 @@ export function SessionGroup({ group, expanded, onToggle, onAction }: SessionGro
     label: label(action.id),
   }))
 
+  const handleAction = (id: MenuActionId) => {
+    if (id === 'rename-group') {
+      setEditing(true)
+      return
+    }
+    onAction(id, group.id)
+  }
+
+  const handleRenameCommit = (name: string) => {
+    setEditing(false)
+    if (name === group.name) return
+    void onRename(group.id, name).catch(() => {
+      // Parent surfaces the failure (and reloads on a version conflict).
+    })
+  }
+
   const buttonAria = t(($) => $['agentDetail.configure.preview.sessionManagement.menu.groupButtonAria'])
+  const renameAria = t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.renameGroup.title'])
 
   return (
     <li
@@ -50,28 +80,42 @@ export function SessionGroup({ group, expanded, onToggle, onAction }: SessionGro
         setMenuOpen((value) => !value)
       }}
     >
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left system-sm-medium text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-      >
-        <span
-          aria-hidden
-          className={`i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary transition-transform ${
-            expanded ? '' : '-rotate-90'
-          }`}
-        />
-        <span className="truncate">{group.name}</span>
-        <span className="ml-auto shrink-0 rounded-full px-1.5 body-xs-regular text-text-tertiary">
-          {group.session_count}
-        </span>
-      </button>
+      {editing ? (
+        <div className="min-w-0 flex-1 ps-1">
+          <InlineNameInput
+            initialValue={group.name}
+            selectAll
+            ariaLabel={renameAria}
+            onCommit={handleRenameCommit}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        >
+          <span
+            aria-hidden
+            className={`i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary transition-transform ${
+              expanded ? '' : '-rotate-90'
+            }`}
+          />
+          <span className="min-w-0 flex-1 truncate system-xs-semibold text-text-primary">
+            {group.name}
+          </span>
+          <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
+            {countOverride ?? group.session_count}
+          </span>
+        </button>
+      )}
       <SessionRowMenu
         open={menuOpen}
         onOpenChange={setMenuOpen}
         items={items}
-        onAction={(id) => onAction(id, group.id)}
+        onAction={handleAction}
         ariaLabel={buttonAria}
       />
     </li>

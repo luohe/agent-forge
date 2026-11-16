@@ -206,7 +206,6 @@ class AgentSessionSummaryResponse(ResponseModel):
 
 
 class AgentSessionCountsResponse(ResponseModel):
-    active_count: int = 0
     ungrouped_count: int = 0
     archived_count: int = 0
 
@@ -274,7 +273,6 @@ def agent_session_summary_to_wire(summary: AgentSessionSummary) -> AgentSessionS
 
 def agent_session_counts_to_wire(counts: AgentSessionCounts) -> AgentSessionCountsResponse:
     return AgentSessionCountsResponse(
-        active_count=counts.active_count,
         ungrouped_count=counts.ungrouped_count,
         archived_count=counts.archived_count,
     )

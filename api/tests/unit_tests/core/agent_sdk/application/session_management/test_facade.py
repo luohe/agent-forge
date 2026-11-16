@@ -217,20 +217,20 @@ def test_get_session_missing_raises():
 def test_list_sessions_pagination_and_counts():
     facade, catalog, _ = _facade()
     catalog.list_page.return_value = [_summary("s2"), _summary("s1")]
-    catalog.counts.return_value = AgentSessionCounts(active_count=2)
+    catalog.counts.return_value = AgentSessionCounts(ungrouped_count=2)
 
     page = facade.list_sessions(_scope(), limit=1)
 
     assert [item.id for item in page.items] == ["s2"]
     assert page.has_more is True
     assert page.next_cursor is not None
-    assert page.counts.active_count == 2
+    assert page.counts.ungrouped_count == 2
 
 
 def test_list_sessions_no_more_when_page_not_full():
     facade, catalog, _ = _facade()
     catalog.list_page.return_value = [_summary("s1")]
-    catalog.counts.return_value = AgentSessionCounts(active_count=1)
+    catalog.counts.return_value = AgentSessionCounts(ungrouped_count=1)
 
     page = facade.list_sessions(_scope(), limit=5)
 
@@ -511,9 +511,9 @@ def test_delete_group_conflict_on_cas_miss():
 def test_list_groups_bundles_counts():
     facade, catalog, groups = _facade()
     groups.list.return_value = [_group()]
-    catalog.counts.return_value = AgentSessionCounts(active_count=3)
+    catalog.counts.return_value = AgentSessionCounts(ungrouped_count=3)
 
     result = facade.list_groups(_scope())
 
     assert len(result.items) == 1
-    assert result.counts.active_count == 3
+    assert result.counts.ungrouped_count == 3

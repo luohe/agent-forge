@@ -43,14 +43,16 @@ vi.mock('../hooks/use-agent-session', () => ({
 }))
 
 // The session sidebar is exercised in its own concerns; here we only assert the
-// panel mounts it and forwards selection to onSessionIdChange.
+// panel mounts it and forwards selection to onSessionIdChange (plus the catalog
+// revision it is given).
 vi.mock('../session-management/session-sidebar', () => ({
   SessionSidebar: (props: {
     activeSessionId: string | null
+    catalogRevision?: number
     onSelect: (id: string, draftGroupId?: string | null) => void
   }) => (
     <button type="button" onClick={() => props.onSelect('picked-session')}>
-      {`sessions active:${props.activeSessionId ?? 'none'}`}
+      {`sessions active:${props.activeSessionId ?? 'none'} rev:${props.catalogRevision ?? 0}`}
     </button>
   ),
 }))
@@ -94,6 +96,24 @@ describe('AgentPreviewSessionChat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sessions active:current-session/ }))
     expect(onSessionIdChange).toHaveBeenCalledWith('picked-session')
+  })
+
+  it('reloads the session catalog when a run finishes so the running indicator resets', () => {
+    sessionState.current = makeSession({ isRunning: false })
+    const { rerender } = render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(screen.getByRole('button', { name: /rev:0/ })).toBeInTheDocument()
+
+    // A run STARTING does not bump the revision on its own: the send path already
+    // reloads the catalog (and the running indicator is the default in flight).
+    sessionState.current = makeSession({ isRunning: true })
+    rerender(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(screen.getByRole('button', { name: /rev:0/ })).toBeInTheDocument()
+
+    // A run ENDING must bump the revision so the sidebar reloads the now-idle
+    // `run_status` projection instead of leaving the spinner stuck.
+    sessionState.current = makeSession({ isRunning: false })
+    rerender(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(screen.getByRole('button', { name: /rev:1/ })).toBeInTheDocument()
   })
 
   it('unmounts and restores the assistant-ui viewport without restarting session state or losing its draft', async () => {

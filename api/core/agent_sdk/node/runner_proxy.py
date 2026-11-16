@@ -311,3 +311,44 @@ class RunnerProxy:
             return await self._runtime_client(key).request_json("GET", base_url, f"/sessions/{session_id}/messages")
         except aiohttp.ClientConnectionError as exc:
             raise RunnerStartingError(key.app_id) from exc
+
+    async def delete_session(self, key: RuntimeInstanceKey, session_id: str) -> Any:
+        """Forward a single transcript delete to the Runner (§4.8).
+
+        A 409 ``session_busy`` / 500 ``session_delete_failed`` from a live Runner
+        is a real HTTP status (ClientResponseError) and is NOT caught here — the
+        HTTP surface maps it back to the same code so the control plane's gateway
+        can translate it to a busy/failed verdict. A transport-level connection
+        refusal folds into RunnerStartingError like every other proxy call.
+        """
+        import aiohttp
+
+        base_url = await self._base_url(key)
+        try:
+            return await self._runtime_client(key).request_json("DELETE", base_url, f"/sessions/{session_id}")
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
+
+    async def delete_many(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any:
+        """Forward a batch transcript delete to the Runner (一键清空归档, §4.9)."""
+        import aiohttp
+
+        base_url = await self._base_url(key)
+        try:
+            return await self._runtime_client(key).request_json(
+                "POST", base_url, "/sessions/delete-many", {"session_ids": session_ids}
+            )
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc
+
+    async def run_statuses(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any:
+        """Forward the read-only running/idle projection request to the Runner (§3.3)."""
+        import aiohttp
+
+        base_url = await self._base_url(key)
+        try:
+            return await self._runtime_client(key).request_json(
+                "POST", base_url, "/sessions/run-status", {"session_ids": session_ids}
+            )
+        except aiohttp.ClientConnectionError as exc:
+            raise RunnerStartingError(key.app_id) from exc

@@ -37,7 +37,6 @@ export type SessionGroup = {
 }
 
 export type SessionCounts = {
-  active_count: number
   ungrouped_count: number
   archived_count: number
 }

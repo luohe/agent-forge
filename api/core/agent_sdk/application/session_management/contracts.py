@@ -120,11 +120,15 @@ class AgentSessionGroup(BaseModel):
 
 
 class AgentSessionCounts(BaseModel):
-    """Authoritative Catalog aggregations for one scope (never derived from a page)."""
+    """Authoritative Catalog aggregations for one scope (never derived from a page).
+
+    Only the two partition-level counts the sidebar actually renders: Ungrouped
+    (active, no group) and Archived. The "active" total is derivable and had no
+    consumer, so it is not projected here.
+    """
 
     model_config = ConfigDict(frozen=True)
 
-    active_count: int = 0
     ungrouped_count: int = 0
     archived_count: int = 0
 

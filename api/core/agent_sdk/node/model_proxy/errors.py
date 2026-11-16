@@ -5,6 +5,14 @@ class ModelProxyError(Exception):
     code = "model_proxy_error"
     status = 500
 
+    def __init__(self, message: str = "", *, detail: str | None = None):
+        # `message` stays the internal, potentially sensitive text (Exception.args);
+        # `detail` is an explicitly sanitized, safe-to-expose upstream reason the
+        # HTTP boundary may echo to the SDK. Internal errors leave it unset so the
+        # boundary falls back to the stable `code` and never leaks secrets.
+        super().__init__(message)
+        self.detail = detail
+
 
 class InvalidModelRequestError(ModelProxyError, ValueError):
     code = "model_invalid_request"

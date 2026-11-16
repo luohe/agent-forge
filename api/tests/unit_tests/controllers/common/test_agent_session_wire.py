@@ -214,9 +214,8 @@ def test_summary_to_wire_passes_archived_at_through() -> None:
 
 
 def test_counts_to_wire() -> None:
-    counts = AgentSessionCounts(active_count=4, ungrouped_count=2, archived_count=9)
+    counts = AgentSessionCounts(ungrouped_count=2, archived_count=9)
     assert agent_session_counts_to_wire(counts).model_dump(mode="json") == {
-        "active_count": 4,
         "ungrouped_count": 2,
         "archived_count": 9,
     }
@@ -235,25 +234,25 @@ def test_page_to_wire_maps_items_and_counts() -> None:
         items=[_summary(id="sess-1")],
         next_cursor="opaque",
         has_more=True,
-        counts=AgentSessionCounts(active_count=1, ungrouped_count=1, archived_count=0),
+        counts=AgentSessionCounts(ungrouped_count=1, archived_count=0),
     )
     wire = agent_session_page_to_wire(page).model_dump(mode="json")
 
     assert wire["next_cursor"] == "opaque"
     assert wire["has_more"] is True
-    assert wire["counts"]["active_count"] == 1
+    assert wire["counts"]["ungrouped_count"] == 1
     assert wire["items"][0]["id"] == "sess-1"
 
 
 def test_group_list_to_wire() -> None:
     groups = AgentSessionGroupList(
         items=[_group()],
-        counts=AgentSessionCounts(active_count=1, ungrouped_count=0, archived_count=0),
+        counts=AgentSessionCounts(ungrouped_count=0, archived_count=0),
     )
     wire = agent_session_group_list_to_wire(groups).model_dump(mode="json")
 
     assert wire["items"][0]["id"] == "grp-1"
-    assert wire["counts"]["active_count"] == 1
+    assert "ungrouped_count" in wire["counts"]
 
 
 def test_clear_archived_to_wire() -> None:

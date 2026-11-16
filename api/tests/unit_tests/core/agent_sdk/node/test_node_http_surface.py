@@ -94,6 +94,15 @@ class FakeRunnerProxy:
         self.drain_calls: list[tuple[str, float]] = []
         self._order_log = order_log
         self.drain_raises: BaseException | None = None
+        self.delete_calls: list[tuple[object, str]] = []
+        self.delete_many_calls: list[tuple[object, list[str]]] = []
+        self.run_status_calls: list[tuple[object, list[str]]] = []
+        self.delete_result: dict = {"deleted": True}
+        self.delete_many_result: dict = {"deleted": ["s1"], "busy": []}
+        self.run_status_result: dict = {"s1": "idle"}
+        self.delete_raises: BaseException | None = None
+        self.delete_many_raises: BaseException | None = None
+        self.run_status_raises: BaseException | None = None
 
     async def stream_sse(self, app_id, session_id, body):
         yield b'data: {"event":"message_accepted"}\n\n'
@@ -162,6 +171,24 @@ class FakeRunnerProxy:
     async def get_messages(self, key, session_id):
         self.messages_calls.append((key, session_id))
         return [{"role": "user", "content": "hi"}]
+
+    async def delete_session(self, key, session_id):
+        self.delete_calls.append((key, session_id))
+        if self.delete_raises is not None:
+            raise self.delete_raises
+        return self.delete_result
+
+    async def delete_many(self, key, session_ids):
+        self.delete_many_calls.append((key, list(session_ids)))
+        if self.delete_many_raises is not None:
+            raise self.delete_many_raises
+        return self.delete_many_result
+
+    async def run_statuses(self, key, session_ids):
+        self.run_status_calls.append((key, list(session_ids)))
+        if self.run_status_raises is not None:
+            raise self.run_status_raises
+        return self.run_status_result
 
 
 class FakeContainerCleaner:
@@ -1807,6 +1834,232 @@ def test_get_session_messages_proxies_to_runner(tmp_path) -> None:
             assert r.status == 200
             assert await r.json() == [{"role": "user", "content": "hi"}]
             assert proxy.messages_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+# --- session delete / delete-many / run-status proxy routes (§4.8/§4.9/§3.3) --
+
+
+def test_delete_session_proxies_to_runner(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.delete("/nodes/apps/app-1/roles/preview/sessions/s1")
+            assert r.status == 200
+            assert await r.json() == {"deleted": True}
+            assert proxy.delete_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_delete_session_preserves_runner_busy_409(tmp_path) -> None:
+    import aiohttp
+
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.delete_raises = aiohttp.ClientResponseError(request_info=None, history=(), status=409)
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.delete("/nodes/apps/app-1/roles/preview/sessions/s1")
+            assert r.status == 409
+            assert await r.json() == {"code": "session_busy"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_delete_session_preserves_runner_failed_500(tmp_path) -> None:
+    import aiohttp
+
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.delete_raises = aiohttp.ClientResponseError(request_info=None, history=(), status=500)
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.delete("/nodes/apps/app-1/roles/preview/sessions/s1")
+            assert r.status == 500
+            assert await r.json() == {"code": "session_delete_failed"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_delete_many_proxies_to_runner(tmp_path) -> None:
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.delete_many_result = {"deleted": ["s1"], "busy": ["s2"]}
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/delete-many", json={"session_ids": ["s1", "s2"]}
+            )
+            assert r.status == 200
+            assert await r.json() == {"deleted": ["s1"], "busy": ["s2"]}
+            assert proxy.delete_many_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), ["s1", "s2"])
+            ]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_delete_many_rejects_invalid_request(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            for bad in ({}, {"session_ids": "s1"}, {"session_ids": [1, 2]}):
+                r = await client.post("/nodes/apps/app-1/roles/preview/sessions/delete-many", json=bad)
+                assert r.status == 422
+                assert await r.json() == {"code": "invalid_request"}
+            assert proxy.delete_many_calls == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_run_status_proxies_to_runner(tmp_path) -> None:
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.run_status_result = {"s1": "running", "s2": "idle"}
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1", "s2"]}
+            )
+            assert r.status == 200
+            assert await r.json() == {"s1": "running", "s2": "idle"}
+            assert proxy.run_status_calls == [
+                (RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), ["s1", "s2"])
+            ]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_run_status_rejects_invalid_request(tmp_path) -> None:
+    async def run() -> None:
+        app, _, proxy = _make_app(tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": [1]})
+            assert r.status == 422
+            assert await r.json() == {"code": "invalid_request"}
+            assert proxy.run_status_calls == []
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_run_status_returns_empty_when_runner_starting(tmp_path) -> None:
+    # The run_status projection is a read-only display marker; a cold-started /
+    # not-ready container answers an empty projection (all idle), never a 409 that
+    # would strand the sidebar's "running" indicator.
+    from core.agent_sdk.node.runner_proxy import RunnerStartingError
+
+    async def run() -> None:
+        class StartingProxy(FakeRunnerProxy):
+            async def run_statuses(self, key, session_ids):
+                self.run_status_calls.append((key, list(session_ids)))
+                raise RunnerStartingError(key.app_id)
+
+        app, _, proxy = _make_app(tmp_path, proxy=StartingProxy())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
+            )
+            assert r.status == 200
+            assert await r.json() == {}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_run_status_returns_empty_when_runner_lacks_endpoint(tmp_path) -> None:
+    # A stale Runner image that predates the run-status route answers HTTP 404
+    # (not a connection drop). That is a real HTTP status, but for this read-only
+    # display projection it still degrades to an empty map (all idle) rather than
+    # a 500 that would strand the sidebar's "running" indicator until the image
+    # is rebuilt.
+    import aiohttp
+
+    async def run() -> None:
+        class StaleRunnerProxy(FakeRunnerProxy):
+            async def run_statuses(self, key, session_ids):
+                self.run_status_calls.append((key, list(session_ids)))
+                raise aiohttp.ClientResponseError(request_info=None, history=(), status=404)
+
+        app, _, proxy = _make_app(tmp_path, proxy=StaleRunnerProxy())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
+            )
+            assert r.status == 200
+            assert await r.json() == {}
         finally:
             await client.close()
 

@@ -737,6 +737,12 @@ export function useAgentSession({
           .getSession(activeSessionId)
           .then((res) => {
             if (!cancelled) {
+              // A successful detail read means the runtime is addressable again
+              // (cold start finished / rebuild completed). Without flipping back
+              // to `ready` here, a panel that entered `initializing` on the first
+              // 409 would stay on "正在准备预览" forever: no message can be sent
+              // (composer closed), so the `message_accepted` recovery never fires.
+              setInstanceStatus('ready')
               runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
               const authoritative = projectHistory(res.messages)
               setHistory((items) =>

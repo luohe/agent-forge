@@ -116,6 +116,9 @@ class _RunnerProxyLike(Protocol):
         *,
         download: bool,
     ) -> tuple[bytes, dict[str, str]]: ...
+    async def delete_session(self, key: RuntimeInstanceKey, session_id: str) -> Any: ...
+    async def delete_many(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any: ...
+    async def run_statuses(self, key: RuntimeInstanceKey, session_ids: list[str]) -> Any: ...
 
 
 class _ContainerCleaner(Protocol):
@@ -856,6 +859,72 @@ async def _sessions_list(request: web.Request) -> web.Response:
         return web.json_response([])
 
 
+async def _session_delete(request: web.Request) -> web.Response:
+    """Forward a single transcript delete to the Runner (§4.8).
+
+    The Runner owns the delete verdict: 409 ``session_busy`` / 500
+    ``session_delete_failed`` must reach the control plane as that same status,
+    not be folded into container-gone. raise_for_status dropped the Runner's JSON
+    code body, so rebuild the code from the status for the gateway to map.
+    """
+    import aiohttp
+
+    key, session_id = _key(request), request.match_info["session_id"]
+    try:
+        result = await _proxy(request.app).delete_session(key, session_id)
+    except RunnerStartingError:
+        return _runner_starting_response()
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    except aiohttp.ClientResponseError as exc:
+        code = {409: "session_busy", 500: "session_delete_failed"}.get(exc.status)
+        if code is not None:
+            return web.json_response({"code": code}, status=exc.status)
+        raise
+    return web.json_response(result)
+
+
+async def _session_delete_many(request: web.Request) -> web.Response:
+    """Forward a batch transcript delete to the Runner (一键清空归档, §4.9)."""
+    key = _key(request)
+    body = await request.json()
+    session_ids = body.get("session_ids") if isinstance(body, dict) else None
+    if not isinstance(session_ids, list) or not all(isinstance(sid, str) for sid in session_ids):
+        return web.json_response({"code": "invalid_request"}, status=422)
+    try:
+        result = await _proxy(request.app).delete_many(key, session_ids)
+    except RunnerStartingError:
+        return _runner_starting_response()
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    return web.json_response(result)
+
+
+async def _session_run_status(request: web.Request) -> web.Response:
+    """Forward the read-only running/idle projection request to the Runner (§3.3).
+
+    Best-effort display marker: a not-started / not-reachable container, or a
+    stale Runner that predates the ``run-status`` endpoint (HTTP 404), all answer
+    an empty projection (all idle) — mirroring the gateway's read-only fallback.
+    """
+    import aiohttp
+
+    key = _key(request)
+    body = await request.json()
+    session_ids = body.get("session_ids") if isinstance(body, dict) else None
+    if not isinstance(session_ids, list) or not all(isinstance(sid, str) for sid in session_ids):
+        return web.json_response({"code": "invalid_request"}, status=422)
+    try:
+        result = await _proxy(request.app).run_statuses(key, session_ids)
+    except RunnerStartingError:
+        return web.json_response({})
+    except RunnerNotReachableError:
+        return web.json_response({})
+    except aiohttp.ClientResponseError:
+        return web.json_response({})
+    return web.json_response(result)
+
+
 async def _session_messages(request: web.Request) -> web.Response:
     key, session_id = _key(request), request.match_info["session_id"]
     try:
@@ -1508,6 +1577,9 @@ def create_node_app(
     )
     app.router.add_get(f"{prefix}/sessions", _sessions_list)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/messages", _session_messages)
+    app.router.add_delete(f"{prefix}/sessions/{{session_id}}", _session_delete)
+    app.router.add_post(f"{prefix}/sessions/delete-many", _session_delete_many)
+    app.router.add_post(f"{prefix}/sessions/run-status", _session_run_status)
     app.router.add_get(f"{prefix}/files", _files_list)
     app.router.add_post(f"{prefix}/files", _files_upload)
     app.router.add_post(f"{prefix}/attachments/uploads", _attachment_upload)

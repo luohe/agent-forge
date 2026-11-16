@@ -209,6 +209,7 @@
   "agentDetail.configure.preview.sessionManagement.newSession": "New session",
   "agentDetail.configure.preview.sessionManagement.newGroup": "New group",
   "agentDetail.configure.preview.sessionManagement.searchPlaceholder": "Search sessions",
+  "agentDetail.configure.preview.sessionManagement.searchCloseAria": "Close search",
   "agentDetail.configure.preview.sessionManagement.empty": "No sessions yet.",
   "agentDetail.configure.preview.sessionManagement.loadMore": "Load more",
   "agentDetail.configure.preview.sessionManagement.draft": "New session",

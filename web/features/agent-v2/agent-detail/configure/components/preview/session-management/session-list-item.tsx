@@ -4,9 +4,15 @@
 // row's right-click (contextmenu) and the 「···」 button open the SAME menu —
 // the browser context menu is suppressed via preventDefault. There is no
 // drag/reorder anywhere; the menu contract lives in `session-menu.ts`.
+//
+// Typography mirrors the workspace file tree (`FileTreeLabel`/row): rows are
+// h-6 / rounded-md, labels `system-sm-regular text-text-secondary`, selected
+// rows `bg-state-base-active` + `system-sm-medium text-text-primary`. Renaming
+// is inline (an `InlineNameInput` replaces the label) rather than a dialog.
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { InlineNameInput } from './inline-name-input'
 import {
   activeSessionMenuItems,
   archivedSessionMenuItems,
@@ -20,6 +26,10 @@ type MenuItemSpec = { action: MenuAction; label: string }
 export type GroupPicker = {
   groups: SessionGroup[]
   ungroupedLabel: string
+  // Whether the 移出分组/Ungrouped entry is offered. Hidden when the session is
+  // already ungrouped — moving it to "no group" would be a no-op, the same
+  // class of dead option as listing its own group.
+  showUngrouped: boolean
   onAddToGroup: (groupId: string | null) => void
 }
 
@@ -33,7 +43,7 @@ export type SessionRowMenuProps = {
 }
 
 const menuButtonClass =
-  'rounded-md px-2 py-1 text-left system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
+  'flex w-full items-center rounded-md px-2 py-1 text-left system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
 
 export function SessionRowMenu({
   open,
@@ -43,28 +53,66 @@ export function SessionRowMenu({
   onAction,
   ariaLabel,
 }: SessionRowMenuProps) {
-  const [showGroupPicker, setShowGroupPicker] = useState(false)
+  // The group picker is a HOVER-activated flyout (移入即展开; a click toggles it
+  // too, for touch/keyboard). It renders with `position: fixed` anchored to the
+  // item's bounding rect so it escapes the sidebar's overflow context — an
+  // absolutely-positioned flyout inside the scrollable list is clipped, which
+  // is exactly why the groups were invisible before.
+  const [flyoutOpen, setFlyoutOpen] = useState(false)
+  const groupItemRef = useRef<HTMLLIElement>(null)
+  const flyoutCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+
+  const closeMenu = () => {
+    setFlyoutOpen(false)
+    onOpenChange(false)
+  }
+
+  const openFlyout = () => {
+    if (flyoutCloseTimerRef.current) {
+      clearTimeout(flyoutCloseTimerRef.current)
+      flyoutCloseTimerRef.current = null
+    }
+    setFlyoutOpen(true)
+  }
+
+  const scheduleFlyoutClose = () => {
+    if (flyoutCloseTimerRef.current) clearTimeout(flyoutCloseTimerRef.current)
+    // A short delay bridges the pointer gap between the menu item and the flyout.
+    flyoutCloseTimerRef.current = setTimeout(() => setFlyoutOpen(false), 150)
+  }
 
   useEffect(() => {
     if (!open) return
+    const close = () => {
+      setFlyoutOpen(false)
+      onOpenChange(false)
+    }
     const closeOnOutside = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) onOpenChange(false)
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close()
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onOpenChange(false)
+      if (event.key === 'Escape') close()
     }
+    // Any scroll detaches the fixed-position flyout from its anchor — close it.
+    const closeFlyoutOnScroll = () => setFlyoutOpen(false)
     document.addEventListener('mousedown', closeOnOutside)
     document.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('scroll', closeFlyoutOnScroll, true)
     return () => {
       document.removeEventListener('mousedown', closeOnOutside)
       document.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('scroll', closeFlyoutOnScroll, true)
     }
   }, [open, onOpenChange])
 
-  useEffect(() => {
-    if (!open) setShowGroupPicker(false)
-  }, [open])
+  useEffect(() => () => {
+    if (flyoutCloseTimerRef.current) clearTimeout(flyoutCloseTimerRef.current)
+  }, [])
+
+  // Layout read while the flyout is open: the anchor row is mounted at that
+  // point, so the ref is always populated here.
+  const flyoutRect = flyoutOpen ? groupItemRef.current?.getBoundingClientRect() : undefined
 
   return (
     <div ref={rootRef} className="relative">
@@ -75,7 +123,8 @@ export function SessionRowMenu({
         aria-expanded={open}
         onClick={(event) => {
           event.stopPropagation()
-          onOpenChange(!open)
+          if (open) closeMenu()
+          else onOpenChange(true)
         }}
         className="ml-1 hidden shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:block focus-visible:block focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       >
@@ -90,20 +139,35 @@ export function SessionRowMenu({
           {items.map((item) => {
             if (item.action.id === 'add-to-group' && groupPicker) {
               return (
-                <li key={item.action.id} role="none" className="relative">
+                <li
+                  key={item.action.id}
+                  role="none"
+                  ref={groupItemRef}
+                  onMouseEnter={openFlyout}
+                  onMouseLeave={scheduleFlyoutClose}
+                >
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => setShowGroupPicker((value) => !value)}
-                    className={`flex w-full items-center justify-between ${menuButtonClass}`}
+                    aria-haspopup="menu"
+                    aria-expanded={flyoutOpen}
+                    onClick={() => setFlyoutOpen((value) => !value)}
+                    className={`${menuButtonClass} justify-between`}
                   >
                     <span>{item.label}</span>
-                    <span aria-hidden className="i-ri-arrow-right-s-line size-4" />
+                    <span
+                      aria-hidden
+                      className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary"
+                    />
                   </button>
-                  {showGroupPicker ? (
+                  {flyoutOpen && flyoutRect ? (
                     <ul
                       role="menu"
-                      className="absolute top-0 left-full min-w-40 rounded-lg border border-divider-subtle bg-components-panel-bg py-1 shadow-lg"
+                      aria-label={item.label}
+                      style={{ left: flyoutRect.right - 4, top: flyoutRect.top - 4 }}
+                      onMouseEnter={openFlyout}
+                      onMouseLeave={scheduleFlyoutClose}
+                      className="fixed z-30 max-h-64 min-w-44 overflow-y-auto rounded-lg border border-divider-subtle bg-components-panel-bg py-1 shadow-lg"
                     >
                       {groupPicker.groups.map((group) => (
                         <li key={group.id} role="none">
@@ -112,27 +176,32 @@ export function SessionRowMenu({
                             role="menuitem"
                             onClick={() => {
                               groupPicker.onAddToGroup(group.id)
-                              onOpenChange(false)
+                              closeMenu()
                             }}
-                            className={`w-full ${menuButtonClass}`}
+                            className={menuButtonClass}
                           >
-                            {group.name}
+                            <span className="truncate">{group.name}</span>
                           </button>
                         </li>
                       ))}
-                      <li role="none">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            groupPicker.onAddToGroup(null)
-                            onOpenChange(false)
-                          }}
-                          className={`w-full ${menuButtonClass}`}
-                        >
-                          {groupPicker.ungroupedLabel}
-                        </button>
-                      </li>
+                      {groupPicker.showUngrouped && groupPicker.groups.length > 0 ? (
+                        <hr className="my-1 border-t border-divider-subtle" />
+                      ) : null}
+                      {groupPicker.showUngrouped ? (
+                        <li role="none">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              groupPicker.onAddToGroup(null)
+                              closeMenu()
+                            }}
+                            className={menuButtonClass}
+                          >
+                            {groupPicker.ungroupedLabel}
+                          </button>
+                        </li>
+                      ) : null}
                     </ul>
                   ) : null}
                 </li>
@@ -146,9 +215,9 @@ export function SessionRowMenu({
                   disabled={item.action.disabled}
                   onClick={() => {
                     onAction(item.action.id)
-                    onOpenChange(false)
+                    closeMenu()
                   }}
-                  className={`w-full ${menuButtonClass} disabled:opacity-50`}
+                  className={`${menuButtonClass} disabled:opacity-50`}
                 >
                   {item.label}
                 </button>
@@ -169,6 +238,7 @@ export type SessionListItemProps = {
   onSelect: (id: string) => void
   onAction: (id: MenuActionId, sessionId: string) => void
   onAddToGroup: (groupId: string | null, sessionId: string) => void
+  onRename: (sessionId: string, name: string) => Promise<void>
 }
 
 export function SessionListItem({
@@ -179,9 +249,11 @@ export function SessionListItem({
   onSelect,
   onAction,
   onAddToGroup,
+  onRename,
 }: SessionListItemProps) {
   const { t } = useTranslation('agentV2')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   const menuActions =
     variant === 'active'
@@ -190,8 +262,6 @@ export function SessionListItem({
 
   const label = (id: MenuActionId): string => {
     switch (id) {
-      case 'resume':
-        return t(($) => $['agentDetail.configure.preview.sessionManagement.menu.resume'])
       case 'new-group-from-session':
         return t(($) => $['agentDetail.configure.preview.sessionManagement.menu.newGroupFromSession'])
       case 'add-to-group':
@@ -213,57 +283,122 @@ export function SessionListItem({
     }
   }
 
-  const items: MenuItemSpec[] = visibleMenuActions(menuActions).map((action) => ({
-    action,
-    label: label(action.id),
-  }))
+  // With no custom groups at all the picker would be empty — drop the item.
+  const items: MenuItemSpec[] = visibleMenuActions(menuActions)
+    .filter((action) => action.id !== 'add-to-group' || groups.length > 0)
+    .map((action) => ({
+      action,
+      label: label(action.id),
+    }))
+
+  const handleAction = (id: MenuActionId) => {
+    // Rename edits the row inline; everything else forwards to the sidebar.
+    if (id === 'rename') {
+      setEditing(true)
+      return
+    }
+    onAction(id, session.id)
+  }
+
+  const handleRenameCommit = (name: string) => {
+    setEditing(false)
+    if (name === session.title) return
+    void onRename(session.id, name).catch(() => {
+      // Parent surfaces the failure (and reloads on a version conflict).
+    })
+  }
 
   const draftLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.draft'])
   const unreadAria = t(($) => $['agentDetail.configure.preview.sessionManagement.unreadAria'])
   const runningAria = t(($) => $['agentDetail.configure.preview.sessionManagement.runningAria'])
   const buttonAria = t(($) => $['agentDetail.configure.preview.sessionManagement.menu.buttonAria'])
+  const archiveAria = t(($) => $['agentDetail.configure.preview.sessionManagement.menu.archive'])
+  const renameAria = t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.rename.title'])
   const ungroupedLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.menu.ungroupedOption'])
 
   const groupPicker: GroupPicker = {
-    groups,
+    // The session's own group is not a valid move target — exclude it so the
+    // flyout never offers "move into where it already is".
+    groups: groups.filter((group) => group.id !== session.group_id),
     ungroupedLabel,
+    showUngrouped: session.group_id !== null,
     onAddToGroup: (groupId) => onAddToGroup(groupId, session.id),
   }
 
   return (
     <li
-      className="group relative flex items-center rounded-md hover:bg-state-base-hover"
+      className="group relative flex items-center rounded-md"
       onContextMenu={(event) => {
         event.preventDefault()
         setMenuOpen((value) => !value)
       }}
     >
-      <button
-        type="button"
-        onClick={() => onSelect(session.id)}
-        aria-current={isActive}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left system-sm-regular text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden aria-[current=true]:bg-state-accent-active aria-[current=true]:text-text-accent"
-      >
-        <span
-          aria-label={unreadAria}
-          className={`size-2 shrink-0 rounded-full ${
-            session.unread ? 'bg-state-accent-solid' : 'bg-transparent'
-          }`}
-        />
-        <span className="truncate">{session.title || draftLabel}</span>
-        {session.run_status === 'running' ? (
-          <span
-            aria-label={runningAria}
-            className="i-ri-loader-4-line ml-auto size-3.5 shrink-0 animate-spin text-text-tertiary"
+      {editing ? (
+        <div className="min-w-0 flex-1">
+          <InlineNameInput
+            initialValue={session.title}
+            selectAll
+            ariaLabel={renameAria}
+            onCommit={handleRenameCommit}
+            onCancel={() => setEditing(false)}
           />
-        ) : null}
-      </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onSelect(session.id)}
+          aria-current={isActive}
+          className={`flex h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid ${
+            isActive ? 'bg-state-base-active' : ''
+          }`}
+        >
+          <span
+            aria-label={unreadAria}
+            className={`size-2 shrink-0 rounded-full ${
+              session.unread ? 'bg-state-accent-solid' : 'bg-transparent'
+            }`}
+          />
+          {/* Run status is a per-session attribute, not a grouping axis: a small
+              green dot in front of the title marks an in-flight (long) run;
+              idle sessions carry no marker. */}
+          {session.run_status === 'running' ? (
+            <span
+              aria-label={runningAria}
+              className="size-2 shrink-0 rounded-full bg-components-badge-status-light-success-bg"
+            />
+          ) : null}
+          <span
+            className={`w-0 min-w-0 flex-1 truncate ${
+              isActive
+                ? 'system-sm-medium text-text-primary'
+                : 'system-sm-regular text-text-secondary'
+            }`}
+          >
+            {session.title || draftLabel}
+          </span>
+        </button>
+      )}
+      {/* Archive is a dedicated row button (回收站-style icon), not a menu
+          item — one click from the list, still confirmed by the dialog. */}
+      {variant === 'active' ? (
+        <button
+          type="button"
+          aria-label={archiveAria}
+          onClick={(event) => {
+            event.stopPropagation()
+            handleAction('archive')
+          }}
+          className="ml-1 hidden shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:block focus-visible:block focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        >
+          <span aria-hidden className="i-ri-delete-bin-line size-4" />
+        </button>
+      ) : null}
       <SessionRowMenu
         open={menuOpen}
         onOpenChange={setMenuOpen}
         items={items}
         groupPicker={groupPicker}
-        onAction={(id) => onAction(id, session.id)}
+        onAction={handleAction}
         ariaLabel={buttonAria}
       />
     </li>

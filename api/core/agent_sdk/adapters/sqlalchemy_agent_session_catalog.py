@@ -114,7 +114,6 @@ class SQLAlchemyAgentSessionCatalog:
     def counts(self, scope: SessionScope) -> AgentSessionCounts:
         with self._session_factory() as session:
             base = session.query(func.count(AgentSession.id)).filter(*_scope_conditions(scope))
-            active = base.filter(AgentSession.lifecycle == SessionLifecycle.ACTIVE).scalar() or 0
             ungrouped = (
                 base.filter(
                     AgentSession.lifecycle == SessionLifecycle.ACTIVE,
@@ -123,7 +122,7 @@ class SQLAlchemyAgentSessionCatalog:
                 or 0
             )
             archived = base.filter(AgentSession.lifecycle == SessionLifecycle.ARCHIVED).scalar() or 0
-        return AgentSessionCounts(active_count=active, ungrouped_count=ungrouped, archived_count=archived)
+        return AgentSessionCounts(ungrouped_count=ungrouped, archived_count=archived)
 
     def ensure_first_message(
         self,

@@ -1,18 +1,28 @@
 'use client'
 
-// Session-management sidebar: header (new session / new group / search), custom
-// groups, Ungrouped partition, and a lazily-fetched Archived partition. It is a
-// pure view over the Catalog: the Runner and Catalog remain the sources of
-// truth, and every mutation goes through the management transport with If-Match.
+// Session-management sidebar: a compact toolbar (🔍 expandable search,
+// ＋ New group, ＋ New session), custom groups, the Ungrouped partition, and a
+// lazily-fetched Archived partition. There is no lifecycle filter control:
+// every partition stays visible and run status is rendered per session row
+// (green dot), never as a grouping axis.
+// It is a pure view over the Catalog: the Runner and Catalog remain the sources
+// of truth, and every mutation goes through the management transport with
+// If-Match.
 //
 // Groups are rendered from the group list; group sessions are partitioned
 // client-side from the single active catalog (keyset-ordered by last activity).
+//
+// Create/rename are inline (an `InlineNameInput` on the row, or an inline
+// new-group row) instead of dialogs; only destructive actions keep a confirm
+// dialog. Typography mirrors the workspace file tree: `system-sm-regular
+// text-text-secondary` labels, `system-xs-semibold-uppercase text-text-secondary`
+// partition headers, `system-xs-regular text-text-tertiary` meta.
 
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { pickFallbackSessionId } from './active-session-fallback'
 import { ConfirmDialog } from './confirm-dialog'
-import { PromptDialog } from './prompt-dialog'
+import { InlineNameInput } from './inline-name-input'
 import { SessionArchiveDialog } from './session-archive-dialog'
 import { SessionClearArchivedDialog } from './session-clear-archived-dialog'
 import { SessionDeleteDialog } from './session-delete-dialog'
@@ -34,11 +44,11 @@ type ModalState =
   | { kind: 'unarchive'; session: SessionSummary }
   | { kind: 'delete'; session: SessionSummary }
   | { kind: 'clearArchived' }
-  | { kind: 'renameSession'; session: SessionSummary }
-  | { kind: 'renameGroup'; group: SessionGroupType }
   | { kind: 'deleteGroup'; group: SessionGroupType }
-  | { kind: 'newGroup' }
-  | { kind: 'newGroupFromSession'; session: SessionSummary }
+
+type NewGroupDraft =
+  | { kind: 'plain' }
+  | { kind: 'fromSession'; session: SessionSummary }
 
 export type SessionSidebarProps = {
   transport: SessionManagementTransport
@@ -48,38 +58,66 @@ export type SessionSidebarProps = {
   // draft. Omitted (undefined) when selecting an existing session, so the
   // parent can distinguish "clear any pending draft group" from "new draft".
   onSelect: (sessionId: string, draftGroupId?: string | null) => void
+  // Incremented by the parent after a message is sent. A just-created draft has
+  // no catalog row until its first message, so the sidebar reloads on change to
+  // surface it without a manual refresh.
+  catalogRevision?: number
 }
 
-export function SessionSidebar({ transport, activeSessionId, onSelect }: SessionSidebarProps) {
+export function SessionSidebar({
+  transport,
+  activeSessionId,
+  onSelect,
+  catalogRevision = 0,
+}: SessionSidebarProps) {
   const { t } = useTranslation('agentV2')
 
   const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const [modal, setModal] = useState<ModalState>({ kind: 'none' })
+  const [newGroupDraft, setNewGroupDraft] = useState<NewGroupDraft | null>(null)
   const [archivedExpanded, setArchivedExpanded] = useState(false)
   const [ungroupedMenuOpen, setUngroupedMenuOpen] = useState(false)
   const [archivedMenuOpen, setArchivedMenuOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const listState = useSessionListState()
+  // While a query is active the catalog items are already filtered server-side,
+  // so the badges must count the FILTERED view (client-side), not the server's
+  // unfiltered totals — otherwise the numbers never follow the search.
+  const searching = search.trim() !== ''
 
   const { groups, counts, isLoading: groupsLoading, reload: reloadGroups } = useSessionGroups(transport)
   const active = useSessionCatalog(transport, { status: 'active', q: search })
+  // Archived is lazy: fetched only when its partition is expanded, or while a
+  // search is active (so its badge can show the filtered count).
   const archived = useSessionCatalog(transport, {
     status: 'archived',
     q: search,
-    enabled: archivedExpanded,
+    enabled: archivedExpanded || searching,
   })
+  const activeReload = active.reload
+  const archivedReload = archived.reload
   const mutations = useSessionMutations(transport, {
     onVersionConflict: () => {
       reloadGroups()
-      active.reload()
-      archived.reload()
+      activeReload()
+      archivedReload()
     },
   })
 
-  const refreshAll = async () => {
+  const refreshAll = useCallback(() => {
     reloadGroups()
-    active.reload()
-    archived.reload()
-  }
+    activeReload()
+    archivedReload()
+  }, [reloadGroups, activeReload, archivedReload])
+
+  // Reload when the runtime reports a new message, so a draft's first message
+  // (which creates its catalog row) surfaces the session in the list.
+  const initialRevisionRef = useRef(catalogRevision)
+  useEffect(() => {
+    if (catalogRevision === initialRevisionRef.current) return
+    void refreshAll()
+  }, [catalogRevision, refreshAll])
 
   const sessionsById = useMemo(() => {
     const map = new Map<string, SessionSummary>()
@@ -133,18 +171,12 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
     const session = sessionsById.get(sessionId)
     if (!session) return
     switch (id) {
-      case 'resume':
-        onSelect(session.id)
-        break
       case 'new-group-from-session':
-        setModal({ kind: 'newGroupFromSession', session })
+        setNewGroupDraft({ kind: 'fromSession', session })
         break
       case 'remove-from-group':
         await mutations.moveSession(session.id, null, session.revision)
         await refreshAll()
-        break
-      case 'rename':
-        setModal({ kind: 'renameSession', session })
         break
       case 'mark-unread':
         await mutations.markUnread(session.id, session.revision)
@@ -164,6 +196,13 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
     }
   }
 
+  const handleRenameSession = async (sessionId: string, name: string) => {
+    const session = sessionsById.get(sessionId)
+    if (!session) return
+    await mutations.renameSession(session.id, name, session.revision)
+    await refreshAll()
+  }
+
   const handleAddToGroup = async (groupId: string | null, sessionId: string) => {
     const session = sessionsById.get(sessionId)
     if (!session) return
@@ -180,9 +219,6 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
         onSelect(session_id, groupId)
         break
       }
-      case 'rename-group':
-        setModal({ kind: 'renameGroup', group })
-        break
       case 'delete-group':
         setModal({ kind: 'deleteGroup', group })
         break
@@ -191,9 +227,26 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
     }
   }
 
+  const handleRenameGroup = async (groupId: string, name: string) => {
+    const group = groups.find((candidate) => candidate.id === groupId)
+    if (!group) return
+    await mutations.renameGroup(group.id, name, group.revision)
+    await refreshAll()
+  }
+
   const handleNewSession = async () => {
     const { session_id } = await mutations.createSession()
     onSelect(session_id, null)
+  }
+
+  const commitNewGroup = async (draft: NewGroupDraft, name: string) => {
+    setNewGroupDraft(null)
+    if (draft.kind === 'fromSession') {
+      await mutations.newGroupFromSession(draft.session.id, name, draft.session.revision)
+    } else {
+      await mutations.createGroup(name)
+    }
+    await refreshAll()
   }
 
   const confirmArchive = async () => {
@@ -226,22 +279,6 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
     await refreshAll()
   }
 
-  const confirmRenameSession = async (title: string) => {
-    if (modal.kind !== 'renameSession') return
-    const { session } = modal
-    setModal({ kind: 'none' })
-    await mutations.renameSession(session.id, title, session.revision)
-    await refreshAll()
-  }
-
-  const confirmRenameGroup = async (name: string) => {
-    if (modal.kind !== 'renameGroup') return
-    const { group } = modal
-    setModal({ kind: 'none' })
-    await mutations.renameGroup(group.id, name, group.revision)
-    await refreshAll()
-  }
-
   const confirmDeleteGroup = async () => {
     if (modal.kind !== 'deleteGroup') return
     const { group } = modal
@@ -250,22 +287,10 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
     await refreshAll()
   }
 
-  const confirmNewGroup = async (name: string) => {
-    setModal({ kind: 'none' })
-    await mutations.createGroup(name)
-    await refreshAll()
-  }
-
-  const confirmNewGroupFromSession = async (name: string) => {
-    if (modal.kind !== 'newGroupFromSession') return
-    const { session } = modal
-    setModal({ kind: 'none' })
-    await mutations.newGroupFromSession(session.id, name, session.revision)
-    await refreshAll()
-  }
-
   const newSessionLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.newSession'])
   const newGroupLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.newGroup'])
+  const searchCloseAria = t(($) => $['agentDetail.configure.preview.sessionManagement.searchCloseAria'])
+  const newGroupPlaceholder = t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.newGroup.placeholder'])
   const searchPlaceholder = t(($) => $['agentDetail.configure.preview.sessionManagement.searchPlaceholder'])
   const emptyLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.empty'])
   const loadMoreLabel = t(($) => $['agentDetail.configure.preview.sessionManagement.loadMore'])
@@ -278,48 +303,103 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
       label: action.id === 'new-session' ? newSessionLabel : t(($) => $['agentDetail.configure.preview.sessionManagement.menu.clearArchived']),
     }))
 
-  const hasAnyActive = active.items.length > 0
-  const hasAnyArchived = archived.items.length > 0
-  const showEmpty = !groupsLoading && !active.isLoading && !hasAnyActive
+  const hasAnySessions = active.items.length > 0
+  const showEmpty = !groupsLoading && !active.isLoading && !hasAnySessions
+
+  const closeSearch = () => {
+    setSearch('')
+    setSearchOpen(false)
+  }
+
+  // Focus the inline search input as soon as it expands (🔍 click).
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
 
   return (
     <div className="flex h-full flex-col gap-1 p-2">
-      <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={() => void handleNewSession()}
-          className="flex flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-left system-sm-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-        >
-          <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-          <span className="truncate">{newSessionLabel}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setModal({ kind: 'newGroup' })}
-          aria-label={newGroupLabel}
-          className="shrink-0 rounded-md p-1.5 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-        >
-          <span aria-hidden className="i-ri-folder-add-line size-4" />
-        </button>
+      {/* Toolbar: 🔍 expands into an inline search input, ＋ New group,
+          ＋ New session. */}
+      <div className="flex h-6 shrink-0 items-center gap-1">
+        {searchOpen ? (
+          <>
+            <span aria-hidden className="i-ri-search-line ml-1 size-4 shrink-0 text-text-tertiary" />
+            <input
+              ref={searchInputRef}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') closeSearch()
+              }}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              className="h-6 min-w-0 flex-1 rounded-md bg-components-input-bg px-1 system-sm-regular text-text-primary placeholder:text-text-quaternary outline-hidden"
+            />
+            <button
+              type="button"
+              aria-label={searchCloseAria}
+              onClick={closeSearch}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            >
+              <span aria-hidden className="i-ri-close-line size-4" />
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                aria-label={searchPlaceholder}
+                onClick={() => setSearchOpen(true)}
+                className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              >
+                <span aria-hidden className="i-ri-search-line size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewGroupDraft({ kind: 'plain' })}
+                className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              >
+                <span aria-hidden className="i-ri-add-line size-3.5 shrink-0" />
+                <span className="truncate">{newGroupLabel}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={newSessionLabel}
+                onClick={() => void handleNewSession()}
+                className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              >
+                <span aria-hidden className="i-ri-chat-new-line size-4" />
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
-      <input
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder={searchPlaceholder}
-        className="w-full shrink-0 rounded-md border border-divider-subtle bg-components-input-bg px-2 py-1.5 body-sm-regular text-text-primary placeholder:text-text-quaternary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-      />
-
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        {newGroupDraft ? (
+          <div className="px-1 py-0.5">
+            <InlineNameInput
+              key={newGroupDraft.kind === 'fromSession' ? newGroupDraft.session.id : 'plain'}
+              placeholder={newGroupPlaceholder}
+              ariaLabel={newGroupLabel}
+              onCommit={(name) => void commitNewGroup(newGroupDraft, name)}
+              onCancel={() => setNewGroupDraft(null)}
+            />
+          </div>
+        ) : null}
+
         {sortedGroups.map((group) => {
           const sessions = groupedSessions.get(group.id) ?? []
           return (
             <div key={group.id}>
               <SessionGroup
                 group={group}
+                countOverride={searching ? sessions.length : undefined}
                 expanded={listState.expanded(group.id)}
                 onToggle={() => listState.toggleCollapse(group.id)}
                 onAction={(id, groupId) => void handleGroupAction(id, groupId)}
+                onRename={(groupId, name) => handleRenameGroup(groupId, name)}
               />
               {listState.expanded(group.id) ? (
                 <ul className="ml-2 flex flex-col gap-0.5">
@@ -332,6 +412,7 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
                       onSelect={onSelect}
                       onAction={(id, sid) => void handleSessionAction(id, sid)}
                       onAddToGroup={(groupId, sid) => void handleAddToGroup(groupId, sid)}
+                      onRename={(sid, name) => handleRenameSession(sid, name)}
                     />
                   ))}
                 </ul>
@@ -340,21 +421,23 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
           )
         })}
 
-        <div className="flex items-center rounded-md px-2 py-1.5">
+        <div className="flex items-center rounded-md px-2">
           <button
             type="button"
             onClick={() => listState.toggleCollapse('ungrouped')}
             aria-expanded={listState.expanded('ungrouped')}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left system-2xs-medium-uppercase text-text-quaternary"
+            className="flex h-6 min-w-0 flex-1 items-center gap-1.5 text-left system-xs-semibold-uppercase text-text-secondary"
           >
             <span
               aria-hidden
-              className={`i-ri-arrow-down-s-line size-3.5 shrink-0 transition-transform ${
+              className={`i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary transition-transform ${
                 listState.expanded('ungrouped') ? '' : '-rotate-90'
               }`}
             />
             <span className="truncate">{ungroupedPartition}</span>
-            <span className="ml-auto shrink-0">{counts?.ungrouped_count ?? ungroupedItems.length}</span>
+            <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
+              {searching ? ungroupedItems.length : (counts?.ungrouped_count ?? ungroupedItems.length)}
+            </span>
           </button>
           <SessionRowMenu
             open={ungroupedMenuOpen}
@@ -377,12 +460,13 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
                 onSelect={onSelect}
                 onAction={(id, sid) => void handleSessionAction(id, sid)}
                 onAddToGroup={(groupId, sid) => void handleAddToGroup(groupId, sid)}
+                onRename={(sid, name) => handleRenameSession(sid, name)}
               />
             ))}
           </ul>
         ) : null}
 
-        <div className="flex items-center rounded-md px-2 py-1.5">
+        <div className="flex items-center rounded-md px-2">
           <button
             type="button"
             onClick={() => {
@@ -390,16 +474,18 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
               listState.toggleCollapse('archived')
             }}
             aria-expanded={listState.expanded('archived')}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left system-2xs-medium-uppercase text-text-quaternary"
+            className="flex h-6 min-w-0 flex-1 items-center gap-1.5 text-left system-xs-semibold-uppercase text-text-secondary"
           >
             <span
               aria-hidden
-              className={`i-ri-arrow-down-s-line size-3.5 shrink-0 transition-transform ${
+              className={`i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary transition-transform ${
                 listState.expanded('archived') ? '' : '-rotate-90'
               }`}
             />
             <span className="truncate">{archivedPartition}</span>
-            <span className="ml-auto shrink-0">{counts?.archived_count ?? 0}</span>
+            <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
+              {searching ? archived.items.length : (counts?.archived_count ?? 0)}
+            </span>
           </button>
           <SessionRowMenu
             open={archivedMenuOpen}
@@ -423,6 +509,7 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
                 onSelect={onSelect}
                 onAction={(id, sid) => void handleSessionAction(id, sid)}
                 onAddToGroup={(groupId, sid) => void handleAddToGroup(groupId, sid)}
+                onRename={(sid, name) => handleRenameSession(sid, name)}
               />
             ))}
             {archived.hasMore ? (
@@ -450,7 +537,7 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
         ) : null}
 
         {showEmpty ? (
-          <div className="px-3 py-2 body-xs-regular text-text-tertiary">{emptyLabel}</div>
+          <div className="px-3 py-2 system-xs-regular text-text-tertiary">{emptyLabel}</div>
         ) : null}
       </div>
 
@@ -472,38 +559,6 @@ export function SessionSidebar({ transport, activeSessionId, onSelect }: Session
       <SessionClearArchivedDialog
         open={modal.kind === 'clearArchived'}
         onConfirm={() => void confirmClearArchived()}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
-      <PromptDialog
-        open={modal.kind === 'renameSession'}
-        title={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.rename.title'])}
-        placeholder={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.rename.placeholder'])}
-        initialValue={modal.kind === 'renameSession' ? modal.session.title : ''}
-        confirmLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.rename.confirm'])}
-        cancelLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.cancel'])}
-        onConfirm={(value) => void confirmRenameSession(value)}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
-      <PromptDialog
-        open={modal.kind === 'renameGroup'}
-        title={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.renameGroup.title'])}
-        placeholder={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.renameGroup.placeholder'])}
-        initialValue={modal.kind === 'renameGroup' ? modal.group.name : ''}
-        confirmLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.renameGroup.confirm'])}
-        cancelLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.cancel'])}
-        onConfirm={(value) => void confirmRenameGroup(value)}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
-      <PromptDialog
-        open={modal.kind === 'newGroup' || modal.kind === 'newGroupFromSession'}
-        title={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.newGroup.title'])}
-        placeholder={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.newGroup.placeholder'])}
-        confirmLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.newGroup.confirm'])}
-        cancelLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.cancel'])}
-        onConfirm={(value) => {
-          if (modal.kind === 'newGroupFromSession') void confirmNewGroupFromSession(value)
-          else void confirmNewGroup(value)
-        }}
         onCancel={() => setModal({ kind: 'none' })}
       />
       <ConfirmDialog

@@ -34,6 +34,29 @@ def _apply_credential_extra_headers(kwargs: dict[str, Any], credential: Provider
     kwargs["extra_headers"] = headers
 
 
+def _extract_upstream_detail(error: Exception) -> str | None:
+    """Best-effort, bounded, sanitized extraction of the upstream gateway's reason.
+
+    Non-standard gateways (e.g. llm-gw) collapse into a generic
+    ``litellm.APIError`` whose message is ``"<chain> - <upstream reason>"``. Pull the
+    trailing reason, collapse whitespace, and bound it so an oversized or echoing
+    upstream body can never flood (or leak) through the error boundary. The internal
+    ``message`` (Exception.args) is deliberately NOT used here — it may carry tenant
+    ids, credentials or raw bodies.
+    """
+    raw = getattr(error, "message", None) or str(error)
+    if not raw:
+        return None
+    text = str(raw)
+    if " - " in text:
+        text = text.rsplit(" - ", 1)[1]
+    text = " ".join(text.split())
+    text = text.strip(" '\"`")
+    if not text:
+        return None
+    return text[:160]
+
+
 def _map_provider_error(error: Exception) -> ModelProxyError:
     if isinstance(error, TimeoutError):
         return ProviderTimeoutError("model provider request timed out")
@@ -41,6 +64,27 @@ def _map_provider_error(error: Exception) -> ModelProxyError:
         import litellm
     except ImportError:
         return ProviderFailureError("model provider request failed")
+
+    detail = _extract_upstream_detail(error)
+
+    # Classify by the upstream HTTP status first. It is the most reliable signal
+    # and survives non-standard error bodies that litellm cannot map onto its
+    # typed exceptions — a plain 403 like llm-gw's "预算已用尽" otherwise falls
+    # through to a generic 502 and loses both the status and the reason.
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int):
+        for code, proxy_type in (
+            (400, ProviderRequestError),
+            (401, ProviderAuthenticationError),
+            (403, ProviderPermissionError),
+            (408, ProviderTimeoutError),
+            (429, ProviderRateLimitError),
+            (503, ProviderOverloadedError),
+            (529, ProviderOverloadedError),
+        ):
+            if status == code:
+                return proxy_type("model provider request failed", detail=detail)
+
     mappings = (
         (litellm.BadRequestError, ProviderRequestError),
         (litellm.AuthenticationError, ProviderAuthenticationError),
@@ -51,11 +95,9 @@ def _map_provider_error(error: Exception) -> ModelProxyError:
     )
     for upstream_type, proxy_type in mappings:
         if isinstance(error, upstream_type):
-            return proxy_type("model provider request failed")
-    status = getattr(error, "status_code", None)
-    if status == 529:
-        return ProviderOverloadedError("model provider is overloaded")
-    return ProviderFailureError("model provider request failed")
+            return proxy_type("model provider request failed", detail=detail)
+
+    return ProviderFailureError("model provider request failed", detail=detail)
 
 
 class LiteLLMHTTPHandler(Protocol):

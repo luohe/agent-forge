@@ -430,6 +430,52 @@ def test_litellm_adapter_maps_real_provider_exceptions(exception_name, expected_
     asyncio.run(run())
 
 
+def test_litellm_adapter_maps_generic_api_error_by_status_and_keeps_reason() -> None:
+    async def call(**_kwargs):
+        import litellm
+
+        raise litellm.APIError(
+            status_code=403,
+            message="litellm.APIError: APIError: OpenAIException - 个人本月预算总额已用尽",
+            llm_provider="openai",
+            model="DeepSeek-V4-Pro-joybuilder",
+        )
+
+    async def run():
+        with pytest.raises(ProviderPermissionError) as excinfo:
+            await LiteLLMMessagesAdapter(call=call).messages(
+                runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
+            )
+        assert excinfo.value.detail == "个人本月预算总额已用尽"
+
+    asyncio.run(run())
+
+
+def test_litellm_adapter_bounds_and_sanitizes_upstream_detail() -> None:
+    async def call(**_kwargs):
+        import litellm
+
+        raise litellm.APIError(
+            status_code=500,
+            message="litellm.APIError: boom -  some   padded\nreason " + ("x" * 500),
+            llm_provider="openai",
+            model="x",
+        )
+
+    async def run():
+        with pytest.raises(ProviderFailureError) as excinfo:
+            await LiteLLMMessagesAdapter(call=call).messages(
+                runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
+            )
+        detail = excinfo.value.detail
+        assert detail is not None
+        assert len(detail) == 160
+        assert "some padded reason" in detail
+        assert "\n" not in detail
+
+    asyncio.run(run())
+
+
 def test_litellm_adapter_times_out_first_response_and_accepts_the_next_call() -> None:
     calls = 0
 
@@ -755,3 +801,15 @@ def test_model_proxy_error_message_never_leaks_sensitive_detail(error_cls) -> No
     assert body == {"type": "error", "error": {"type": error.code, "message": error.code}}
     assert "tenant-1" not in error.code
     assert "credential-abc" not in error.code
+
+
+def test_model_proxy_error_emits_sanitized_detail_instead_of_internal_message() -> None:
+    error = ProviderFailureError("internal tenant-1 raw-body-leak", detail="个人本月预算总额已用尽")
+    response = _error(error)
+    body = json.loads(response.body)
+    assert body == {
+        "type": "error",
+        "error": {"type": "model_provider_failure", "message": "个人本月预算总额已用尽"},
+    }
+    assert "tenant-1" not in json.dumps(body)
+    assert "raw-body-leak" not in json.dumps(body)

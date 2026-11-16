@@ -1,12 +1,13 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@/test/console/render'
 import { SessionSidebar } from '../session-sidebar'
 import type { SessionManagementTransport } from '../transport'
+import type { SessionGroup, SessionSummary } from '../types'
 
 const label = (path: string) => `agentV2.agentDetail.configure.preview.sessionManagement.${path}`
 
 function createFakeTransport(): SessionManagementTransport {
-  const counts = { active_count: 0, ungrouped_count: 0, archived_count: 0 }
+  const counts = { ungrouped_count: 0, archived_count: 0 }
   const page = { items: [], next_cursor: null, has_more: false, counts }
   return {
     listCatalog: vi.fn(async () => page),
@@ -30,13 +31,15 @@ function createFakeTransport(): SessionManagementTransport {
 }
 
 describe('SessionSidebar', () => {
-  it('loads groups + the active catalog, and renders the partitions', async () => {
+  it('shows the Archived partition header by default and fetches its catalog lazily on expand', async () => {
     const transport = createFakeTransport()
     render(
       <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
     )
 
     await screen.findByText(label('partition.ungrouped'))
+    // The Archived partition (header + count) is always present at the bottom;
+    // its items are fetched only once it is expanded.
     expect(screen.getByText(label('partition.archived'))).toBeInTheDocument()
     await screen.findByText(label('empty'))
 
@@ -46,7 +49,153 @@ describe('SessionSidebar', () => {
         expect.objectContaining({ status: 'active' }),
       ),
     )
-    // Archived is lazy: not fetched until its partition is expanded.
+    // Lazy: only the active catalog has been requested so far.
     expect(transport.listCatalog).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByText(label('partition.archived')))
+    await waitFor(() =>
+      expect(transport.listCatalog).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'archived' }),
+      ),
+    )
+  })
+
+  it('makes the group badges follow the search filter (filtered counts, not server totals)', async () => {
+    const transport = createFilteringTransport()
+    render(
+      <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
+    )
+
+    // Unfiltered: badges come from the server's session_count totals.
+    await screen.findByRole('button', { name: 'G1 2' })
+    expect(screen.getByRole('button', { name: 'G2 1' })).toBeInTheDocument()
+
+    // Searching (300ms debounce inside the catalog hook) narrows the list —
+    // the badges must count the filtered view: 匹配 alpha 的每个分组各 1 条,
+    // G2 的 beta 会话被过滤掉。
+    fireEvent.click(screen.getByRole('button', { name: label('searchPlaceholder') }))
+    fireEvent.change(screen.getByPlaceholderText(label('searchPlaceholder')), {
+      target: { value: 'alpha' },
+    })
+    await screen.findByRole('button', { name: 'G1 1' }, { timeout: 2000 })
+    expect(screen.getByRole('button', { name: 'G2 0' })).toBeInTheDocument()
+  })
+
+  it('makes the Ungrouped and Archived partition counts follow the search filter', async () => {
+    const transport = createPartitionFilteringTransport()
+    render(
+      <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
+    )
+
+    await screen.findByText(label('partition.ungrouped'))
+    // Unfiltered: partition badges show the server totals (ungrouped 2, archived 2).
+    expect(partitionCount(label('partition.ungrouped'))).toBe(2)
+    expect(partitionCount(label('partition.archived'))).toBe(2)
+
+    fireEvent.click(screen.getByRole('button', { name: label('searchPlaceholder') }))
+    fireEvent.change(screen.getByPlaceholderText(label('searchPlaceholder')), {
+      target: { value: 'alpha' },
+    })
+    // Both partitions narrow to the filtered view: exactly one ungrouped and one
+    // archived session match 'alpha'. The archived catalog is fetched lazily on
+    // search (debounced), so await its badge rather than assuming it is instant.
+    await waitFor(() => expect(partitionCount(label('partition.archived'))).toBe(1), {
+      timeout: 2000,
+    })
+    expect(partitionCount(label('partition.ungrouped'))).toBe(1)
   })
 })
+
+// Reads the count badge off a partition header button: the button's text content
+// is the (chevron-less) label key immediately followed by the numeric count.
+function partitionCount(partitionKey: string): number {
+  const button = screen.getByText(partitionKey).closest('button')
+  if (!button) throw new Error(`partition header button not found: ${partitionKey}`)
+  return Number((button.textContent ?? '').slice(partitionKey.length))
+}
+
+const baseSession: SessionSummary = {
+  id: 's',
+  title: '',
+  status: 'active',
+  run_status: 'idle',
+  group_id: null,
+  unread: false,
+  revision: '1',
+  last_activity_at: '2026-01-01T00:00:00Z',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  archived_at: null,
+  auto_archived: null,
+  transcript_status: 'available',
+}
+
+function makeFilteringSession(
+  id: string,
+  title: string,
+  groupId: string | null,
+  status: SessionSummary['status'] = 'active',
+): SessionSummary {
+  return { ...baseSession, id, title, group_id: groupId, status }
+}
+
+function makeFilteringGroup(id: string, name: string, sessionCount: number): SessionGroup {
+  return {
+    id,
+    name,
+    session_count: sessionCount,
+    revision: '1',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+}
+
+function createFilteringTransport(): SessionManagementTransport {
+  const base = createFakeTransport()
+  const sessions = [
+    makeFilteringSession('s1', 'alpha one', 'g1'),
+    makeFilteringSession('s2', 'beta two', 'g1'),
+    makeFilteringSession('s3', 'beta three', 'g2'),
+  ]
+  const counts = { ungrouped_count: 0, archived_count: 0 }
+  return {
+    ...base,
+    listCatalog: vi.fn(async (query: { q?: string }) => ({
+      items: query.q ? sessions.filter((s) => s.title.includes(query.q!)) : sessions,
+      next_cursor: null,
+      has_more: false,
+      counts,
+    })),
+    listGroups: vi.fn(async () => ({
+      items: [makeFilteringGroup('g1', 'G1', 2), makeFilteringGroup('g2', 'G2', 1)],
+      counts,
+    })),
+  } as unknown as SessionManagementTransport
+}
+
+function createPartitionFilteringTransport(): SessionManagementTransport {
+  const base = createFakeTransport()
+  const active = [
+    makeFilteringSession('sa1', 'alpha one', 'g1'),
+    makeFilteringSession('sa2', 'beta two', 'g1'),
+    makeFilteringSession('su1', 'alpha ungrouped', null),
+    makeFilteringSession('su2', 'beta ungrouped', null),
+  ]
+  const archived = [
+    makeFilteringSession('sh1', 'alpha archived', null, 'archived'),
+    makeFilteringSession('sh2', 'beta archived', null, 'archived'),
+  ]
+  const counts = { ungrouped_count: 2, archived_count: 2 }
+  return {
+    ...base,
+    listCatalog: vi.fn(async (query: { q?: string; status?: string }) => {
+      const pool = query.status === 'archived' ? archived : active
+      const items = query.q ? pool.filter((s) => s.title.includes(query.q!)) : pool
+      return { items, next_cursor: null, has_more: false, counts }
+    }),
+    listGroups: vi.fn(async () => ({
+      items: [makeFilteringGroup('g1', 'G1', 2)],
+      counts,
+    })),
+  } as unknown as SessionManagementTransport
+}

@@ -209,6 +209,7 @@
   "agentDetail.configure.preview.sessionManagement.newSession": "新建会话",
   "agentDetail.configure.preview.sessionManagement.newGroup": "新建分组",
   "agentDetail.configure.preview.sessionManagement.searchPlaceholder": "搜索会话",
+  "agentDetail.configure.preview.sessionManagement.searchCloseAria": "关闭搜索",
   "agentDetail.configure.preview.sessionManagement.empty": "暂无会话",
   "agentDetail.configure.preview.sessionManagement.loadMore": "加载更多",
   "agentDetail.configure.preview.sessionManagement.draft": "新会话",

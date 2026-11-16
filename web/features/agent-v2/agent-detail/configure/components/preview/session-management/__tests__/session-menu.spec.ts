@@ -23,29 +23,28 @@ describe('session menu contract', () => {
     expect(groupMenuItems('archived').map((action) => action.id)).toEqual(['clear-archived'])
   })
 
-  it('active session menu has exactly 7 items in fixed order for a grouped, read session', () => {
+  it('active session menu has exactly 5 items in fixed order for a grouped, read session (archive is a row button, not a menu item)', () => {
     const ids = activeSessionMenuItems({ inGroup: true, unread: false }).map((action) => action.id)
     expect(ids).toEqual([
-      'resume',
       'new-group-from-session',
       'add-to-group',
       'remove-from-group',
       'rename',
       'mark-unread',
-      'archive',
     ])
-    expect(ids).toHaveLength(7)
+    expect(ids).toHaveLength(5)
+    expect(ids).not.toContain('archive')
   })
 
-  it('hides remove-from-group when the session is ungrouped (item stays in the 7-item definition)', () => {
+  it('hides remove-from-group when the session is ungrouped (item stays in the 5-item definition)', () => {
     const actions = activeSessionMenuItems({ inGroup: false, unread: false })
-    expect(actions).toHaveLength(7)
+    expect(actions).toHaveLength(5)
     expect(actions.find((action) => action.id === 'remove-from-group')?.hidden).toBe(true)
   })
 
-  it('hides mark-unread when the session is already unread (item stays in the 7-item definition)', () => {
+  it('hides mark-unread when the session is already unread (item stays in the 5-item definition)', () => {
     const actions = activeSessionMenuItems({ inGroup: true, unread: true })
-    expect(actions).toHaveLength(7)
+    expect(actions).toHaveLength(5)
     expect(actions.find((action) => action.id === 'mark-unread')?.hidden).toBe(true)
   })
 
@@ -59,11 +58,9 @@ describe('session menu contract', () => {
   it('visibleMenuActions drops hidden items but keeps order', () => {
     const actions = activeSessionMenuItems({ inGroup: false, unread: true })
     expect(visibleMenuActions(actions).map((action) => action.id)).toEqual([
-      'resume',
       'new-group-from-session',
       'add-to-group',
       'rename',
-      'archive',
     ])
   })
 

@@ -16,12 +16,13 @@ export type MenuActionId =
   | 'new-session'
   | 'clear-archived'
   // active session menu
-  | 'resume'
   | 'new-group-from-session'
   | 'add-to-group'
   | 'remove-from-group'
   | 'rename'
   | 'mark-unread'
+  // active session ROW action (a dedicated 回收站-style button on the row,
+  // not a dropdown-menu item)
   | 'archive'
   // archived session menu
   | 'unarchive'
@@ -47,18 +48,18 @@ export function groupMenuItems(kind: GroupMenuKind): MenuAction[] {
   ]
 }
 
-// Active session menu — fixed order, exactly 7 items. The two state-dependent
-// items are hidden (not removed) so the ordered contract stays one source of
-// truth. No Delete / drag / reorder here by design.
+// Active session menu — fixed order, exactly 5 items. Selecting a session is
+// done by clicking the row itself, so there is no separate `resume` entry, and
+// `archive` is a dedicated row button (回收站-style icon), never a menu item.
+// The two state-dependent items are hidden (not removed) so the ordered
+// contract stays one source of truth. No Delete / drag / reorder here.
 export function activeSessionMenuItems(state: { inGroup: boolean; unread: boolean }): MenuAction[] {
   return [
-    { id: 'resume' },
     { id: 'new-group-from-session' },
     { id: 'add-to-group' },
     { id: 'remove-from-group', hidden: !state.inGroup },
     { id: 'rename' },
     { id: 'mark-unread', hidden: state.unread },
-    { id: 'archive' },
   ]
 }
 

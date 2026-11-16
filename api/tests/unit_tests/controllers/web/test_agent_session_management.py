@@ -128,7 +128,7 @@ def test_catalog_parses_filters_and_returns_wire_page(app: Flask, monkeypatch) -
         items=[_summary()],
         next_cursor=None,
         has_more=False,
-        counts=AgentSessionCounts(active_count=1, ungrouped_count=1, archived_count=0),
+        counts=AgentSessionCounts(ungrouped_count=1, archived_count=0),
     )
 
     with app.test_request_context(
