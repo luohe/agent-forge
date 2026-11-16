@@ -140,6 +140,20 @@ class SessionCatalogRepository(Protocol):
         """
         ...
 
+    def mark_unread(
+        self,
+        scope: SessionScope,
+        session_id: str,
+        *,
+        now: datetime,
+    ) -> AgentSessionSummary | None:
+        """Server-initiated unread flip to True after a run ends (no revision CAS).
+
+        Only touches ACTIVE rows — never resurrects archived/deleting — and never
+        bumps ``revision``. Returns None when the row is gone or archived.
+        """
+        ...
+
     def list_expired_active(
         self, scope: SessionScope, *, cutoff: datetime, limit: int
     ) -> list[AgentSessionSummary]: ...

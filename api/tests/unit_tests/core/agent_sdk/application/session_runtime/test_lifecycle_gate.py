@@ -155,6 +155,27 @@ def test_committed_event_fires_sync_activity_once() -> None:
     assert gate.sync_activity.call_count == 1
 
 
+def test_committed_event_marks_session_unread() -> None:
+    gate = Mock()
+    facade, gateway = _facade(session_gate=gate)
+    gateway.subscribe.return_value = _FakeSubscription([_event("committed")])
+
+    list(facade.subscribe_events(_request(), "session-a"))
+
+    gate.mark_unread.assert_called_once()
+
+
+def test_terminal_error_does_not_mark_unread() -> None:
+    gate = Mock()
+    facade, gateway = _facade(session_gate=gate)
+    gateway.execute_run.return_value = _FakeSubscription([_event("terminal", payload={"code": "error"}, run_id="run-a")])
+
+    execution = facade.execute_run(_request(), "session-a", RuntimeInput(client_message_id="m-1", text="hi"))
+    list(execution)
+
+    gate.mark_unread.assert_not_called()
+
+
 def test_text_only_events_do_not_fire_sync_activity() -> None:
     gate = Mock()
     facade, gateway = _facade(session_gate=gate)

@@ -360,6 +360,28 @@ class SQLAlchemyAgentSessionCatalog:
                 return None
             return self.get(scope, session_id)
 
+    def mark_unread(
+        self,
+        scope: SessionScope,
+        session_id: str,
+        *,
+        now: datetime,
+    ) -> AgentSessionSummary | None:
+        with self._session_factory() as session:
+            result = session.execute(
+                update(AgentSession)
+                .where(
+                    *_scope_conditions(scope),
+                    AgentSession.id == session_id,
+                    AgentSession.lifecycle == SessionLifecycle.ACTIVE,
+                )
+                .values(unread=True, updated_at=now)
+            )
+            session.commit()
+            if result.rowcount != 1:
+                return None
+            return self.get(scope, session_id)
+
     def list_expired_active(
         self, scope: SessionScope, *, cutoff: datetime, limit: int
     ) -> list[AgentSessionSummary]:

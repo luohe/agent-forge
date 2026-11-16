@@ -317,6 +317,31 @@ def test_bump_activity_never_touches_archived_rows(sqlite_session_factory):
     assert catalog.get(_scope(), "s1").status == AgentSessionStatus.ARCHIVED
 
 
+def test_mark_unread_flips_unread_without_bumping_revision(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1")
+
+    updated = catalog.mark_unread(_scope(), "s1", now=_T0)
+
+    assert updated.unread is True
+    # Server-initiated, no CAS: revision must not move.
+    assert updated.revision == 1
+
+
+def test_mark_unread_ignores_archived_rows(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1")
+    catalog.update_cas(_scope(), "s1", 1, principal=_principal(), now=_T0, changes={"lifecycle": "archived"})
+
+    assert catalog.mark_unread(_scope(), "s1", now=_T0) is None
+    assert catalog.get(_scope(), "s1").unread is False
+
+
+def test_mark_unread_missing_row_returns_none(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    assert catalog.mark_unread(_scope(), "does-not-exist", now=_T0) is None
+
+
 def test_list_expired_active_returns_oldest_first(sqlite_session_factory):
     catalog = _catalog(sqlite_session_factory)
     _seed(catalog, "s1", now=_T0)

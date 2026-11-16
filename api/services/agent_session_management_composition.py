@@ -80,6 +80,9 @@ class _ManagementSessionLifecycleGate:
             transcript_status=transcript_status,
         )
 
+    def mark_unread(self, identity, session_id) -> None:
+        self._management.mark_unread_after_run(self._scope(identity), session_id)
+
 
 def build_session_lifecycle_gate(management_facade: AgentSessionManagementFacade | None = None):
     if management_facade is None:

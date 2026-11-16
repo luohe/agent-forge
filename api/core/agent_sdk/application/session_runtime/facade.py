@@ -556,11 +556,13 @@ class AgentSessionRuntimeFacade:
         return lambda: self._sync_activity(identity, session_id)
 
     def _sync_activity(self, identity: ResolvedRuntimeIdentity, session_id: str) -> None:
-        """Best-effort project successful activity back to the Catalog.
+        """Best-effort project a finished run back to the Catalog.
 
         Fires once per stream on the first durable event (committed, or a
-        completed terminal). Failures are logged, never raised — a Catalog fault
-        must not break a live message stream.
+        completed terminal): advances ``last_activity_at`` + transcript state, and
+        marks the session unread so a run that finished in the background surfaces
+        a badge. Failures are logged, never raised — a Catalog fault must not
+        break a live message stream.
         """
         gate = self._session_gate
         if gate is None:
@@ -571,6 +573,10 @@ class AgentSessionRuntimeFacade:
             )
         except Exception:
             logger.exception("session activity sync failed session_id=%s", session_id)
+        try:
+            gate.mark_unread(identity, session_id)
+        except Exception:
+            logger.exception("session unread mark failed session_id=%s", session_id)
 
     @staticmethod
     def _input_with_actor(runtime_input: RuntimeInput, principal: RuntimePrincipal) -> RuntimeInput:

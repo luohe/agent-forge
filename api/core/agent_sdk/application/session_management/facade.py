@@ -230,6 +230,19 @@ class AgentSessionManagementFacade:
             transcript_status=transcript_status,
         )
 
+    def mark_unread_after_run(
+        self,
+        scope: SessionScope,
+        session_id: str,
+    ) -> AgentSessionSummary | None:
+        """Server-initiated unread flip after a successful run ends (no CAS).
+
+        The runtime plane has no user actor or revision at this point, so this is
+        a best-effort unguarded flip mirroring ``sync_activity``'s "never
+        resurrects archived/deleting rows" rule.
+        """
+        return self._catalog.mark_unread(scope, session_id, now=self._clock())
+
     # ------------------------------------------------------------ session edits
 
     def rename_session(
