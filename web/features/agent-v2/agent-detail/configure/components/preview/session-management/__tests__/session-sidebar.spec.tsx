@@ -147,6 +147,17 @@ describe('SessionSidebar', () => {
     })
     expect(partitionCount(label('partition.ungrouped'))).toBe(1)
   })
+
+  it('auto-marks the currently-viewed session read when it is unread', async () => {
+    const transport = createUnreadTransport()
+    render(
+      <SessionSidebar transport={transport} activeSessionId="su1" onSelect={vi.fn()} />,
+    )
+
+    await screen.findByText(label('partition.ungrouped'))
+    // Entering an unread session clears its badge via markRead (revision CAS).
+    await waitFor(() => expect(transport.markRead).toHaveBeenCalledWith('su1', '1'))
+  })
 })
 
 // Reads the count badge off a partition header button: the button's text content
@@ -266,5 +277,23 @@ function createPartitionFilteringTransport(): SessionManagementTransport {
       items: [makeFilteringGroup('g1', 'G1', 2)],
       counts,
     })),
+  } as unknown as SessionManagementTransport
+}
+
+function createUnreadTransport(): SessionManagementTransport {
+  const base = createFakeTransport()
+  const counts = { ungrouped_count: 1, archived_count: 0 }
+  return {
+    ...base,
+    listCatalog: vi.fn(async (query: { q?: string; status?: string }) => {
+      if (query.status === 'archived') return { items: [], next_cursor: null, has_more: false, counts }
+      return {
+        items: [{ ...baseSession, id: 'su1', title: 'unread draft', unread: true, revision: '1' }],
+        next_cursor: null,
+        has_more: false,
+        counts,
+      }
+    }),
+    listGroups: vi.fn(async () => ({ items: [], counts })),
   } as unknown as SessionManagementTransport
 }

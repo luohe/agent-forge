@@ -1,7 +1,26 @@
 'use client'
 
-// Minimal shared confirm dialog. Kept dependency-free (no design-system Modal)
-// so the management module stays testable with the plain React render helper.
+// Shared confirm dialog, now built on the design-system AlertDialog
+// (`@langgenius/dify-ui/alert-dialog`) instead of a hand-rolled modal, so it
+// matches the rest of the console's dialogs (backdrop, focus trap, animation,
+// destructive tone). The props surface stays unchanged for the two remaining
+// consumers (delete-session, clear-archived): title/body/confirm/cancel labels,
+// an optional `tone`, and onConfirm/onCancel.
+//
+// Closing always routes through `onOpenChange(false)` (Escape, backdrop click,
+// or the cancel button, which is a base-ui Close) → a single `onCancel`. The
+// confirm button is a plain Button: the parent closes the dialog itself after
+// running its mutation.
+
+import {
+  AlertDialog,
+  AlertDialogActions,
+  AlertDialogCancelButton,
+  AlertDialogConfirmButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@langgenius/dify-ui/alert-dialog'
 
 export type ConfirmDialogProps = {
   open: boolean
@@ -24,39 +43,34 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={onCancel} aria-hidden />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative w-full max-w-sm rounded-xl border border-divider-subtle bg-components-panel-bg p-5 shadow-lg"
-      >
-        <h2 className="system-md-semibold text-text-primary">{title}</h2>
-        {body ? <p className="mt-2 body-sm-regular text-text-secondary">{body}</p> : null}
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg px-3 py-1.5 system-sm-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel()
+      }}
+    >
+      <AlertDialogContent>
+        <div className="px-6 pt-6 pb-3">
+          <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
+            {title}
+          </AlertDialogTitle>
+          {body ? (
+            <AlertDialogDescription className="mt-1 w-full system-xs-regular whitespace-pre-wrap wrap-break-word text-text-tertiary">
+              {body}
+            </AlertDialogDescription>
+          ) : null}
+        </div>
+        <AlertDialogActions>
+          <AlertDialogCancelButton>{cancelLabel}</AlertDialogCancelButton>
+          <AlertDialogConfirmButton
+            tone={tone === 'danger' ? 'destructive' : 'default'}
             onClick={onConfirm}
-            className={
-              tone === 'danger'
-                ? 'rounded-lg bg-state-error-solid px-3 py-1.5 system-sm-medium text-text-primary-on-solid hover:bg-state-error-solid-hover focus-visible:ring-2 focus-visible:ring-state-error-solid focus-visible:outline-hidden'
-                : 'rounded-lg bg-state-accent-solid px-3 py-1.5 system-sm-medium text-text-primary-on-solid hover:bg-state-accent-solid-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
-            }
           >
             {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </AlertDialogConfirmButton>
+        </AlertDialogActions>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

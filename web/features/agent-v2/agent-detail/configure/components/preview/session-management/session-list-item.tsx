@@ -126,7 +126,7 @@ export function SessionRowMenu({
           if (open) closeMenu()
           else onOpenChange(true)
         }}
-        className="ml-1 hidden shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:block focus-visible:block focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="ml-1 invisible shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:visible focus-visible:visible focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       >
         <span aria-hidden className="i-ri-more-2-fill size-4" />
       </button>
@@ -352,21 +352,20 @@ export function SessionListItem({
             isActive ? 'bg-state-base-active' : ''
           }`}
         >
+          {/* One marker slot in front of the title: a green dot marks an in-flight
+              (long) run, an orange dot marks an unread session. Run status takes
+              precedence — a running session reads as "running" even while it is
+              also unread — so the two states never render side-by-side. */}
           <span
-            aria-label={unreadAria}
+            aria-label={session.run_status === 'running' ? runningAria : unreadAria}
             className={`size-2 shrink-0 rounded-full ${
-              session.unread ? 'bg-state-accent-solid' : 'bg-transparent'
+              session.run_status === 'running'
+                ? 'bg-components-badge-status-light-success-bg'
+                : session.unread
+                  ? 'bg-text-warning'
+                  : 'bg-transparent'
             }`}
           />
-          {/* Run status is a per-session attribute, not a grouping axis: a small
-              green dot in front of the title marks an in-flight (long) run;
-              idle sessions carry no marker. */}
-          {session.run_status === 'running' ? (
-            <span
-              aria-label={runningAria}
-              className="size-2 shrink-0 rounded-full bg-components-badge-status-light-success-bg"
-            />
-          ) : null}
           <span
             className={`w-0 min-w-0 flex-1 truncate ${
               isActive
@@ -379,7 +378,7 @@ export function SessionListItem({
         </button>
       )}
       {/* Archive is a dedicated row button (回收站-style icon), not a menu
-          item — one click from the list, still confirmed by the dialog. */}
+          item — one click from the list, executes directly (no confirm dialog). */}
       {variant === 'active' ? (
         <button
           type="button"
@@ -388,7 +387,7 @@ export function SessionListItem({
             event.stopPropagation()
             handleAction('archive')
           }}
-          className="ml-1 hidden shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:block focus-visible:block focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="ml-1 invisible shrink-0 rounded-md p-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary group-hover:visible focus-visible:visible focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         >
           <span aria-hidden className="i-ri-delete-bin-line size-4" />
         </button>

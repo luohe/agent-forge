@@ -6,9 +6,9 @@
 // Renaming is inline (an `InlineNameInput` replaces the label). Typography
 // mirrors the workspace file tree rows: h-6, `size-4 text-text-tertiary`
 // chevron, `system-xs-regular text-text-tertiary` meta. The group name label is
-// `system-xs-semibold text-text-primary` (smaller, bolder, darker than the
-// session rows' `system-sm-regular text-text-secondary`) to read as a heading
-// above its sessions.
+// `system-xs-semibold text-text-secondary`, the same tone as the Ungrouped /
+// Archived partition headers, so custom groups read as siblings of those
+// partitions rather than as darker session-row text.
 
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -103,7 +103,7 @@ export function SessionGroup({ group, countOverride, expanded, onToggle, onActio
               expanded ? '' : '-rotate-90'
             }`}
           />
-          <span className="min-w-0 flex-1 truncate system-xs-semibold text-text-primary">
+          <span className="min-w-0 flex-1 truncate system-xs-semibold text-text-secondary">
             {group.name}
           </span>
           <span className="ml-auto shrink-0 system-xs-regular text-text-tertiary">

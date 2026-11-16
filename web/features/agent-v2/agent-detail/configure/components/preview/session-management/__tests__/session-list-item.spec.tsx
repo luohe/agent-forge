@@ -79,6 +79,43 @@ describe('SessionListItem', () => {
     expect(screen.queryByLabelText(aid)).not.toBeInTheDocument()
   })
 
+  it('shows an orange unread marker for an unread idle session', () => {
+    const unreadAid = label('unreadAria')
+    render(
+      <SessionListItem
+        session={makeSession({ unread: true })}
+        isActive={false}
+        groups={[]}
+        onSelect={vi.fn()}
+        onAction={vi.fn()}
+        onAddToGroup={vi.fn()}
+        onRename={noopRename}
+      />,
+    )
+    const marker = screen.getByLabelText(unreadAid)
+    expect(marker).toBeInTheDocument()
+    // Unread dot matches the send button (bg-text-warning).
+    expect(marker).toHaveClass('bg-text-warning')
+  })
+
+  it('collapses running + unread into one marker, running takes precedence', () => {
+    const runningAid = label('runningAria')
+    const unreadAid = label('unreadAria')
+    render(
+      <SessionListItem
+        session={makeSession({ run_status: 'running', unread: true })}
+        isActive={false}
+        groups={[]}
+        onSelect={vi.fn()}
+        onAction={vi.fn()}
+        onAddToGroup={vi.fn()}
+        onRename={noopRename}
+      />,
+    )
+    expect(screen.getByLabelText(runningAid)).toBeInTheDocument()
+    expect(screen.queryByLabelText(unreadAid)).not.toBeInTheDocument()
+  })
+
   it('selects the session on row click', () => {
     const onSelect = vi.fn()
     render(

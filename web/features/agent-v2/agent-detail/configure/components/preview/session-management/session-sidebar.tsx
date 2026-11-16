@@ -23,30 +23,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { pickFallbackSessionId } from './active-session-fallback'
-import { ConfirmDialog } from './confirm-dialog'
 import { InlineNameInput } from './inline-name-input'
-import { SessionArchiveDialog } from './session-archive-dialog'
 import { SessionClearArchivedDialog } from './session-clear-archived-dialog'
 import { SessionDeleteDialog } from './session-delete-dialog'
 import { SessionGroup } from './session-group'
 import { SessionListItem, SessionRowMenu } from './session-list-item'
 import { useSessionListState } from './session-list-state'
-import { SessionUnarchiveDialog } from './session-unarchive-dialog'
 import { groupMenuItems } from './session-menu'
 import type { MenuActionId } from './session-menu'
 import type { SessionManagementTransport } from './transport'
-import type { SessionGroup as SessionGroupType, SessionSummary } from './types'
+import type { SessionSummary } from './types'
 import { useSessionCatalog } from './use-session-catalog'
 import { useSessionGroups } from './use-session-groups'
 import { useSessionMutations } from './use-session-mutations'
 
 type ModalState =
   | { kind: 'none' }
-  | { kind: 'archive'; session: SessionSummary }
-  | { kind: 'unarchive'; session: SessionSummary }
   | { kind: 'delete'; session: SessionSummary }
   | { kind: 'clearArchived' }
-  | { kind: 'deleteGroup'; group: SessionGroupType }
 
 type NewGroupDraft =
   | { kind: 'plain' }
@@ -133,6 +127,28 @@ export function SessionSidebar({
     return map
   }, [active.items, archived.items])
 
+  // The currently-viewed session is always read: when the active session carries
+  // an unread badge — its run finished while the user was looking elsewhere, or
+  // it was Mark-as-unread'd — simply being on it clears the badge. Keyed by
+  // session id + revision so a later manual Mark-as-unread (which bumps the
+  // revision) re-arms it, while a concurrent duplicate for the same revision is
+  // skipped instead of firing a second CAS.
+  const markActiveReadKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeSessionId) return
+    const session = sessionsById.get(activeSessionId)
+    if (!session || !session.unread) return
+    const key = `${session.id}@${session.revision}`
+    if (markActiveReadKeyRef.current === key) return
+    markActiveReadKeyRef.current = key
+    void mutations
+      .markRead(session.id, session.revision)
+      .then(() => refreshAll())
+      .catch(() => {
+        // A version conflict already reloads via onVersionConflict; ignore here.
+      })
+  }, [activeSessionId, sessionsById, mutations, refreshAll])
+
   const ungroupedItems = useMemo(
     () => active.items.filter((session) => !session.group_id),
     [active.items],
@@ -209,10 +225,12 @@ export function SessionSidebar({
         await refreshAll()
         break
       case 'archive':
-        setModal({ kind: 'archive', session })
+        await mutations.archiveSession(session.id, session.revision)
+        await openFallbackAfterRemove(session.id)
         break
       case 'unarchive':
-        setModal({ kind: 'unarchive', session })
+        await mutations.unarchiveSession(session.id, session.revision)
+        await refreshAll()
         break
       case 'delete-permanently':
         setModal({ kind: 'delete', session })
@@ -246,7 +264,8 @@ export function SessionSidebar({
         break
       }
       case 'delete-group':
-        setModal({ kind: 'deleteGroup', group })
+        await mutations.deleteGroup(group.id, group.revision)
+        await refreshAll()
         break
       default:
         break
@@ -275,14 +294,6 @@ export function SessionSidebar({
     await refreshAll()
   }
 
-  const confirmArchive = async () => {
-    if (modal.kind !== 'archive') return
-    const { session } = modal
-    setModal({ kind: 'none' })
-    await mutations.archiveSession(session.id, session.revision)
-    await openFallbackAfterRemove(session.id)
-  }
-
   const confirmDelete = async () => {
     if (modal.kind !== 'delete') return
     const { session } = modal
@@ -291,25 +302,9 @@ export function SessionSidebar({
     await openFallbackAfterRemove(session.id)
   }
 
-  const confirmUnarchive = async () => {
-    if (modal.kind !== 'unarchive') return
-    const { session } = modal
-    setModal({ kind: 'none' })
-    await mutations.unarchiveSession(session.id, session.revision)
-    await refreshAll()
-  }
-
   const confirmClearArchived = async () => {
     setModal({ kind: 'none' })
     await mutations.clearArchived()
-    await refreshAll()
-  }
-
-  const confirmDeleteGroup = async () => {
-    if (modal.kind !== 'deleteGroup') return
-    const { group } = modal
-    setModal({ kind: 'none' })
-    await mutations.deleteGroup(group.id, group.revision)
     await refreshAll()
   }
 
@@ -467,7 +462,7 @@ export function SessionSidebar({
           )
         })}
 
-        <div className="flex items-center rounded-md px-2">
+        <div className="group flex items-center rounded-md px-2">
           <button
             type="button"
             onClick={() => listState.toggleCollapse('ungrouped')}
@@ -512,7 +507,7 @@ export function SessionSidebar({
           </ul>
         ) : null}
 
-        <div className="flex items-center rounded-md px-2">
+        <div className="group flex items-center rounded-md px-2">
           <button
             type="button"
             onClick={() => {
@@ -589,16 +584,6 @@ export function SessionSidebar({
         ) : null}
       </div>
 
-      <SessionArchiveDialog
-        open={modal.kind === 'archive'}
-        onConfirm={() => void confirmArchive()}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
-      <SessionUnarchiveDialog
-        open={modal.kind === 'unarchive'}
-        onConfirm={() => void confirmUnarchive()}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
       <SessionDeleteDialog
         open={modal.kind === 'delete'}
         onConfirm={() => void confirmDelete()}
@@ -607,16 +592,6 @@ export function SessionSidebar({
       <SessionClearArchivedDialog
         open={modal.kind === 'clearArchived'}
         onConfirm={() => void confirmClearArchived()}
-        onCancel={() => setModal({ kind: 'none' })}
-      />
-      <ConfirmDialog
-        open={modal.kind === 'deleteGroup'}
-        title={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.deleteGroup.title'])}
-        body={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.deleteGroup.body'])}
-        confirmLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.deleteGroup.confirm'])}
-        cancelLabel={t(($) => $['agentDetail.configure.preview.sessionManagement.dialog.cancel'])}
-        tone="danger"
-        onConfirm={() => void confirmDeleteGroup()}
         onCancel={() => setModal({ kind: 'none' })}
       />
     </div>
