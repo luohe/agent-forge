@@ -91,8 +91,12 @@ describe('SessionSidebar', () => {
     // Unfiltered: the 2/2 partition totals come from the server's counts.
     expect(partitionCount(label('partition.ungrouped'))).toBe(2)
     expect(partitionCount(label('partition.archived'))).toBe(2)
+    // The chip reads 「运行中·N」 over the loaded catalogs: 2 running actives +
+    // 1 archived that has not been lazy-fetched yet.
+    const chip = screen.getByRole('button', { name: label('view.filterRunningAria') })
+    expect(chip.textContent).toBe(`${label('view.running')}·2`)
 
-    fireEvent.click(screen.getByRole('button', { name: label('view.filterRunningAria') }))
+    fireEvent.click(chip)
 
     // In place: partitions stay mounted, only running rows survive,
     // badges follow the filtered view. G1 holds one idle session only.
@@ -107,6 +111,8 @@ describe('SessionSidebar', () => {
     await waitFor(() => expect(partitionCount(label('partition.archived'))).toBe(1), {
       timeout: 2000,
     })
+    // …and the chip count picks the archived running session up.
+    expect(chip.textContent).toBe(`${label('view.running')}·3`)
 
     // Toggled off, everything returns.
     fireEvent.click(screen.getByRole('button', { name: label('view.filterRunningAria') }))

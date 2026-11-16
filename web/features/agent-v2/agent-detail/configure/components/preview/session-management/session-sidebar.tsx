@@ -146,6 +146,16 @@ export function SessionSidebar({
     () => ungroupedItems.filter(matchesRun),
     [ungroupedItems, matchesRun],
   )
+  // The ⚡ chip reads "运行中·N": N is the running sessions across the LOADED
+  // catalogs (active + archived). A search query narrows the catalogs first,
+  // so the count follows the search view automatically; the archived side is
+  // lazy and only joins once loaded/expanded/filtering.
+  const runningCount = useMemo(
+    () =>
+      active.items.filter((session) => session.run_status === 'running').length
+        + archived.items.filter((session) => session.run_status === 'running').length,
+    [active.items, archived.items],
+  )
 
   const sortedGroups = useMemo(
     () => [...groups].sort((a, b) => a.name.localeCompare(b.name)),
@@ -368,19 +378,19 @@ export function SessionSidebar({
         ) : (
           <>
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              {/* 「运行中·N」chip: same capsule UI as the old ⚡ filter button
+                  (h-6 rounded-md px-1.5, size-3.5 icon, xs-medium text), only
+                  the semantics changed — it narrows every partition in place to
+                  in-flight sessions instead of hiding the Archived partition. */}
               <button
                 type="button"
-                aria-label={filterRunningAria}
                 aria-pressed={runningOnly}
-                title={runningViewLabel}
+                aria-label={filterRunningAria}
                 onClick={() => setRunningOnly((value) => !value)}
-                className={`flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden ${
-                  runningOnly
-                    ? 'bg-state-accent-hover text-text-accent'
-                    : 'text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary'
-                }`}
+                className={`flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 system-xs-medium ${runningOnly ? 'bg-state-base-active text-text-primary' : 'text-text-secondary hover:bg-state-base-hover'} focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden`}
               >
-                <span aria-hidden className="i-ri-flashlight-line size-4" />
+                <span aria-hidden className="i-ri-flashlight-line size-3.5 shrink-0" />
+                <span className="shrink-0">{`${runningViewLabel}·${runningCount}`}</span>
               </button>
               <button
                 type="button"
