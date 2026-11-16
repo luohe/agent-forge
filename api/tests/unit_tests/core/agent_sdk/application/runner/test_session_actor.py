@@ -381,6 +381,7 @@ def test_successful_run_emits_authoritative_message_committed() -> None:
                 "tool_events": [],
                 "attachments": [],
                 "info": [],
+                "synthetic": False,
             },
         }
         assert events.index(committed[0]) < next(i for i, event in enumerate(events) if event.event == "message_end")
@@ -1552,6 +1553,48 @@ def test_failed_result_emits_error_and_session_continues() -> None:
         failed = next(event for event in events if event.event == "error")
         assert failed.payload == {"code": "sdk_result_error", "status": 503, "message": "Claude runtime request failed"}
         assert h.runtime.send_calls == ["first", "second"]
+
+    asyncio.run(run())
+
+
+def test_aborted_result_consumes_user_message_claim_so_next_run_keeps_its_own_content() -> None:
+    """Regression: an aborted run's Result must still consume its user-message
+    claim. Skipping the claim on an aborted turn leaves the stale claim for the
+    NEXT run's Result, whose message_committed then carries the aborted run's
+    user text — the frontend replaces the new bubble's content with the old
+    message (observed live: Stop during a queued turn, then the queued run's
+    reply swapped its own bubble back to the previous message)."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("first", client_message_id="c1"))
+        await h.runtime.emit_text("run1-a")
+        await h.drain()
+        accepted = [e for e in h._events if e.event == "message_accepted"]
+        run1 = accepted[0].run_id
+        assert run1 is not None
+        h.actor._aborting_run_ids.add(run1)  # Stop marks the run aborting
+        h.runtime.user_messages.append({"id": "user-uuid-1", "role": "user", "content": "first", "created_at": 0})
+
+        await h.runtime.emit_aborted_result()
+        await h.drain()
+        # Aborted turn: claim consumed silently — no message_committed.
+        assert not [e for e in h._events if e.event == "message_committed"]
+        assert h.runtime.user_messages == deque()
+
+        await h.enqueue(user_msg("second", client_message_id="c2"))
+        await h.drain()
+        h.runtime.user_messages.append({"id": "user-uuid-2", "role": "user", "content": "second", "created_at": 0})
+        await h.runtime.emit_success_result("done2")
+        await h.drain()
+
+        events = await h.collect()
+        commits = [e for e in events if e.event == "message_committed"]
+        assert len(commits) == 1
+        assert commits[0].run_id != run1
+        assert commits[0].payload["message"]["content"] == "second"
 
     asyncio.run(run())
 

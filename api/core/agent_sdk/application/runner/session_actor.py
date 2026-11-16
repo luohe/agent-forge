@@ -861,25 +861,29 @@ class SessionActor:
             if consumes_pending_run and self._pending_inputs:
                 user_input = self._pending_inputs[0]
                 committed = not aborting and message.status == "success"
-                if committed:
-                    assert self._session is not None
-                    user_message = await self._session.current_user_message()
-                    # Completion ownership follows the real SDK result below, not
-                    # transcript visibility. When the bounded authoritative lookup
-                    # misses, emit no fabricated identity: message_end still closes
-                    # the optimistic lifecycle and reconnect/history hydration
-                    # supplies the committed row later.
-                    if user_message is not None:
-                        await self._emit(
-                            sse_events.message_committed(
-                                session_id=self._session_id,
-                                run_id=result_run_id,
-                                sequence=self._next_seq(),
-                                client_message_id=user_input.client_message_id,
-                                message=user_message,
-                                sdk_session_id=self._sdk_session_id,
-                            )
+                # The runtime keeps one FIFO claim per send(); EVERY human
+                # Result must consume exactly one claim — including aborted or
+                # failed runs. Skipping a claim on an aborted turn lets the NEXT
+                # run's Result consume it, so message_committed would carry the
+                # previous turn's user text onto the new run's user bubble.
+                assert self._session is not None
+                user_message = await self._session.current_user_message()
+                # Completion ownership follows the real SDK result below, not
+                # transcript visibility. When the bounded authoritative lookup
+                # misses, emit no fabricated identity: message_end still closes
+                # the optimistic lifecycle and reconnect/history hydration
+                # supplies the committed row later.
+                if committed and user_message is not None:
+                    await self._emit(
+                        sse_events.message_committed(
+                            session_id=self._session_id,
+                            run_id=result_run_id,
+                            sequence=self._next_seq(),
+                            client_message_id=user_input.client_message_id,
+                            message=user_message,
+                            sdk_session_id=self._sdk_session_id,
                         )
+                    )
                 await self._report_completion(user_input, committed=committed)
                 self._pending_inputs.popleft()
             await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
