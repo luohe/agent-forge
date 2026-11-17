@@ -57,6 +57,40 @@ vi.mock('../session-management/session-sidebar', () => ({
   ),
 }))
 
+// The AppEventBus channel is transport-level and unit-tested in
+// session-management/__tests__; here we mock the hook so the consumer wiring
+// (`session_run_state_changed` / lifecycle → catalogRevision) can be driven by
+// hand without opening a real stream (no fetch).
+const appEventSink = vi.hoisted(() => {
+  const sink: {
+    eventHandler: ((event: unknown) => void) | null
+    lifecycleHandler: ((signal: unknown) => void) | null
+  } = { eventHandler: null, lifecycleHandler: null }
+  return {
+    sink,
+    onEvent: vi.fn((handler: (event: unknown) => void) => {
+      sink.eventHandler = handler
+      return () => {
+        sink.eventHandler = null
+      }
+    }),
+    onLifecycle: vi.fn((handler: (signal: unknown) => void) => {
+      sink.lifecycleHandler = handler
+      return () => {
+        sink.lifecycleHandler = null
+      }
+    }),
+  }
+})
+
+vi.mock('../session-management/use-app-runtime-events', () => ({
+  useAppRuntimeEvents: () => ({
+    onEvent: appEventSink.onEvent,
+    onLifecycle: appEventSink.onLifecycle,
+    status: 'open',
+  }),
+}))
+
 function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSessionResult {
   return {
     messages: [],
@@ -81,6 +115,10 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
 describe('AgentPreviewSessionChat', () => {
   beforeEach(() => {
     previewThreadMock.mockClear()
+    appEventSink.sink.eventHandler = null
+    appEventSink.sink.lifecycleHandler = null
+    appEventSink.onEvent.mockClear()
+    appEventSink.onLifecycle.mockClear()
   })
 
   it('mounts the session list and forwards selection to onSessionIdChange', () => {
@@ -113,6 +151,43 @@ describe('AgentPreviewSessionChat', () => {
     // `run_status` projection instead of leaving the spinner stuck.
     sessionState.current = makeSession({ isRunning: false })
     rerender(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(screen.getByRole('button', { name: /rev:1/ })).toBeInTheDocument()
+  })
+
+  it('bumps the catalog revision when a background run state-change event arrives', () => {
+    sessionState.current = makeSession()
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+    expect(screen.getByRole('button', { name: /rev:0/ })).toBeInTheDocument()
+
+    // A run finishing in a BACKGROUNDED session emits an app-scoped
+    // `session_run_state_changed`; the consumer bumps once so the sidebar
+    // re-fetches and clears the stale "running" dot without a user action.
+    act(() => {
+      appEventSink.sink.eventHandler?.({ type: 'session_run_state_changed' })
+    })
+    expect(screen.getByRole('button', { name: /rev:1/ })).toBeInTheDocument()
+  })
+
+  it('ignores app events that are not session_run_state_changed', () => {
+    sessionState.current = makeSession()
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    act(() => {
+      appEventSink.sink.eventHandler?.({ type: 'other' })
+    })
+    expect(screen.getByRole('button', { name: /rev:0/ })).toBeInTheDocument()
+  })
+
+  it('reconciles (bumps) the catalog when the app channel connects', () => {
+    sessionState.current = makeSession()
+    render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
+
+    // Subscribe-before-reconcile: the consumer re-derives the view on a channel
+    // lifecycle signal so an event that fired before the stream opened is not
+    // missed (an idempotent re-fetch, never a missed invalidation).
+    act(() => {
+      appEventSink.sink.lifecycleHandler?.('connected')
+    })
     expect(screen.getByRole('button', { name: /rev:1/ })).toBeInTheDocument()
   })
 

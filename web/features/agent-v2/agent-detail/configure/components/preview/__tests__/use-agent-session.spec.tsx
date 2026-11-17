@@ -81,6 +81,7 @@ function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
       captured.onDone = args.onDone
       return { abort }
     }),
+    subscribeAppEvents: vi.fn(() => ({ abort: vi.fn() })),
     createSession: vi.fn(async () => ({ session_id: 'server-session-1' })),
     listSessions: vi.fn(async () => [] as LegacySessionListSummary[]),
     getSession: vi.fn(async () => ({

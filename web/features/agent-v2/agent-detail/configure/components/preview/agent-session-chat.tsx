@@ -23,6 +23,8 @@ import { toThreadMessageLike } from './preview-message-converter'
 import { PreviewThread } from './preview-thread'
 import { SessionSidebar } from './session-management/session-sidebar'
 import type { SessionManagementTransport } from './session-management/transport'
+import type { SubscribeAppEventsArgs } from './session-management/app-events'
+import { useAppRuntimeEvents } from './session-management/use-app-runtime-events'
 import { projectTaskList } from './task-list-state'
 
 // The App runtime session is unusable for sending in these states; the panel
@@ -230,6 +232,32 @@ export function AgentSessionChat({
   // draft has no catalog row until its first message, and the list should
   // surface it without a manual refresh.
   const [catalogRevision, setCatalogRevision] = useState(0)
+
+  // AppEventBus consumer (TRD §3.3): subscribe to the app-scoped invalidation
+  // stream at the agent-panel level (NOT inside the session hook) so switching
+  // the active session never tears down/reopens the channel. The subscription
+  // thunk is keyed only on `transport` (memoized by the caller), never on
+  // `sessionId`. A `session_run_state_changed` event and every channel lifecycle
+  // signal (connected/reconnected/visible) both map to a catalog bump — the
+  // reconcile-on-(re)open is the consumer's "subscribe-before-reconcile" action
+  // (an idempotent re-fetch, never a missed invalidation).
+  const subscribeAppEvents = useCallback(
+    (callbacks: SubscribeAppEventsArgs) => transport.subscribeAppEvents(callbacks),
+    [transport],
+  )
+  const { onEvent: onAppEvent, onLifecycle: onAppLifecycle } =
+    useAppRuntimeEvents(subscribeAppEvents)
+
+  useEffect(() => {
+    return onAppEvent((event) => {
+      if (event.type === 'session_run_state_changed') setCatalogRevision((value) => value + 1)
+    })
+  }, [onAppEvent])
+
+  useEffect(() => {
+    return onAppLifecycle(() => setCatalogRevision((value) => value + 1))
+  }, [onAppLifecycle])
+
   // Ids of system notices already auto-dismissed from the header banner. The
   // underlying systemNotices array is append-only (never dropped, so init still
   // feeds the permission label); this set hides them from the banner after a

@@ -28,6 +28,11 @@ import {
   AgentSessionRequestError,
 } from '@/service/agent-session'
 import { getWebAppPassport } from '@/service/webapp-auth'
+import {
+  subscribeAppEvents as subscribeAppEventStream,
+  type AppEventStreamHandle,
+  type SubscribeAppEventsArgs,
+} from './session-management/app-events'
 import { parseSessionEvent } from './session-stream-adapter'
 
 type PreviewFileRef = {
@@ -127,6 +132,10 @@ export type SessionTransport = {
   // Subscribe to the session's long-lived SSE events channel (all runs +
   // system notices). Returns a handle to abort (leave the session).
   subscribeEvents: (args: SubscribeEventsArgs) => StreamHandle
+  // Subscribe to the app-scoped invalidation SSE (AppEventBus). App-scoped, NOT
+  // session-scoped: switching the active session does not close/reopen this
+  // channel (mounted at the agent-panel level, above the session hook).
+  subscribeAppEvents: (args: SubscribeAppEventsArgs) => AppEventStreamHandle
   createSession: () => Promise<{ session_id: string }>
   listSessions: () => Promise<LegacySessionListSummary[]>
   getSession: (sessionId: string) => Promise<SessionDetail>
@@ -243,6 +252,12 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
     })
 
     return { abort: () => abortController.abort() }
+  }
+
+  function subscribeAppEvents(args: SubscribeAppEventsArgs): AppEventStreamHandle {
+    // The app-events endpoint hangs at the agent's preview level (sibling of
+    // `/sessions`), NOT under a specific session — hence the separate path.
+    return subscribeAppEventStream('console', `agent/${agentId}/preview/app-events`, args)
   }
 
   async function createSession(): Promise<{ session_id: string }> {
@@ -377,6 +392,7 @@ export function createPreviewSessionTransport(agentId: string): SessionTransport
   return {
     sendMessage,
     subscribeEvents,
+    subscribeAppEvents,
     createSession,
     listSessions,
     getSession,
@@ -493,6 +509,10 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
       publishedHeaders(),
     )
     return { abort: () => abortController.abort() }
+  }
+
+  function subscribeAppEvents(args: SubscribeAppEventsArgs): AppEventStreamHandle {
+    return subscribeAppEventStream('published', 'agent/app-events', args, publishedHeaders())
   }
 
   async function createSession(): Promise<{ session_id: string }> {
@@ -613,6 +633,7 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
   return {
     sendMessage,
     subscribeEvents,
+    subscribeAppEvents,
     createSession,
     listSessions,
     getSession,
