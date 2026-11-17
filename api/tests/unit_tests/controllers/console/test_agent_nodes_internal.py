@@ -621,6 +621,54 @@ def test_event_report_applies_mark_unread_with_resolved_tenant(
 
 
 @pytest.mark.usefixtures("_token")
+def test_event_report_applies_ride_along_auto_title(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock
+) -> None:
+    api = AgentNodeEventReportApi()
+    payload = {**_EVENT_REPORT_PAYLOAD, "auto_title": "SDK 生成的总结"}
+    with _event_report_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    scope, session_id, auto_title = event_report_facade.sync_auto_title.call_args.args
+    assert auto_title == "SDK 生成的总结"
+    assert session_id == "s1"
+    assert scope.tenant_id == "tenant-1"
+    assert scope.app_id == "app-1"
+    assert scope.runtime_role == RuntimeRole.PREVIEW
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_skips_auto_title_sync_when_absent(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock
+) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, dict(_EVENT_REPORT_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    event_report_facade.mark_unread_after_run.assert_called_once()
+    event_report_facade.sync_auto_title.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+@pytest.mark.parametrize("auto_title", ["   ", 42, None])
+def test_event_report_ignores_blank_or_malformed_auto_title(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock, auto_title
+) -> None:
+    # A blank/non-string ride-along is ignored (never a 400): the unread mark
+    # on the same uplink must not be blocked by a bad title.
+    api = AgentNodeEventReportApi()
+    payload = {**_EVENT_REPORT_PAYLOAD, "auto_title": auto_title}
+    with _event_report_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    event_report_facade.mark_unread_after_run.assert_called_once()
+    event_report_facade.sync_auto_title.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
 def test_event_report_resolves_tenant_when_event_tenant_missing(
     app: Flask, event_report_facade: Mock, resolve_tenant: Mock
 ) -> None:

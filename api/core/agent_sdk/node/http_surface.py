@@ -689,6 +689,33 @@ async def _tool_call(request: web.Request) -> web.Response:
     return web.json_response({"code": code or "tool_call_failed"}, status=status)
 
 
+async def _run_end_title(request: web.Request, session_id: str) -> str | None:
+    """Best-effort SDK display title for the T2 ``auto_title`` projection.
+
+    Every uplink reaching the report handler is a run END (the emitter only
+    reports ``is_end=True``), by which point Claude Code has generated the
+    session summary. The summary lives in the Runner's transcript, read back
+    through its session list (``title`` is ``custom_title or summary``). Any
+    failure — runner unreachable, proxy error, session gone — degrades to
+    relaying without the title: the unread mark on this same uplink is
+    authoritative, and the title catches up on the next run end.
+    """
+    try:
+        key = _key(request)
+        rows = await _proxy(request.app).list_sessions(key)
+    except Exception:  # fail-soft: the relay must never be blocked by a title read
+        logger.debug("event-report title read failed sid=%s", session_id, exc_info=True)
+        return None
+    if not isinstance(rows, list):
+        return None
+    for row in rows:
+        if not isinstance(row, dict) or row.get("session_id") != session_id:
+            continue
+        title = row.get("title")
+        return title.strip() or None if isinstance(title, str) else None
+    return None
+
+
 async def _event_report(request: web.Request) -> web.Response:
     """Relay one App runtime event to the console (T2 uplink, 阶段 D).
 
@@ -736,6 +763,12 @@ async def _event_report(request: web.Request) -> web.Response:
         "seq": body.get("seq"),
         "ts": body.get("ts"),
     }
+    # Ride-along title projection (标题同步 via 总线): the runner envelope stays
+    # stateless (D3); the Node, which can reach the transcript, attaches the
+    # current SDK display title for the console to land next to the unread mark.
+    auto_title = await _run_end_title(request, session_id)
+    if auto_title is not None:
+        payload["auto_title"] = auto_title
     try:
         status, relayed = await client.execute_event_report(payload)
     except ToolCallRelayError as error:

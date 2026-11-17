@@ -317,6 +317,50 @@ def test_bump_activity_never_touches_archived_rows(sqlite_session_factory):
     assert catalog.get(_scope(), "s1").status == AgentSessionStatus.ARCHIVED
 
 
+def test_sync_auto_title_updates_title_without_moving_activity(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1", now=_T0)
+
+    catalog.sync_auto_title(_scope(), "s1", "SDK summary")
+
+    row = catalog.get(_scope(), "s1")
+    assert row.title == "SDK summary"
+    assert row.last_activity_at == _T0
+
+
+def test_sync_auto_title_does_not_overwrite_custom_title(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1")
+    catalog.update_cas(
+        _scope(), "s1", 1, principal=_principal(), now=_T0,
+        changes={"custom_title": "我的标题", "effective_title": "我的标题", "normalized_effective_title": "我的标题"},
+    )
+
+    catalog.sync_auto_title(_scope(), "s1", "SDK summary")
+
+    assert catalog.get(_scope(), "s1").title == "我的标题"
+
+
+def test_sync_auto_title_is_idempotent(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1")
+
+    first = catalog.sync_auto_title(_scope(), "s1", "SDK summary")
+    second = catalog.sync_auto_title(_scope(), "s1", "SDK summary")
+
+    assert first is not None
+    assert second is None
+    assert catalog.get(_scope(), "s1").title == "SDK summary"
+
+
+def test_sync_auto_title_never_touches_archived_rows(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1", now=_T0 - timedelta(minutes=10))
+    catalog.update_cas(_scope(), "s1", 1, principal=_principal(), now=_T0, changes={"lifecycle": "archived"})
+
+    assert catalog.sync_auto_title(_scope(), "s1", "new") is None
+
+
 def test_mark_unread_flips_unread_without_bumping_revision(sqlite_session_factory):
     catalog = _catalog(sqlite_session_factory)
     _seed(catalog, "s1")
