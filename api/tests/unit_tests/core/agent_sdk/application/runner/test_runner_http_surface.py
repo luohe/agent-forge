@@ -380,14 +380,22 @@ def test_events_channel_streams_full_session_until_close() -> None:
 # --- app-events (阶段 C: app-scoped invalidation SSE) -------------------------
 
 
-async def _read_sse_line(resp) -> str:
-    """Read the next non-empty SSE line (``data: ...`` or ``: ping``)."""
-    async for raw in resp.content:
-        for line in raw.decode().splitlines():
-            line = line.strip()
-            if line:
-                return line
-    raise AssertionError("stream closed before any SSE line")
+async def _read_sse_line(resp, *, timeout: float = 1.0) -> str:
+    """Read the next non-empty SSE line (``data: ...`` or ``: ping``).
+
+    Bounded by ``asyncio.wait_for`` so a heartbeat/push regression fails fast
+    instead of hanging the test until pytest's global timeout.
+    """
+
+    async def _read() -> str:
+        async for raw in resp.content:
+            for line in raw.decode().splitlines():
+                line = line.strip()
+                if line:
+                    return line
+        raise AssertionError("stream closed before any SSE line")
+
+    return await asyncio.wait_for(_read(), timeout=timeout)
 
 
 def test_app_events_delivers_invalidation_envelope_without_state_and_requires_token() -> None:
