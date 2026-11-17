@@ -12,6 +12,7 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
+import pytest
 from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -267,10 +268,17 @@ class FakeToolCaller:
         self._raises = raises
         self._error_type = ToolCallRelayError
         self.calls: list[dict] = []
+        self.event_reports: list[dict] = []
         self.warmups: list[str] = []
 
     async def execute(self, payload: dict):
         self.calls.append(payload)
+        if self._raises:
+            raise self._error_type("control plane unreachable")
+        return self._status, self._body
+
+    async def execute_event_report(self, payload: dict):
+        self.event_reports.append(payload)
         if self._raises:
             raise self._error_type("control plane unreachable")
         return self._status, self._body
@@ -2725,3 +2733,167 @@ def test_events_still_streams_when_warmup_client_absent(tmp_path) -> None:
             await client.close()
 
     asyncio.run(scenario())
+
+
+# --- internal/event-report (T2 uplink, 阶段 D) --------------------------------
+
+
+_EVENT_REPORT_BODY = {
+    "v": 1,
+    "type": "session_run_state_changed",
+    "app_id": "app-1",
+    "tenant_id": "tenant-1",
+    "role": "preview",
+    "session_id": "s1",
+    "seq": 7,
+    "ts": "2026-11-17T00:00:00Z",
+    "instance_id": "instance-1",
+    "generation": 3,
+}
+
+
+def _event_report_scenario(tmp_path, tool_caller, request_json: dict, *, token: str | None = None):
+    """Drive ``internal/event-report`` against the node surface with a stub caller."""
+
+    async def scenario() -> tuple[int, dict]:
+        runner_tokens = RunnerTokenStore()
+        issued = runner_tokens.issue(_key(), "instance-1", 3)
+        app, manager, _ = _make_app(tmp_path, tool_caller=tool_caller, runner_tokens=runner_tokens)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": f"Bearer {token if token is not None else issued}"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/roles/preview/internal/event-report", json=request_json)
+            return response.status, await response.json()
+        finally:
+            await client.close()
+
+    return asyncio.run(scenario())
+
+
+def test_runner_token_path_includes_internal_event_report() -> None:
+    # Review H1: without this whitelist the Runner's AGENT_RUNNER_TOKEN first hop
+    # falls into control-plane auth and 401s.
+    from core.agent_sdk.node.http_surface import _runner_token_path
+
+    assert _runner_token_path("/nodes/apps/app-1/roles/preview/internal/event-report") is True
+    assert _runner_token_path("/nodes/apps/app-1/roles/preview/internal/completions") is True
+    assert _runner_token_path("/nodes/apps/app-1/roles/preview/internal/tool-call") is True
+    assert _runner_token_path("/nodes/apps/app-1/roles/preview/sessions/s1/events") is False
+
+
+def test_event_report_relays_envelope_and_strips_runner_identity(tmp_path) -> None:
+    caller = FakeToolCaller(body={"completed": True})
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY))
+
+    assert status == 200
+    assert body == {"completed": True}
+    (payload,) = caller.event_reports
+    # instance_id/generation are consumed by auth and must not reach the console.
+    assert payload == {
+        "v": 1,
+        "type": "session_run_state_changed",
+        "app_id": "app-1",
+        "tenant_id": "tenant-1",
+        "role": "preview",
+        "session_id": "s1",
+        "seq": 7,
+        "ts": "2026-11-17T00:00:00Z",
+    }
+
+
+def test_event_report_relays_console_error_code_and_status_verbatim(tmp_path) -> None:
+    caller = FakeToolCaller(status=409, body={"type": "error", "error": {"type": "stale_runtime_instance"}})
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY))
+
+    assert status == 409
+    assert body == {"code": "stale_runtime_instance"}
+
+
+def test_event_report_is_unavailable_when_console_unreachable(tmp_path) -> None:
+    caller = FakeToolCaller(raises=True)
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY))
+
+    # 503 is retryable: the Runner's reporter owns the retry (contract §4.6/§6).
+    assert status == 503
+    assert body == {"code": "event_report_unavailable"}
+
+
+def test_event_report_is_unavailable_without_relay_client(tmp_path) -> None:
+    status, body = _event_report_scenario(tmp_path, None, dict(_EVENT_REPORT_BODY))
+
+    assert status == 503
+    assert body == {"code": "event_report_unavailable"}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"v": 2},
+        {"v": "1"},
+        {"type": ""},
+        {"type": 7},
+        {"app_id": ""},
+        {"role": "other"},
+        {"session_id": None},
+        {"session_id": 42},
+        {"tenant_id": 42},
+    ],
+)
+def test_event_report_rejects_invalid_envelope_before_relay(tmp_path, overrides) -> None:
+    caller = FakeToolCaller()
+
+    status, body = _event_report_scenario(tmp_path, caller, {**_EVENT_REPORT_BODY, **overrides})
+
+    assert status == 400
+    assert body == {"code": "invalid_event_report"}
+    assert caller.event_reports == []
+
+
+def test_event_report_rejects_stale_instance_without_relay(tmp_path) -> None:
+    # The runner-token store resolves (instance_id, generation); a stale
+    # generation must 409 before the handler ever reaches the console relay.
+    caller = FakeToolCaller()
+    runner_tokens = RunnerTokenStore()
+    # issue for a *different* generation than the body claims.
+    runner_tokens.issue(_key(), "instance-1", 5)
+
+    async def scenario() -> tuple[int, dict]:
+        app, manager, _ = _make_app(tmp_path, tool_caller=caller, runner_tokens=runner_tokens)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer wrong"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/event-report", json=dict(_EVENT_REPORT_BODY)
+            )
+            return response.status, await response.json()
+        finally:
+            await client.close()
+
+    status, body = asyncio.run(scenario())
+
+    assert status == 409
+    assert body == {"code": "stale_runtime_instance"}
+    assert caller.event_reports == []
+
+
+def test_event_report_rejects_control_plane_token_on_runner_path(tmp_path) -> None:
+    # The path is a runner-token path; a control-plane token must not pass.
+    caller = FakeToolCaller()
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY), token="control-secret")
+
+    assert status == 401
+    assert caller.event_reports == []

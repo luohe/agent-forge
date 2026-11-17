@@ -396,6 +396,43 @@ def test_end_t2_failure_still_emits_t1_and_retries_in_background() -> None:
     asyncio.run(run())
 
 
+def test_close_all_drains_pending_retry_tasks() -> None:
+    """P2 teardown drain: close_all() awaits an in-flight background T2 retry instead of leaking it."""
+
+    async def run() -> None:
+        retry_started = asyncio.Event()
+        gate = asyncio.Event()
+        retry_completed = asyncio.Event()
+
+        class GatedReporter:
+            async def report(self, event: AppRuntimeEvent, *, attempts: int | None = None) -> bool:
+                if attempts == 1:
+                    return False  # first attempt fails → a background retry is spawned
+                retry_started.set()
+                await gate.wait()
+                retry_completed.set()
+                return True
+
+        registry = _scoped_registry(GatedReporter())
+
+        await registry._emit_app_event("sess-1", None, is_end=True)
+        await retry_started.wait()  # the retry task is now blocked on ``gate``
+
+        close_task = asyncio.create_task(registry.close_all())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        # close_all() must wait for the in-flight retry, not return past it.
+        assert not close_task.done()
+
+        gate.set()
+        await close_task
+
+        assert retry_completed.is_set()
+        assert registry._retry_report_tasks == set()
+
+    asyncio.run(run())
+
+
 @pytest.fixture
 def spawn_kwargs_recorder(monkeypatch):
     spawned: list[dict] = []

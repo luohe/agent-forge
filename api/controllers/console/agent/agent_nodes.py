@@ -22,6 +22,7 @@ docs/action/需求开发/05-接口与数据契约/agent-node-db-decouple-api.md)
 
 from __future__ import annotations
 
+import logging
 import secrets
 from functools import wraps
 from typing import Any
@@ -34,6 +35,8 @@ from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
 from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
+from core.agent_sdk.application.session_management.contracts import SessionScope
+from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from fields.base import ResponseModel
@@ -43,7 +46,14 @@ from models import Account
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
 from services.agent_node_registration_service import register_node
-from services.agent_node_tool_call_service import NodeToolCallError, execute_node_tool_call
+from services.agent_node_tool_call_service import (
+    NodeToolCallError,
+    execute_node_tool_call,
+    resolve_tenant_id_from_app,
+)
+from services.agent_session_management_composition import build_agent_session_management_facade
+
+logger = logging.getLogger(__name__)
 
 ERROR_TYPE_FIELD = "type"
 ERROR_MESSAGE_FIELD = "message"
@@ -298,6 +308,95 @@ class AgentNodeToolCallApi(Resource):
         except NodeToolCallError as error:
             return _error_response(error.code, error.status)
         return (result, 200)
+
+
+_SESSION_RUN_STATE_CHANGED = "session_run_state_changed"
+
+
+class NodeEventReportPayloadValidator:
+    """Envelope guard for the relayed app-event landing; kept dependency-free.
+
+    The console never trusts ``tenant_id`` for ownership — it only accepts it as
+    a defensive comparison value (ADR「事件 Envelope」/ contract §4.5). ``seq``
+    and ``ts`` are pass-through observation fields and are not validated here.
+    """
+
+    @staticmethod
+    def parse(body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise ValueError("invalid_event_report")
+        if body.get("v") != 1:
+            raise ValueError("invalid_event_report")
+        event_type = body.get("type")
+        app_id = body.get("app_id")
+        role = body.get("role")
+        session_id = body.get("session_id")
+        if not isinstance(event_type, str) or not event_type:
+            raise ValueError("invalid_event_report")
+        if not isinstance(app_id, str) or not app_id or len(app_id) > 255:
+            raise ValueError("invalid_event_report")
+        if role not in {"preview", "published"}:
+            raise ValueError("invalid_event_report")
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("invalid_event_report")
+        tenant_id = body.get("tenant_id")
+        if tenant_id is not None and not isinstance(tenant_id, str):
+            raise ValueError("invalid_event_report")
+        return {
+            "type": event_type,
+            "app_id": app_id,
+            "tenant_id": tenant_id,
+            "role": role,
+            "session_id": session_id,
+        }
+
+
+@console_ns.route("/agent-nodes/event-report")
+class AgentNodeEventReportApi(Resource):
+    @console_ns.doc("report_agent_node_app_event")
+    @console_ns.doc(
+        description=(
+            "Node-relayed App runtime event landing (internal, CONTROL_TOKEN Bearer). "
+            "Tenant ownership is re-derived from the trusted apps row; the event's "
+            "tenant_id is only compared defensively (mismatch drops the event). "
+            "Applies an idempotent mark_unread to the target session."
+        )
+    )
+    @console_ns.response(200, "Event applied (idempotent mark_unread)")
+    @console_ns.response(400, "Invalid event envelope")
+    @console_ns.response(401, "Invalid control token")
+    @console_ns.response(409, "Stale runtime instance (unknown app / tenant mismatch)")
+    @node_control_token_required
+    def post(self):
+        """Apply one relayed App runtime event (idempotent unread flip)."""
+        try:
+            event = NodeEventReportPayloadValidator.parse(request.get_json(silent=True))
+        except ValueError as error:
+            return _error_response(str(error), 400)
+        if event["type"] != _SESSION_RUN_STATE_CHANGED:
+            # Unknown v1 type: no v1 consumer has a T2 state write for it (P3 adds
+            # per-type handlers), so acknowledge without a mutation.
+            return ({"completed": True}, 200)
+        with session_factory.create_session() as session:
+            resolved_tenant_id = resolve_tenant_id_from_app(session, event["app_id"])
+            if resolved_tenant_id is None:
+                return _error_response("stale_runtime_instance", 409)
+            if event["tenant_id"] is not None and event["tenant_id"] != resolved_tenant_id:
+                logger.warning(
+                    "app event dropped on tenant mismatch: app=%s event_tenant=%s resolved=%s session=%s",
+                    event["app_id"],
+                    event["tenant_id"],
+                    resolved_tenant_id,
+                    event["session_id"],
+                )
+                return _error_response("stale_runtime_instance", 409)
+        scope = SessionScope(
+            tenant_id=resolved_tenant_id,
+            app_id=event["app_id"],
+            runtime_role=RuntimeRole(event["role"]),
+        )
+        build_agent_session_management_facade().mark_unread_after_run(scope, event["session_id"])
+        return ({"completed": True}, 200)
 
 
 @console_ns.route("/agent-nodes/embedding-warmup")

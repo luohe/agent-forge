@@ -517,6 +517,11 @@ class SessionActor:
         await self._disconnect_sdk()
         for queue in list(self._subscribers):
             await queue.put(_EVENTS_DONE)
+        # Drain any detached app-event task so a run's end-flip T2 first attempt
+        # is neither lost nor leaked when the actor is reclaimed mid-settle (P2).
+        pending_app_events = list(self._app_event_tasks)
+        if pending_app_events:
+            await asyncio.gather(*pending_app_events, return_exceptions=True)
         logger.info("actor close: sid=%s done", self._session_id)
 
     async def close_if_idle(self) -> bool:

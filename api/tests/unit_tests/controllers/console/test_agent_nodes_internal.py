@@ -16,6 +16,7 @@ from flask import Flask
 from controllers.console.agent.agent_nodes import (
     AgentNodeBindingApi,
     AgentNodeEmbeddingWarmupApi,
+    AgentNodeEventReportApi,
     AgentNodeRegisterApi,
     AgentNodeToolCallApi,
     node_control_token_required,
@@ -559,3 +560,166 @@ def test_agent_node_list_returns_placement_views(app: Flask, placement_binding_s
     # internal_url must never leak to the operator surface
     assert "internal_url" not in body["nodes"][0]
     placement_binding_service.list_visible_nodes.assert_called_once_with("tenant-1")
+
+
+# ─────────────── Phase D: app event-report landing endpoint ───────────────
+
+
+@pytest.fixture
+def event_report_facade(monkeypatch) -> Mock:
+    facade = Mock()
+    monkeypatch.setattr(
+        "controllers.console.agent.agent_nodes.build_agent_session_management_facade",
+        Mock(return_value=facade),
+    )
+    return facade
+
+
+@pytest.fixture
+def resolve_tenant(monkeypatch, _session) -> Mock:
+    fn = Mock(return_value="tenant-1")
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.resolve_tenant_id_from_app", fn)
+    return fn
+
+
+def _event_report_request(app: Flask, payload=None, headers: dict | None = None):
+    return app.test_request_context(
+        "/agent-nodes/event-report",
+        method="POST",
+        json=payload,
+        headers=headers or {},
+    )
+
+
+_EVENT_REPORT_PAYLOAD = {
+    "v": 1,
+    "type": "session_run_state_changed",
+    "app_id": "app-1",
+    "tenant_id": "tenant-1",
+    "role": "preview",
+    "session_id": "s1",
+    "seq": 7,
+    "ts": "2026-11-17T00:00:00Z",
+}
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_applies_mark_unread_with_resolved_tenant(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock
+) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, dict(_EVENT_REPORT_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert body == {"completed": True}
+    scope, session_id = event_report_facade.mark_unread_after_run.call_args.args
+    assert session_id == "s1"
+    assert scope.tenant_id == "tenant-1"
+    assert scope.app_id == "app-1"
+    assert scope.runtime_role == RuntimeRole.PREVIEW
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_resolves_tenant_when_event_tenant_missing(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock
+) -> None:
+    payload = {key: value for key, value in _EVENT_REPORT_PAYLOAD.items() if key != "tenant_id"}
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert body == {"completed": True}
+    scope, session_id = event_report_facade.mark_unread_after_run.call_args.args
+    assert scope.tenant_id == "tenant-1"
+    assert session_id == "s1"
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_maps_resolve_miss_to_409(app: Flask, event_report_facade: Mock, resolve_tenant: Mock) -> None:
+    resolve_tenant.return_value = None
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, dict(_EVENT_REPORT_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 409
+    assert body["error"]["type"] == "stale_runtime_instance"
+    event_report_facade.mark_unread_after_run.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_drops_on_tenant_mismatch(app: Flask, event_report_facade: Mock, resolve_tenant: Mock) -> None:
+    resolve_tenant.return_value = "tenant-2"  # event claims tenant-1 → mismatch
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, dict(_EVENT_REPORT_PAYLOAD), headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 409
+    assert body["error"]["type"] == "stale_runtime_instance"
+    event_report_facade.mark_unread_after_run.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_ignores_unknown_type(app: Flask, event_report_facade: Mock, resolve_tenant: Mock) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(
+        app, {**_EVENT_REPORT_PAYLOAD, "type": "pending_interaction_changed"}, headers=_auth_headers()
+    ):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert body == {"completed": True}
+    resolve_tenant.assert_not_called()
+    event_report_facade.mark_unread_after_run.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_requires_auth(app: Flask, event_report_facade: Mock) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, dict(_EVENT_REPORT_PAYLOAD)):
+        _, status = api.post()
+
+    assert status == 401
+    event_report_facade.mark_unread_after_run.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+def test_event_report_rejects_non_dict_body(app: Flask, event_report_facade: Mock, resolve_tenant: Mock) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, None, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 400
+    assert body["error"]["type"] == "invalid_event_report"
+    resolve_tenant.assert_not_called()
+    event_report_facade.mark_unread_after_run.assert_not_called()
+
+
+@pytest.mark.usefixtures("_token")
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"v": 2},
+        {"v": "1"},
+        {"type": ""},
+        {"type": 7},
+        {"app_id": ""},
+        {"app_id": 42},
+        {"role": "other"},
+        {"session_id": None},
+        {"session_id": 42},
+        {"tenant_id": 42},
+    ],
+)
+def test_event_report_rejects_invalid_envelope(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock, overrides: dict
+) -> None:
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, {**_EVENT_REPORT_PAYLOAD, **overrides}, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 400
+    assert body["error"]["type"] == "invalid_event_report"
+    resolve_tenant.assert_not_called()
+    event_report_facade.mark_unread_after_run.assert_not_called()

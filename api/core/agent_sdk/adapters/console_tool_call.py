@@ -51,6 +51,7 @@ class ConsoleToolCallClient:
         base = control_plane_url.rstrip("/") + "/console/api/agent-nodes"
         self._tool_calls_url = f"{base}/tool-calls"
         self._warmup_url = f"{base}/embedding-warmup"
+        self._event_report_url = f"{base}/event-report"
         self._headers = {"Authorization": f"Bearer {control_token}"}
         self._client = client or httpx.Client(
             trust_env=False,
@@ -71,6 +72,11 @@ class ConsoleToolCallClient:
         """POST one tool call; return ``(status, parsed_body)`` verbatim for relaying."""
         async with self._semaphore:
             return await asyncio.to_thread(self._post_json, self._tool_calls_url, payload)
+
+    async def execute_event_report(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """POST one App runtime event (T2 uplink); return ``(status, parsed_body)`` verbatim."""
+        async with self._semaphore:
+            return await asyncio.to_thread(self._post_json, self._event_report_url, payload)
 
     def _post_json(self, url: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         try:

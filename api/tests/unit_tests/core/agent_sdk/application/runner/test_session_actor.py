@@ -2351,3 +2351,38 @@ def test_no_emitter_degrades_to_noop() -> None:
         assert h.actor._app_event_tasks == set()
 
     asyncio.run(run())
+
+
+def test_close_drains_pending_app_event_tasks() -> None:
+    """P2 teardown drain: close() awaits a detached end-flip emitter instead of leaking it."""
+
+    async def run() -> None:
+        port = FakeRuntimePort()
+        started = asyncio.Event()
+        gate = asyncio.Event()
+        completed = asyncio.Event()
+
+        async def slow_emit(session_id: str, tenant_id: str | None, *, is_end: bool) -> None:
+            started.set()
+            await gate.wait()
+            completed.set()
+
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, app_event_emitter=slow_emit)
+        await actor.start()
+
+        actor._emit_run_state_change(None, is_end=True)
+        await started.wait()  # the emitter coroutine is now blocked on ``gate``
+
+        close_task = asyncio.create_task(actor.close())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        # close() must wait for the in-flight emitter, not return past it.
+        assert not close_task.done()
+
+        gate.set()
+        await close_task
+
+        assert completed.is_set()
+        assert actor._app_event_tasks == set()
+
+    asyncio.run(run())

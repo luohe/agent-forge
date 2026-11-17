@@ -71,6 +71,9 @@ class SessionRegistry:
         self._lock = asyncio.Lock()
         self._reclaim_event = asyncio.Event()
         self._reclaim_task: asyncio.Task[None] | None = None
+        # Detached T2 retry tasks (spawned by ``_emit_app_event`` after a failed
+        # first attempt) are tracked so ``close_all`` can drain them on teardown.
+        self._retry_report_tasks: set[asyncio.Task[None]] = set()
 
     @property
     def app_events(self) -> AppEventBus:
@@ -111,7 +114,9 @@ class SessionRegistry:
                 logger.exception("app event T2 first attempt failed sid=%s", session_id)
             if not delivered:
                 logger.warning("app event T2 first attempt failed sid=%s; retrying in background", session_id)
-                asyncio.create_task(self._retry_report(event))
+                task = asyncio.create_task(self._retry_report(event))
+                self._retry_report_tasks.add(task)
+                task.add_done_callback(self._retry_report_tasks.discard)
         self._app_events.emit(event)
 
     async def _retry_report(self, event: AppRuntimeEvent) -> None:
@@ -191,6 +196,10 @@ class SessionRegistry:
             self._actors.clear()
         for actor in actors:
             await actor.close()
+        # Drain any in-flight background T2 retry so shutdown does not leak it (P2).
+        pending_retries = list(self._retry_report_tasks)
+        if pending_retries:
+            await asyncio.gather(*pending_retries, return_exceptions=True)
 
     def notify_state_change(self) -> None:
         """Wake the reclaim scheduler so it recomputes the nearest deadline.

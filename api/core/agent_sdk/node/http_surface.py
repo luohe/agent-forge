@@ -130,6 +130,7 @@ class _ToolCallerLike(Protocol):
     """Phase 3.2 console relay for container tool calls and session-open warmup."""
 
     async def execute(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+    async def execute_event_report(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
     async def trigger_embedding_warmup(self, app_id: str) -> None: ...
 
 
@@ -191,8 +192,12 @@ def _runner_tokens(app: web.Application) -> Any:
 
 
 def _runner_token_path(path: str) -> bool:
-    """Only the two container→Node outbound internal paths use runner-token auth."""
-    return path.endswith("/internal/completions") or path.endswith("/internal/tool-call")
+    """Only the container→Node outbound internal paths use runner-token auth."""
+    return (
+        path.endswith("/internal/completions")
+        or path.endswith("/internal/tool-call")
+        or path.endswith("/internal/event-report")
+    )
 
 
 @web.middleware
@@ -682,6 +687,64 @@ async def _tool_call(request: web.Request) -> web.Response:
     error = relayed.get("error")
     code = error.get("type") if isinstance(error, dict) else None
     return web.json_response({"code": code or "tool_call_failed"}, status=status)
+
+
+async def _event_report(request: web.Request) -> web.Response:
+    """Relay one App runtime event to the console (T2 uplink, 阶段 D).
+
+    The Node keeps no DB credentials and no retry: the Runner's reporter owns
+    retries (contract §4.6). The Node only re-validates the envelope (contract
+    §6), strips the runner-identity fields it already consumed for auth, forwards
+    the envelope to ``POST /console/api/agent-nodes/event-report``, and relays
+    the console's status + error code verbatim (no swallow, no retry).
+    """
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    event_type = body.get("type")
+    app_id = body.get("app_id")
+    role = body.get("role")
+    session_id = body.get("session_id")
+    tenant_id = body.get("tenant_id")
+    if body.get("v") != 1 or not isinstance(event_type, str) or not event_type:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    if not isinstance(app_id, str) or not app_id or len(app_id) > 255:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    if role not in {"preview", "published"}:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    if not isinstance(session_id, str) or not session_id:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    if tenant_id is not None and not isinstance(tenant_id, str):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+
+    client = cast(_ToolCallerLike | None, request.app.get(_TOOL_CALLER_KEY))
+    if client is None:
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "event_report_unavailable"}), content_type="application/json"
+        )
+
+    payload: dict[str, Any] = {
+        "v": body["v"],
+        "type": event_type,
+        "app_id": app_id,
+        "tenant_id": tenant_id,
+        "role": role,
+        "session_id": session_id,
+        "seq": body.get("seq"),
+        "ts": body.get("ts"),
+    }
+    try:
+        status, relayed = await client.execute_event_report(payload)
+    except ToolCallRelayError as error:
+        logger.warning("event-report relay failed (%s/%s/%s): %s", app_id, role, session_id, error)
+        raise web.HTTPServiceUnavailable(
+            text=json.dumps({"code": "event_report_unavailable"}), content_type="application/json"
+        ) from error
+    if status == 200:
+        return web.json_response(relayed)
+    error = relayed.get("error")
+    code = error.get("type") if isinstance(error, dict) else None
+    return web.json_response({"code": code or "event_report_failed"}, status=status)
 
 
 async def _runs(request: web.Request) -> web.StreamResponse:
@@ -1595,6 +1658,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)
     app.router.add_post(f"{prefix}/internal/completions", _completion)
     app.router.add_post(f"{prefix}/internal/tool-call", _tool_call)
+    app.router.add_post(f"{prefix}/internal/event-report", _event_report)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
     app.router.add_get(f"{prefix}/app-events", _app_events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)

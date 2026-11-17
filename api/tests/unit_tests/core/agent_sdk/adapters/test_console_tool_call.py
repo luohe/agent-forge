@@ -103,3 +103,36 @@ def test_warmup_logs_but_survives_error_status() -> None:
         return httpx.Response(500, json={"type": "error"})
 
     asyncio.run(_client(handler).trigger_embedding_warmup("app-1"))
+
+
+def test_execute_event_report_posts_to_event_report_path_and_relays() -> None:
+    import json
+
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("Authorization")
+        seen["payload"] = json.loads(request.read())
+        return httpx.Response(200, json={"completed": True})
+
+    client = _client(handler)
+    status, body = asyncio.run(
+        client.execute_event_report({"v": 1, "type": "session_run_state_changed", "app_id": "app-1"})
+    )
+
+    assert status == 200
+    assert body == {"completed": True}
+    assert seen["url"] == "http://console:5001/console/api/agent-nodes/event-report"
+    assert seen["auth"] == "Bearer control-token-value"
+    assert seen["payload"] == {"v": 1, "type": "session_run_state_changed", "app_id": "app-1"}
+
+
+def test_execute_event_report_relays_error_status_and_body_unchanged() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"type": "error", "error": {"type": "stale_runtime_instance"}})
+
+    status, body = asyncio.run(_client(handler).execute_event_report({"app_id": "app-1"}))
+
+    assert status == 409
+    assert body["error"]["type"] == "stale_runtime_instance"
