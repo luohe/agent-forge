@@ -148,6 +148,18 @@ class RunnerProxy:
                 raise RunnerStartingError(key.app_id) from exc
             raise
 
+    async def open_app_events(self, key: RuntimeInstanceKey) -> RunnerEventStream:
+        """Open the Runner's app-scoped invalidation stream (阶段 C, contract §4.2)."""
+        base_url = await self._base_url(key)
+        try:
+            return await self._runtime_client(key).open_sse_get(base_url, "/app-events")
+        except Exception as exc:
+            import aiohttp
+
+            if isinstance(exc, aiohttp.ClientConnectionError):
+                raise RunnerStartingError(key.app_id) from exc
+            raise
+
     async def stream_events(self, key: RuntimeInstanceKey, session_id: str) -> AsyncIterator[bytes]:
         """Forward the Runner's session-level events SSE (GET) chunk-by-chunk."""
         stream = await self.open_events(key, session_id)

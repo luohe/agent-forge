@@ -8,6 +8,7 @@ policy lives here; the state machine owns Run semantics.
 Endpoints (contract §5):
 
 - ``GET  /health``                     liveness, no auth
+- ``GET  /app-events``                 app-scoped invalidation SSE (阶段 C)
 - ``POST /sessions/{id}/messages``     enqueue + stream this Run's SSE
 - ``POST /sessions/{id}/stop``         interrupt the active Run
 - ``GET  /sessions``                   list_sessions projection
@@ -35,6 +36,7 @@ Protocol, whose concrete implementation lives behind the adapter boundary.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
@@ -59,7 +61,7 @@ from core.agent_sdk.application.contracts import (
     SseEvent,
     StopCommand,
 )
-from core.agent_sdk.application.runner.app_event_bus import AppEventBus
+from core.agent_sdk.application.runner.app_event_bus import AppEventBus, AppRuntimeEvent
 from core.agent_sdk.application.runner.interaction_broker import (
     InteractionAlreadyResolvedError,
     InteractionNotFoundError,
@@ -262,6 +264,61 @@ async def _pump_all_events(response: web.StreamResponse, events: AsyncGenerator[
 
 async def _write_event(response: web.StreamResponse, event: SseEvent) -> None:
     payload = json.dumps(event.to_wire(), ensure_ascii=False)
+    await response.write(f"data: {payload}\n\n".encode())
+
+
+async def _get_app_events(request: web.Request) -> web.StreamResponse:
+    """App-scoped SSE: stream AppEventBus invalidation notifications until close.
+
+    Unlike the session-level ``_get_events``, this channel is app-scoped — the
+    subscription lives for the whole (app_id, role) Runner instance, so it must
+    survive session switches (the precise bug this feature fixes). Each
+    subscriber drains its own bounded queue and is unregistered on disconnect so
+    a dropped client never leaks a queue (contract §4.1).
+    """
+    registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    ping_interval: float = request.app[_PING_KEY]
+
+    response = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+    await response.prepare(request)
+
+    queue = registry.app_events.subscribe()
+    try:
+        await _pump_app_events(response, queue, ping_interval)
+    finally:
+        registry.app_events.unsubscribe(queue)
+    await response.write_eof()
+    return response
+
+
+async def _pump_app_events(
+    response: web.StreamResponse, queue: asyncio.Queue[AppRuntimeEvent], ping_interval: float
+) -> None:
+    """Drain one app-events queue, emitting a heartbeat comment while idle.
+
+    ``queue.get`` is bounded by ``wait_for`` so an idle stream still writes a
+    ``: ping`` comment periodically (the client needs it to detect a silent
+    drop); the bounded drop-oldest queue guarantees a stalled subscriber never
+    blocks the producer on the run-settle path.
+    """
+    while True:
+        try:
+            event = await asyncio.wait_for(queue.get(), timeout=ping_interval)
+        except TimeoutError:
+            await response.write(b": ping\n\n")
+            continue
+        await _write_app_event(response, event)
+
+
+async def _write_app_event(response: web.StreamResponse, event: AppRuntimeEvent) -> None:
+    payload = json.dumps(event.model_dump(mode="json"), ensure_ascii=False)
     await response.write(f"data: {payload}\n\n".encode())
 
 
@@ -477,6 +534,7 @@ def create_runner_app(
     app[_PING_KEY] = ping_interval
 
     app.router.add_get("/health", _health)
+    app.router.add_get("/app-events", _get_app_events)
     app.router.add_post("/sessions/{session_id}/messages", _post_messages)
     app.router.add_post("/sessions/{session_id}/runs", _post_run)
     app.router.add_get("/sessions/{session_id}/events", _get_events)

@@ -438,6 +438,69 @@ def test_events_close_propagates_to_gateway_subscription() -> None:
     assert source.closed is True
 
 
+def test_subscribe_app_events_relays_raw_frames_without_session_or_actor() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    gateway.subscribe_app_events.return_value = _FakeSubscription(
+        ['data: {"v":1,"type":"session_run_state_changed","app_id":"app-a"}\n\n']
+    )
+
+    subscription = facade.subscribe_app_events(_request())
+    frames = list(subscription)
+
+    assert frames == ['data: {"v":1,"type":"session_run_state_changed","app_id":"app-a"}\n\n']
+    # app-scoped channel: no session_id and no principal actor are forwarded — the
+    # stream must survive session switches (no ownership gating per session).
+    gateway.subscribe_app_events.assert_called_once_with(_instance().key)
+
+
+def test_subscribe_app_events_open_container_gone_heals_and_reports_initializing() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.subscribe_app_events.side_effect = RuntimeContainerGone("app-a")
+    instances.mark_unavailable.return_value = True
+
+    with pytest.raises(InstanceInitializing):
+        facade.subscribe_app_events(_request())
+
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_subscribe_app_events_mid_body_container_gone_heals_and_stops() -> None:
+    facade, _, _, instances, _, gateway = _facade(instance=_instance())
+    gateway.subscribe_app_events.return_value = _FakeSubscription(
+        ['data: {"v":1,"type":"session_run_state_changed"}\n\n'],
+        iter_error=RuntimeContainerGone("app-a"),
+    )
+    instances.mark_unavailable.return_value = True
+
+    frames = list(facade.subscribe_app_events(_request()))
+
+    assert frames == ['data: {"v":1,"type":"session_run_state_changed"}\n\n']
+    instances.mark_unavailable.assert_called_once_with(_instance())
+    instances.request_rebuild.assert_called_once_with(_identity())
+
+
+def test_subscribe_app_events_close_propagates_to_gateway_subscription() -> None:
+    facade, _, _, _, _, gateway = _facade(instance=_instance())
+    source = _FakeSubscription([])
+    gateway.subscribe_app_events.return_value = source
+
+    subscription = facade.subscribe_app_events(_request())
+    subscription.close()
+
+    assert source.closed is True
+
+
+def test_subscribe_app_events_missing_instance_requests_provision() -> None:
+    facade, _, _, instances, gateways, _ = _facade(instance=None)
+
+    with pytest.raises(InstanceInitializing):
+        facade.subscribe_app_events(_request())
+
+    instances.request_provision.assert_called_once_with(_identity())
+    gateways.for_node.assert_not_called()
+
+
 def test_execute_run_uses_published_runtime_and_records_takeover_after_start() -> None:
     facade, takeover, gateway = _facade_with_takeover()
     request = _request(RuntimeRole.PUBLISHED)

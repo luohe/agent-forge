@@ -240,6 +240,17 @@ class NodeSessionGateway:
         )
         return NodeEventSubscription(stream)
 
+    def subscribe_app_events(self, key: RuntimeInstanceKey) -> NodeAppEventSubscription:
+        """Open the Node app-events stream eagerly and hand back a raw relay.
+
+        Same eager-open contract as ``subscribe``: a ``RunnerContainerGone`` — or
+        any other open failure — is raised before the caller builds a streaming
+        HTTP response. The returned subscription yields whole SSE frames verbatim
+        (no parsing); ``close`` releases the upstream connection.
+        """
+        stream = _call_node(lambda: self._client.open_app_events(key))
+        return NodeAppEventSubscription(stream)
+
     def stop(self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str) -> dict[str, Any]:
         return _call_node(
             lambda: self._client.stop(key, target.session_id, run_id=target.run_id, client_message_id=client_message_id)
@@ -438,6 +449,44 @@ class NodeEventSubscription:
 
     def close(self) -> None:
         if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        self._stream.close()
+
+
+class NodeAppEventSubscription:
+    """An already-open Node app-events stream passed through as raw SSE frames.
+
+    Bytes are buffered and split on the SSE frame separator so a multi-byte UTF-8
+    character split across HTTP chunks is decoded intact. Each whole frame
+    (``data: ...`` or ``: ping``) is yielded verbatim — the Console relays it
+    without parsing (contract §5.1: two-level byte passthrough). A mid-body
+    ``RunnerContainerGone`` maps to the neutral fault. ``close`` releases the
+    upstream connection and is safe to call more than once.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._closed = False
+
+    def __iter__(self) -> Iterator[str]:
+        buffer = b""
+        try:
+            for chunk in self._stream:
+                buffer += chunk
+                frames = buffer.split(b"\n\n")
+                buffer = frames.pop()
+                for frame in frames:
+                    yield frame.decode("utf-8") + "\n\n"
+            if buffer:
+                yield buffer.decode("utf-8") + "\n\n"
+        except RunnerContainerGone as error:
+            raise RuntimeContainerGone(str(error)) from error
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if self._closed:
             return
         self._closed = True
         self._stream.close()

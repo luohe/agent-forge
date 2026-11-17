@@ -357,6 +357,26 @@ class AgentSessionRuntimeFacade:
             on_terminal=self._activity_callback(identity, session_id),
         )
 
+    def subscribe_app_events(self, request: RuntimeRequest) -> RuntimeSubscription:
+        """App-scoped invalidation stream (T1 downlink), independent of any session.
+
+        The stream lives at the app level so it survives session switches — the
+        precise projection bug this channel fixes. Access is gated by the identity
+        resolver (the app must be visible to the principal); no per-session
+        ownership check applies. Raw SSE frames are relayed unparsed.
+        """
+        identity = self._resolver.resolve(request)
+        instance = self._require_instance(identity)
+        try:
+            source = self._gateway(instance).subscribe_app_events(instance.key)
+        except RuntimeContainerGone:
+            self._heal_container(identity, instance)
+            raise InstanceInitializing("runtime container is being rebuilt") from None
+        return RuntimeSubscription(
+            source,
+            on_container_gone=lambda: self._heal_container(identity, instance),
+        )
+
     def stop(self, request: RuntimeRequest, target: StopTarget, *, client_message_id: str) -> CommandAck:
         identity = self._resolver.resolve(request)
         self._ownership.require(identity, request.principal, target.session_id)

@@ -86,11 +86,13 @@ class FakeRunnerProxy:
         self.messages_calls: list[tuple[str, str]] = []
         self.inject_calls: list[tuple[str, str, dict]] = []
         self.events_calls: list[tuple[str, str]] = []
+        self.app_events_calls: list[object] = []
         self.resolve_calls: list[tuple] = []
         self.resolve_raises: BaseException | None = None
         self.permission_mode_calls: list[tuple] = []
         self.model_calls: list[tuple] = []
         self.event_stream: _FakeEventStream | None = None
+        self.app_event_stream: _FakeEventStream | None = None
         self.drain_calls: list[tuple[str, float]] = []
         self._order_log = order_log
         self.drain_raises: BaseException | None = None
@@ -117,6 +119,18 @@ class FakeRunnerProxy:
             ]
         )
         return self.event_stream
+
+    async def open_app_events(self, key):
+        self.app_events_calls.append(key)
+        self.app_event_stream = _FakeEventStream(
+            [
+                b'data: {"v":1,"type":"session_run_state_changed","app_id":"app-1",'
+                b'"role":"preview","session_id":"s1","seq":1}\n\n',
+                b'data: {"v":1,"type":"session_run_state_changed","app_id":"app-1",'
+                b'"role":"preview","session_id":"s1","seq":2}\n\n',
+            ]
+        )
+        return self.app_event_stream
 
     async def stream_events(self, key, session_id):
         stream = await self.open_events(key, session_id)
@@ -1184,6 +1198,35 @@ def test_events_streams_sse_passthrough_without_finalizing_attachment_claims(tmp
             assert proxy.events_calls == [(RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW), "s1")]
             assert proxy.event_stream is not None
             assert proxy.event_stream.closed is True
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_app_events_streams_sse_passthrough_without_session_relay_accounting(tmp_path) -> None:
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        app, _, proxy = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.get("/nodes/apps/app-1/roles/preview/app-events")
+            assert r.headers["content-type"].startswith("text/event-stream")
+            body = await r.text()
+            # byte passthrough: frames relayed verbatim, never parsed into runtime items
+            assert '"type":"session_run_state_changed"' in body
+            assert '"app_id":"app-1"' in body
+            assert proxy.app_events_calls == [RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)]
+            assert proxy.app_event_stream is not None
+            assert proxy.app_event_stream.closed is True
+            # app-scoped channel: no per-session relay/actor accounting (contract §4.2)
+            assert app[http_surface._SESSION_EVENT_RELAYS_KEY] == {}
+            assert app[http_surface._SESSION_ACTOR_KEY] == {}
         finally:
             await client.close()
 

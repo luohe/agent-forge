@@ -24,6 +24,7 @@ from controllers.console.agent.error import (
     MessageTooLargeHTTPError,
 )
 from controllers.console.agent.preview_sessions import (
+    PreviewAppEventsApi,
     PreviewAttachmentUploadApi,
     PreviewSessionDetailApi,
     PreviewSessionEventsApi,
@@ -95,6 +96,7 @@ def test_preview_routes_registered() -> None:
         "/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/messages"
     }
     assert _urls_for(PreviewSessionEventsApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/events"}
+    assert _urls_for(PreviewAppEventsApi) == {"/agent/<uuid:agent_id>/preview/app-events"}
     assert _urls_for(PreviewSessionStopApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/stop"}
     assert _urls_for(PreviewSessionDetailApi) == {"/agent/<uuid:agent_id>/preview/sessions/<string:session_id>"}
 
@@ -361,6 +363,45 @@ def test_events_close_subscription_on_client_disconnect(app: Flask, monkeypatch)
         stream.close()
 
     assert subscription.closed is True
+
+
+def test_app_events_relay_raw_frames_verbatim_without_session(app: Flask, monkeypatch) -> None:
+    facade = _facade(monkeypatch)
+    subscription = _FakeSubscription(
+        [
+            'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n',
+            ": ping\n\n",
+        ]
+    )
+    facade.subscribe_app_events.return_value = subscription
+    api = PreviewAppEventsApi()
+
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/app-events", method="GET"):
+        response = unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID)
+        body = "".join(chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in response.response)
+
+    assert response.headers["Content-Type"].startswith("text/event-stream")
+    # two-level byte passthrough: the Envelope is yielded verbatim (``type`` not
+    # ``event``, original key order) and the ping comment is preserved.
+    assert body == (
+        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n'
+        ": ping\n\n"
+    )
+    # app-scoped: subscribe_app_events takes only the runtime request, never a
+    # session_id — the stream survives session switches.
+    facade.subscribe_app_events.assert_called_once()
+    facade.subscribe_events.assert_not_called()
+    assert subscription.closed is True
+
+
+def test_app_events_preflight_faults_before_response(app: Flask, monkeypatch) -> None:
+    facade = _facade(monkeypatch)
+    facade.subscribe_app_events.side_effect = InstanceInitializing("starting")
+    api = PreviewAppEventsApi()
+
+    with app.test_request_context(f"/agent/{AGENT_ID}/preview/app-events", method="GET"):
+        with pytest.raises(AppInstanceInitializingHTTPError):
+            unwrap(api.get)(api, current_user=_user(), agent_id=AGENT_ID)
 
 
 @pytest.mark.parametrize(

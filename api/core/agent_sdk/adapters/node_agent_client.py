@@ -92,6 +92,10 @@ class NodeAgentClient:
             ),
         )
 
+    def open_app_events(self, key: RuntimeInstanceKey) -> _EventStream:
+        """Open the Node's app-scoped invalidation stream (阶段 C, contract §4.2)."""
+        return cast(_EventStream, self._transport.open_get_stream(self._url(key, "/app-events")))
+
     @staticmethod
     def _maybe_sniff(chunk: bytes, on_sdk_session_id: Callable[[str], None]) -> bool:
         try:

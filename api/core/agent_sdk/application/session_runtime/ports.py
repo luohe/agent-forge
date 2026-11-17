@@ -51,6 +51,17 @@ class EventSubscription(Protocol):
     def close(self) -> None: ...
 
 
+class AppEventSubscription(Protocol):
+    """An already-open app-scoped invalidation stream (raw SSE frames, no parsing).
+
+    Yields whole ``data: ...\\n\\n`` / ``: ping\\n\\n`` frames verbatim — the
+    Console relays them as a two-level byte passthrough (contract §5.1).
+    """
+
+    def __iter__(self) -> Iterator[str]: ...
+    def close(self) -> None: ...
+
+
 class RunExecution(EventSubscription, Protocol):
     """An atomic Run with its synchronously assigned identity and finite event stream."""
 
@@ -79,6 +90,7 @@ class SessionGateway(Protocol):
         actor_type: str | None = None,
         actor_id: str | None = None,
     ) -> EventSubscription: ...
+    def subscribe_app_events(self, key: RuntimeInstanceKey) -> AppEventSubscription: ...
     def stop(
         self, key: RuntimeInstanceKey, target: StopTarget, *, client_message_id: str
     ) -> CommandAck | dict[str, Any]: ...

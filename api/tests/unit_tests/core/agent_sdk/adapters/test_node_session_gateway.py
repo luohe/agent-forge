@@ -49,11 +49,14 @@ class FakeNodeClient:
         *,
         open_error: Exception | None = None,
         iter_error: Exception | None = None,
+        app_sse_chunks: list[bytes] | None = None,
     ) -> None:
         self._open_error = open_error
         self.opened_event_actor: tuple[str | None, str | None] | None = None
         self.event_stream = _FakeEventStream(sse_chunks or [], on_iter_error=iter_error)
         self.event_stream.run_id = "run-a"
+        self.app_event_stream = _FakeEventStream(app_sse_chunks or [], on_iter_error=iter_error)
+        self.opened_app_events: list[RuntimeInstanceKey] = []
         self.open_run = Mock(side_effect=self._open_run)
         self.inject_message = Mock(return_value={"accepted": True, "run_id": "run-a"})
         self.stop = Mock(return_value={"accepted": True})
@@ -89,6 +92,12 @@ class FakeNodeClient:
         if self._open_error is not None:
             raise self._open_error
         return self.event_stream
+
+    def open_app_events(self, key: RuntimeInstanceKey) -> _FakeEventStream:
+        self.opened_app_events.append(key)
+        if self._open_error is not None:
+            raise self._open_error
+        return self.app_event_stream
 
     def get_attachment_content(
         self,
@@ -469,6 +478,44 @@ def test_subscribe_close_propagates_to_upstream_stream() -> None:
     subscription = NodeSessionGateway(client).subscribe(_key(), "session-a")
     subscription.close()
     assert client.event_stream.closed is True
+
+
+def test_subscribe_app_events_yields_raw_frames_verbatim_without_parsing() -> None:
+    client = FakeNodeClient(
+        app_sse_chunks=[
+            b'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a",'
+            b'"role":"preview","session_id":"session-a","seq":1}\n\n',
+            b": ping\n\n",
+        ]
+    )
+    subscription = NodeSessionGateway(client).subscribe_app_events(_key())
+    frames = list(subscription)
+    # two-level byte passthrough: the Envelope (``type``, not ``event``) must NOT
+    # be parsed into RuntimeStreamItems — each whole frame is yielded verbatim.
+    assert frames == [
+        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a",'
+        '"role":"preview","session_id":"session-a","seq":1}\n\n',
+        ": ping\n\n",
+    ]
+    assert client.opened_app_events == [_key()]
+    assert client.app_event_stream.closed is True
+
+
+def test_subscribe_app_events_open_failure_maps_to_runtime_fault() -> None:
+    client = FakeNodeClient(open_error=RunnerContainerGone("app-a"))
+    with pytest.raises(RuntimeContainerGone):
+        NodeSessionGateway(client).subscribe_app_events(_key())
+
+
+def test_subscribe_app_events_mid_body_failure_maps_and_closes_stream() -> None:
+    client = FakeNodeClient(
+        app_sse_chunks=[b'data: {"v":1,"type":"session_run_state_changed"}\n\n'],
+        iter_error=RunnerContainerGone("app-a"),
+    )
+    subscription = NodeSessionGateway(client).subscribe_app_events(_key())
+    with pytest.raises(RuntimeContainerGone):
+        list(subscription)
+    assert client.app_event_stream.closed is True
 
 
 @pytest.mark.parametrize("operation", ["send", "subscribe_open", "stop", "list_sessions", "history"])

@@ -432,6 +432,27 @@ class PublishedSessionEventsApi(WebApiResource):
         return response
 
 
+@web_ns.route("/agent/app-events")
+class PublishedAppEventsApi(WebApiResource):
+    @web_ns.doc(produces=["text/event-stream"])
+    @web_ns.response(200, "Published app event stream", web_ns.models[EventStreamResponse.__name__])
+    def get(self, app_model: App, end_user: EndUser):
+        events = _translate_runtime_fault(
+            lambda: build_runtime_facade().subscribe_app_events(_published_request(app_model, end_user))
+        )
+
+        def _stream() -> Iterator[str]:
+            try:
+                yield from events
+            finally:
+                events.close()
+
+        response = Response(stream_with_context(_stream()), mimetype="text/event-stream")
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["X-Accel-Buffering"] = "no"
+        return response
+
+
 @web_ns.route("/agent/sessions/<string:session_id>/stop")
 class PublishedSessionStopApi(WebApiResource):
     @web_ns.expect(web_ns.models[PublishedStopPayload.__name__])

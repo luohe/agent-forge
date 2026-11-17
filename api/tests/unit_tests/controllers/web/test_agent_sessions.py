@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from controllers.web import web_ns
 from controllers.web.agent_sessions import (
+    PublishedAppEventsApi,
     PublishedAttachmentUploadApi,
     PublishedSessionDetailApi,
     PublishedSessionEventsApi,
@@ -50,6 +51,18 @@ def _service(monkeypatch) -> Mock:
     return service
 
 
+class _FakeSubscription:
+    def __init__(self, items: list) -> None:
+        self._items = items
+        self.closed = False
+
+    def __iter__(self):
+        yield from self._items
+
+    def close(self) -> None:
+        self.closed = True
+
+
 def test_published_transport_is_registered_on_expected_paths() -> None:
     # Phase 2 attaches the published transport. Each API class must be reachable at
     # its canonical /agent/sessions path (no collision with conversation/message).
@@ -59,6 +72,7 @@ def test_published_transport_is_registered_on_expected_paths() -> None:
     assert routes[PublishedSessionDetailApi] == ("/agent/sessions/<string:session_id>",)
     assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<string:session_id>/messages",)
     assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<string:session_id>/events",)
+    assert routes[PublishedAppEventsApi] == ("/agent/app-events",)
     assert routes[PublishedSessionStopApi] == ("/agent/sessions/<string:session_id>/stop",)
 
 
@@ -313,3 +327,33 @@ def test_unsupported_attachment_maps_to_422(app: Flask, monkeypatch) -> None:
     ):
         with pytest.raises(UnsupportedAttachmentHTTPError):
             api.post(_app(), _end_user(), SESSION_ID)
+
+
+def test_app_events_relay_raw_frames_verbatim_without_session(app: Flask, monkeypatch) -> None:
+    facade = Mock()
+    monkeypatch.setattr("controllers.web.agent_sessions.build_runtime_facade", Mock(return_value=facade))
+    subscription = _FakeSubscription(
+        [
+            'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n',
+            ": ping\n\n",
+        ]
+    )
+    facade.subscribe_app_events.return_value = subscription
+    api = PublishedAppEventsApi()
+
+    with app.test_request_context("/api/agent/app-events", method="GET"):
+        response = api.get(_app(), _end_user())
+        body = "".join(chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in response.response)
+
+    assert response.headers["Content-Type"].startswith("text/event-stream")
+    # two-level byte passthrough: the Envelope is yielded verbatim (``type`` not
+    # ``event``, original key order) and the ping comment is preserved.
+    assert body == (
+        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n'
+        ": ping\n\n"
+    )
+    # app-scoped: subscribe_app_events takes only the published request, never a
+    # session_id — the stream survives session switches.
+    facade.subscribe_app_events.assert_called_once()
+    facade.subscribe_events.assert_not_called()
+    assert subscription.closed is True

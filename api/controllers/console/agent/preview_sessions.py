@@ -372,6 +372,29 @@ class PreviewSessionEventsApi(Resource):
         return _sse_response(_stream)
 
 
+@console_ns.route("/agent/<uuid:agent_id>/preview/app-events")
+class PreviewAppEventsApi(Resource):
+    @console_ns.doc(produces=["text/event-stream"])
+    @console_ns.response(200, "Preview app event stream", console_ns.models[EventStreamResponse.__name__])
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, agent_id: UUID):
+        runtime_request = _runtime_request(current_user, agent_id)
+        facade = build_runtime_facade()
+
+        subscription = _translate_runtime_fault(lambda: facade.subscribe_app_events(runtime_request))
+
+        def _stream() -> Iterator[str]:
+            try:
+                yield from subscription
+            finally:
+                subscription.close()
+
+        return _sse_response(_stream)
+
+
 @console_ns.route("/agent/<uuid:agent_id>/preview/sessions/<string:session_id>/stop")
 class PreviewSessionStopApi(Resource):
     @console_ns.expect(console_ns.models[PreviewStopPayload.__name__])

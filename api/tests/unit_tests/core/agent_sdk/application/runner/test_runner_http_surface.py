@@ -18,6 +18,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from core.agent_sdk.application.attachments.content import AttachmentContent
 from core.agent_sdk.application.contracts import SseEvent
+from core.agent_sdk.application.runner.app_event_bus import AppRuntimeEvent, InProcessAppEventBus
 from core.agent_sdk.application.runner.http_surface import SessionReader, create_runner_app
 
 TOKEN = "test-bearer-token"
@@ -114,6 +115,7 @@ class FakeRegistry:
         self.actors: dict[str, FakeActor] = {}
         self.drain_calls: list[float] = []
         self.drained_count = 0
+        self.app_events = InProcessAppEventBus()
 
     async def get_or_create(self, session_id: str) -> FakeActor:
         actor = self.actors.get(session_id)
@@ -371,6 +373,92 @@ def test_events_channel_streams_full_session_until_close() -> None:
             assert answers == "Hello"
         finally:
             await client.close()
+
+    asyncio.run(run())
+
+
+# --- app-events (阶段 C: app-scoped invalidation SSE) -------------------------
+
+
+async def _read_sse_line(resp) -> str:
+    """Read the next non-empty SSE line (``data: ...`` or ``: ping``)."""
+    async for raw in resp.content:
+        for line in raw.decode().splitlines():
+            line = line.strip()
+            if line:
+                return line
+    raise AssertionError("stream closed before any SSE line")
+
+
+def test_app_events_delivers_invalidation_envelope_without_state_and_requires_token() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            # missing token -> 401
+            r = await client.get("/app-events", headers={})
+            assert r.status == 401
+
+            r = await client.get("/app-events", headers=_auth())
+            assert r.headers["content-type"].startswith("text/event-stream")
+
+            # wait until the handler has subscribed before emitting
+            for _ in range(200):
+                if registry.app_events.subscriber_count == 1:
+                    break
+                await asyncio.sleep(0.01)
+            assert registry.app_events.subscriber_count == 1
+
+            registry.app_events.emit(
+                AppRuntimeEvent(
+                    type="session_run_state_changed",
+                    app_id="app-1",
+                    tenant_id="tenant-1",
+                    role="preview",
+                    session_id="s1",
+                    seq=registry.app_events.next_seq(),
+                )
+            )
+            line = await _read_sse_line(r)
+            assert line.startswith("data: ")
+            payload = json.loads(line[len("data: ") :])
+            assert payload["type"] == "session_run_state_changed"
+            assert payload["app_id"] == "app-1"
+            assert payload["session_id"] == "s1"
+            assert payload["seq"] == 1
+            # pure invalidation: no `state` field (D3)
+            assert "state" not in payload
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_app_events_heartbeats_while_idle_and_unsubscribes_on_disconnect() -> None:
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        client, registry = _make_client(loop)
+        await client.start_server()
+        try:
+            r = await client.get("/app-events", headers=_auth())
+            for _ in range(200):
+                if registry.app_events.subscriber_count == 1:
+                    break
+                await asyncio.sleep(0.01)
+            assert registry.app_events.subscriber_count == 1
+
+            # idle -> a ``: ping`` comment arrives (ping_interval=0.05)
+            line = await _read_sse_line(r)
+            assert line.startswith(": ping")
+        finally:
+            await client.close()
+            # disconnect tears the subscription down (no leaked queue)
+            for _ in range(200):
+                if registry.app_events.subscriber_count == 0:
+                    break
+                await asyncio.sleep(0.01)
+            assert registry.app_events.subscriber_count == 0
 
     asyncio.run(run())
 

@@ -95,6 +95,7 @@ class _ContainerManagerLike(Protocol):
 class _RunnerProxyLike(Protocol):
     async def open_run(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> RunnerEventStream: ...
     async def open_events(self, key: RuntimeInstanceKey, session_id: str) -> RunnerEventStream: ...
+    async def open_app_events(self, key: RuntimeInstanceKey) -> RunnerEventStream: ...
     async def inject_message(self, key: RuntimeInstanceKey, session_id: str, body: dict[str, Any]) -> Any: ...
     async def stop(
         self, key: RuntimeInstanceKey, session_id: str, *, run_id: str | None = None, client_message_id: str
@@ -754,6 +755,34 @@ async def _events(request: web.Request) -> web.StreamResponse:
         return response
     finally:
         _release_event_relay(request.app, key, session_id)
+
+
+async def _app_events(request: web.Request) -> web.StreamResponse:
+    """Relay the Runner's app-scoped invalidation stream byte-for-byte (阶段 C).
+
+    Unlike ``_events``, there is no per-session relay accounting: the channel is
+    app-scoped (no session ownership), so ``_acquire_event_actor`` /
+    ``_release_event_relay`` do not apply (contract §4.2).
+    """
+    key = _key(request)
+    try:
+        stream = await _proxy(request.app).open_app_events(key)
+    except RunnerStartingError:
+        return _runner_starting_response()
+    except RunnerNotReachableError:
+        return _container_gone_response()
+    response = web.StreamResponse(
+        status=200,
+        headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+    try:
+        await response.prepare(request)
+        async for chunk in stream:
+            await response.write(chunk)
+        await response.write_eof()
+    finally:
+        await stream.close()
+    return response
 
 
 async def _stop(request: web.Request) -> web.Response:
@@ -1567,6 +1596,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/internal/completions", _completion)
     app.router.add_post(f"{prefix}/internal/tool-call", _tool_call)
     app.router.add_get(f"{prefix}/sessions/{{session_id}}/events", _events)
+    app.router.add_get(f"{prefix}/app-events", _app_events)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/stop", _stop)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/interactions/{{request_id}}/resolve", _resolve_interaction)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runtime/permission-mode", _set_permission_mode)
