@@ -27,14 +27,14 @@ import {
 } from '@/service/agent-workspace-backup'
 import { formatFileSize } from '@/utils/format'
 import { useNodeApps } from '../hooks/use-node-apps'
-import { useBindAgentNode, useOfflineAgentNode } from '../hooks/use-node-mutations'
+import { useBindAgentNode, useUnbindAgentNode } from '../hooks/use-node-mutations'
 import { usePhysicalNodePool } from '../hooks/use-physical-node-pool'
 import { ConfirmDialog } from './confirm-dialog'
 
 const STEP_KEYS = [
   'migrate.stepBackup',
-  'migrate.stepOffline',
-  'migrate.stepOnline',
+  'migrate.stepUnbind',
+  'migrate.stepBind',
   'migrate.stepRestore',
 ] as const
 
@@ -47,13 +47,31 @@ export type MigrateWizardProps = {
 }
 
 /** 名下应用列表（第 1 步备份、第 4 步恢复共用，per-app 复用 useNodeApps）。 */
-function NodeAppsList({ apps, loading }: { apps: NodeAppItem[]; loading: boolean }) {
+function NodeAppsList({
+  apps,
+  loading,
+  error,
+}: {
+  apps: NodeAppItem[]
+  loading: boolean
+  error?: boolean
+}) {
   const { t } = useTranslation('agentNodes')
 
   if (loading) {
     return (
       <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
         {t(($) => $['migrate.appsLoading'])}
+      </p>
+    )
+  }
+  if (error) {
+    return (
+      <p
+        role="alert"
+        className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-destructive"
+      >
+        {t(($) => $['migrate.appsError'])}
       </p>
     )
   }
@@ -92,9 +110,15 @@ const backupResultStatusKey = (
   return 'backup.resultFailed'
 }
 
+/** 逐项备份失败的可结构化错误码 → 文案映射；无已知码时回退 error_message 原文。 */
+const backupResultErrorKey = (code?: string): 'backup.errorNotEnabled' | null =>
+  code === 'backup_not_enabled' ? 'backup.errorNotEnabled' : null
+
 function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
   const { t } = useTranslation('agentNodes')
   const statusKey = backupResultStatusKey(item)
+  const isFailed = statusKey === 'backup.resultFailed'
+  const errorKey = isFailed ? backupResultErrorKey(item.error_code) : null
   return (
     <li className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span className="truncate system-xs-medium text-text-primary">{item.app_id}</span>
@@ -116,6 +140,16 @@ function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
       {item.snapshot_key && typeof item.size_bytes === 'number' && (
         <span className="system-xs-regular text-text-tertiary">
           {formatFileSize(item.size_bytes)}
+        </span>
+      )}
+      {errorKey && (
+        <span className="basis-full system-xs-regular text-text-destructive">
+          {t(($) => $[errorKey])}
+        </span>
+      )}
+      {isFailed && !errorKey && item.error_message && (
+        <span className="basis-full system-xs-regular text-text-tertiary">
+          {item.error_message}
         </span>
       )}
     </li>
@@ -163,7 +197,7 @@ function AppRoleRestoreSection({
   role: WorkspaceBackupRuntimeRole
 }) {
   const { t } = useTranslation('agentNodes')
-  const { data, isPending } = useBackupSnapshots(nodeId, app.app_id, role)
+  const { data, isPending, isError } = useBackupSnapshots(nodeId, app.app_id, role)
   const restoreMutation = useRestoreWorkspaceBackup()
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -212,6 +246,11 @@ function AppRoleRestoreSection({
       {isPending && (
         <p className="system-xs-regular text-text-tertiary">
           {t(($) => $['backup.snapshotsLoading'])}
+        </p>
+      )}
+      {!isPending && isError && (
+        <p role="alert" className="system-xs-regular text-text-destructive">
+          {t(($) => $['backup.snapshotsError'])}
         </p>
       )}
       {!isPending && data && !data.enabled && (
@@ -293,14 +332,14 @@ function AppRoleRestoreSection({
 }
 
 /**
- * 换机四步向导（交互 §3.7，TRD §5）：[1 备份] → [2 下线] → [3 上线] → [4 恢复]。
+ * 换机四步向导（交互 §3.7，TRD §5）：[1 备份] → [2 解绑] → [3 绑定] → [4 恢复]。
  *
  * - 第 1 步（备份）：调节点级一键备份编排（POST /agent-nodes/mgmt/{node}/backup），
  *   逐 app×role 汇总展示；任一失败停在该步可重试，全部成功（或名下无应用）才能继续。
  * - 第 4 步（恢复）：逐个 app×role 列快照 + 单选恢复 + 二次确认 + loading，
  *   enabled=false 时呈现「未启用备份」。
- * - 下线 / 绑定两步真实调用 mutation：失败停在当前步、内联错误、可重试；
- *   成功才推进（源数据与绑定保留，无半迁移残留）。
+ * - 解绑 / 绑定两步真实调用 mutation：失败停在当前步、内联错误、可重试；
+ *   成功才推进（备份已在 OSS 兜底，解绑后绑定失败节点处于未绑定态、可回第 3 步重试）。
  * - 步骤指示器以序号 + 文字 + ✓ 区分当前/已完成步骤（交互 §8：不只靠颜色），
  *   不支持跨步跳转。
  * - 底部固定提示「attachments 不在快照范围，换机不保留」。
@@ -315,9 +354,9 @@ function AppRoleRestoreSection({
 export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
   const { t } = useTranslation('agentNodes')
   const { t: tCommon } = useTranslation('common')
-  const { data: appsData, isPending: appsPending } = useNodeApps(node.node_id)
+  const { data: appsData, isPending: appsPending, isError: appsError } = useNodeApps(node.node_id)
   const { data: poolData } = usePhysicalNodePool()
-  const offlineMutation = useOfflineAgentNode()
+  const unbindMutation = useUnbindAgentNode()
   const bindMutation = useBindAgentNode()
   const backupNode = useBackupNode()
 
@@ -332,10 +371,15 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
     physicalNodes.find((item) => item.physical_node_id === selectedPhysicalId) ?? null
   const canBind =
     !!selectedPhysical && selectedPhysical.internal_url !== null && !bindMutation.isPending
-  // 第 1 步推进条件：名下无应用（无物可备）或逐项全部成功（任一失败停在第 1 步）。
+  // 第 1 步推进条件：名下应用加载失败不得放行（否则「无应用」误判会绕过备份）；
+  // 名下无应用（无物可备）或逐项全部成功（任一失败停在第 1 步）。
   const backupAllSucceeded =
     backupResults !== null && backupResults.every((item) => !!item.snapshot_key && !item.error_code)
-  const canAdvanceFromBackup = apps.length === 0 ? !appsPending : backupAllSucceeded
+  const canAdvanceFromBackup = appsError
+    ? false
+    : apps.length === 0
+      ? !appsPending
+      : backupAllSucceeded
 
   const advance = (next: Step) => {
     setStepError(null)
@@ -359,9 +403,9 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
     })
   }
 
-  const handleOffline = () => {
+  const handleUnbind = () => {
     setStepError(null)
-    offlineMutation.mutate(node.node_id, {
+    unbindMutation.mutate(node.node_id, {
       onSuccess: () => advance(3),
       onError: (error) => {
         void (async () => {
@@ -369,7 +413,7 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
           setStepError(
             parsed?.code === 'node_not_bound'
               ? t(($) => $['runtime.errorNotBound'])
-              : t(($) => $['runtime.failedOffline']),
+              : t(($) => $['unbind.failed']),
           )
         })()
       },
@@ -467,14 +511,14 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
               <h4 className="system-sm-semibold text-text-secondary">
                 {t(($) => $['migrate.appsTitle'])}
               </h4>
-              <NodeAppsList apps={apps} loading={appsPending} />
+              <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
               <p className="system-sm-regular text-text-secondary">
                 {t(($) => $['migrate.backupHint'])}
               </p>
               <div>
                 <Button
                   loading={backupNode.isPending}
-                  disabled={appsPending || apps.length === 0 || backupNode.isPending}
+                  disabled={appsPending || appsError || apps.length === 0 || backupNode.isPending}
                   onClick={handleBackup}
                 >
                   {t(($) => $['migrate.backupAction'])}
@@ -500,7 +544,7 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
 
           {step === 2 && (
             <p className="system-sm-regular text-text-secondary">
-              {t(($) => $['migrate.offlineHint'])}
+              {t(($) => $['migrate.unbindHint'])}
             </p>
           )}
 
@@ -560,7 +604,7 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
               <h4 className="system-sm-semibold text-text-secondary">
                 {t(($) => $['migrate.appsTitle'])}
               </h4>
-              <NodeAppsList apps={apps} loading={appsPending} />
+              <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
               <p className="system-sm-regular text-text-secondary">
                 {t(($) => $['migrate.restoreHint'])}
               </p>
@@ -589,13 +633,17 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
           {step < 4 && (
             <Button
               onClick={onClose}
-              disabled={offlineMutation.isPending || bindMutation.isPending || backupNode.isPending}
+              disabled={unbindMutation.isPending || bindMutation.isPending || backupNode.isPending}
             >
               {tCommon(($) => $['operation.cancel'])}
             </Button>
           )}
           {step === 1 && (
-            <Button variant="primary" disabled={!canAdvanceFromBackup} onClick={() => advance(2)}>
+            <Button
+              variant="primary"
+              disabled={!canAdvanceFromBackup || backupNode.isPending}
+              onClick={() => advance(2)}
+            >
               {t(($) => $['migrate.backupContinue'])}
             </Button>
           )}
@@ -603,11 +651,11 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
             <Button
               variant="primary"
               tone="destructive"
-              loading={offlineMutation.isPending}
-              disabled={offlineMutation.isPending}
-              onClick={handleOffline}
+              loading={unbindMutation.isPending}
+              disabled={unbindMutation.isPending}
+              onClick={handleUnbind}
             >
-              {t(($) => $['migrate.offlineAction'])}
+              {t(($) => $['migrate.unbindAction'])}
             </Button>
           )}
           {step === 3 && (

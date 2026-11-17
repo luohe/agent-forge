@@ -736,7 +736,12 @@ class AgentNodeMgmtDeploymentOnApi(_NodeActionApi):
 
 # ─────────────── agent-workspace-backup (B2): 灾难备份管理面 ───────────────
 
-_BACKUP_DOC = " agent-workspace-backup; owner-only, same trust stack as node mgmt."
+# 跨租户边界（决策 ADR：agent-node-logical-binding-decisions / 备份继承节点管理信任模型）：
+# 备份三端点与节点管理共用 `workspace_owner_required`（OWNER-only），OWNER 是 first-time-setup
+# 平台级身份，本就授权跨 workspace 全量管理共享节点池。因此这里**不按租户过滤** app/node——
+# `Node.allowed_tenants` 只是投放/绑定时的提示，不是备份面的授权边界。服务层已校验 app↔node
+# 绑定与 snapshot key 前缀（跨 node/app/role 拒绝），无需再叠加「调用者租户 == app 租户」检查。
+_BACKUP_DOC = " agent-workspace-backup; owner-only, same trust stack as node mgmt (no per-tenant filter)."
 
 
 @console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps/<string:app_id>/<string:runtime_role>/backup/snapshots")

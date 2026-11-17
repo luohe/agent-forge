@@ -118,7 +118,7 @@ class WorkspaceBackupService:
         """Enabled switch + OSS credentials + bound logical node identity."""
         return bool(BackupConfig.from_env().enabled and self._self_config.logical_node_id and oss_credentials_present())
 
-    def _require_available(self) -> tuple[str, SnapshotOSS]:
+    async def _require_available(self) -> tuple[str, SnapshotOSS]:
         node_id = self._self_config.logical_node_id
         if not node_id:
             raise BackupNotAvailableError("node is not bound to a logical node id")
@@ -131,7 +131,9 @@ class WorkspaceBackupService:
                 raise BackupIOError("OSS storage construction previously failed")
             self._oss_attempted = True
             try:
-                self._oss = self._oss_factory()
+                # JDCloudOSSStorage construction pings the bucket (head_bucket) — a blocking
+                # network call that must never run on the node's event loop.
+                self._oss = await asyncio.to_thread(self._oss_factory)
             except Exception as error:
                 raise BackupIOError("failed to construct OSS storage") from error
         if self._oss is None:
@@ -153,7 +155,7 @@ class WorkspaceBackupService:
     # --- manual entry points (HTTP routes) ----------------------------------
 
     async def snapshot(self, *, app_id: str, role: str, app_root: str) -> SnapshotResult:
-        node_id, oss = self._require_available()
+        node_id, oss = await self._require_available()
         if not self._try_acquire(app_id, role):
             raise BackupInProgressError(f"snapshot already in flight for {app_id}/{role}")
         try:
@@ -189,7 +191,7 @@ class WorkspaceBackupService:
             self._release(app_id, role)
 
     async def restore(self, *, app_id: str, role: str, app_root: str, snapshot_key: str) -> list[str]:
-        node_id, oss = self._require_available()
+        node_id, oss = await self._require_available()
         restore_mod.validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
         if not self._try_acquire(app_id, role):
             raise RestoreInProgressError(f"restore already in flight for {app_id}/{role}")

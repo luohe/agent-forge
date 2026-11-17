@@ -11,27 +11,34 @@ import { MigrateWizard } from './migrate-wizard'
 
 const {
   mockApps,
+  mockAppsError,
   mockPool,
   mockSnapshots,
-  offlineMutate,
+  mockSnapshotsError,
+  unbindMutate,
   bindMutate,
   backupNodeMutate,
+  backupNodePending,
   restoreMutate,
   useNodeAppsMock,
 } = vi.hoisted(() => {
   const mockAppsState = { current: null as NodeAppItem[] | null }
   return {
     mockApps: mockAppsState,
+    mockAppsError: { current: false },
     mockPool: { current: [] as PhysicalNodeView[] },
     // key = `${appId}:${role}`
     mockSnapshots: { current: {} as Record<string, BackupSnapshotListResponse | undefined> },
-    offlineMutate: vi.fn(),
+    mockSnapshotsError: { current: false },
+    unbindMutate: vi.fn(),
     bindMutate: vi.fn(),
     backupNodeMutate: vi.fn(),
+    backupNodePending: { current: false },
     restoreMutate: vi.fn(),
     useNodeAppsMock: vi.fn((_nodeId: string | undefined) => ({
       data: mockAppsState.current ? { apps: mockAppsState.current } : undefined,
       isPending: false,
+      isError: mockAppsError.current,
     })),
   }
 })
@@ -45,7 +52,7 @@ vi.mock('../hooks/use-physical-node-pool', () => ({
 }))
 
 vi.mock('../hooks/use-node-mutations', () => ({
-  useOfflineAgentNode: () => ({ mutate: offlineMutate, isPending: false }),
+  useUnbindAgentNode: () => ({ mutate: unbindMutate, isPending: false }),
   useBindAgentNode: () => ({ mutate: bindMutate, isPending: false }),
 }))
 
@@ -54,7 +61,7 @@ vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/agent-workspace-backup')>()
   return {
     ...actual,
-    useBackupNode: () => ({ mutate: backupNodeMutate, isPending: false }),
+    useBackupNode: () => ({ mutate: backupNodeMutate, isPending: backupNodePending.current }),
     useRestoreWorkspaceBackup: () => ({ mutate: restoreMutate, isPending: false }),
     useBackupSnapshots: (
       _nodeId: string | undefined,
@@ -63,6 +70,7 @@ vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
     ) => ({
       data: mockSnapshots.current[`${appId}:${role}`],
       isPending: false,
+      isError: mockSnapshotsError.current,
     }),
   }
 })
@@ -153,13 +161,13 @@ const advanceToStep2 = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.backupContinue' }))
 }
 
-/** 第 2 步 → 第 3 步：下线成功。 */
+/** 第 2 步 → 第 3 步：解绑成功。 */
 const advanceToStep3 = async (user: ReturnType<typeof userEvent.setup>) => {
   await advanceToStep2(user)
-  await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.offlineAction' }))
+  await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.unbindAction' }))
 }
 
-/** 第 1~3 步 → 第 4 步：备份 + 下线 + 绑定都成功。 */
+/** 第 1~3 步 → 第 4 步：备份 + 解绑 + 绑定都成功。 */
 const advanceToStep4 = async (user: ReturnType<typeof userEvent.setup>) => {
   await advanceToStep3(user)
   await user.click(screen.getByRole('radio', { name: /p-10-0-0-15/ }))
@@ -169,10 +177,12 @@ const advanceToStep4 = async (user: ReturnType<typeof userEvent.setup>) => {
 describe('MigrateWizard 步骤指示器与第 1 步（备份）', () => {
   beforeEach(() => {
     mockApps.current = APPS
+    mockAppsError.current = false
     mockPool.current = [createPhysicalNode()]
-    offlineMutate.mockReset()
+    unbindMutate.mockReset()
     bindMutate.mockReset()
     backupNodeMutate.mockReset()
+    backupNodePending.current = false
     useNodeAppsMock.mockClear()
   })
 
@@ -180,8 +190,8 @@ describe('MigrateWizard 步骤指示器与第 1 步（备份）', () => {
     renderWizard()
 
     expect(getStepItem('agentNodes.migrate.stepBackup')).toHaveAttribute('aria-current', 'step')
-    expect(getStepItem('agentNodes.migrate.stepOffline')).not.toHaveAttribute('aria-current')
-    expect(getStepItem('agentNodes.migrate.stepOnline')).not.toHaveAttribute('aria-current')
+    expect(getStepItem('agentNodes.migrate.stepUnbind')).not.toHaveAttribute('aria-current')
+    expect(getStepItem('agentNodes.migrate.stepBind')).not.toHaveAttribute('aria-current')
     expect(getStepItem('agentNodes.migrate.stepRestore')).not.toHaveAttribute('aria-current')
     // 非颜色区分：四个步骤序号文本
     expect(screen.getByText('1')).toBeInTheDocument()
@@ -219,9 +229,9 @@ describe('MigrateWizard 步骤指示器与第 1 步（备份）', () => {
     const continueButton = screen.getByRole('button', { name: 'agentNodes.migrate.backupContinue' })
     expect(continueButton).toBeEnabled()
     await user.click(continueButton)
-    expect(getStepItem('agentNodes.migrate.stepOffline')).toHaveAttribute('aria-current', 'step')
+    expect(getStepItem('agentNodes.migrate.stepUnbind')).toHaveAttribute('aria-current', 'step')
     expect(
-      screen.getByRole('button', { name: 'agentNodes.migrate.offlineAction' }),
+      screen.getByRole('button', { name: 'agentNodes.migrate.unbindAction' }),
     ).toBeInTheDocument()
   })
 
@@ -310,42 +320,98 @@ describe('MigrateWizard 步骤指示器与第 1 步（备份）', () => {
     expect(screen.getByText('agentNodes.migrate.appsEmpty')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'agentNodes.migrate.backupAction' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.backupContinue' }))
-    expect(getStepItem('agentNodes.migrate.stepOffline')).toHaveAttribute('aria-current', 'step')
+    expect(getStepItem('agentNodes.migrate.stepUnbind')).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('名下应用加载失败：呈现错误提示，备份与继续均禁用，不误判为「无应用」', () => {
+    mockAppsError.current = true
+    mockApps.current = []
+    renderWizard()
+
+    expect(screen.getByText('agentNodes.migrate.appsError')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'agentNodes.migrate.backupAction' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'agentNodes.migrate.backupContinue' })).toBeDisabled()
+  })
+
+  it('备份在途（isPending）时「继续」禁用，即使名下无应用可直接推进', () => {
+    mockApps.current = []
+    backupNodePending.current = true
+    renderWizard()
+
+    // 无应用时 canAdvanceFromBackup 为真；isPending 期间仍须锁住「继续」，防中途跳步。
+    expect(screen.getByRole('button', { name: 'agentNodes.migrate.backupContinue' })).toBeDisabled()
+  })
+
+  it('逐项备份失败渲染结构化错误（backup_not_enabled）与原文回退（error_message）', async () => {
+    const user = userEvent.setup()
+    backupNodeMutate.mockImplementation(
+      (
+        _nodeId: string,
+        options?: { onSuccess?: (data: { results: NodeBackupResultItem[] }) => void },
+      ) => {
+        options?.onSuccess?.({
+          results: [
+            {
+              app_id: 'app-01',
+              runtime_role: 'preview',
+              error_code: 'backup_not_enabled',
+              error_message: 'raw not enabled',
+            },
+            {
+              app_id: 'app-01',
+              runtime_role: 'published',
+              error_code: 'node_backup_failed',
+              error_message: 'node unreachable: timeout',
+            },
+          ],
+        })
+      },
+    )
+    renderWizard()
+
+    await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.backupAction' }))
+
+    // 已知码映射到结构化文案，原文 error_message 不再冗余展示
+    expect(screen.getByText('agentNodes.backup.errorNotEnabled')).toBeInTheDocument()
+    expect(screen.queryByText('raw not enabled')).not.toBeInTheDocument()
+    // 未知码回退 error_message 原文
+    expect(screen.getByText('node unreachable: timeout')).toBeInTheDocument()
   })
 })
 
-describe('MigrateWizard 第 2 步（下线）', () => {
+describe('MigrateWizard 第 2 步（解绑）', () => {
   beforeEach(() => {
     mockApps.current = APPS
+    mockAppsError.current = false
     mockPool.current = [createPhysicalNode()]
     backupNodeMutate.mockReset()
     backupSucceeds()
-    offlineMutate.mockReset()
+    unbindMutate.mockReset()
     bindMutate.mockReset()
   })
 
-  it('下线成功后推进到第 3 步', async () => {
+  it('解绑成功后推进到第 3 步', async () => {
     const user = userEvent.setup()
-    offlineMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
+    unbindMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
       options?.onSuccess?.()
     })
     renderWizard()
 
     await advanceToStep3(user)
 
-    expect(offlineMutate).toHaveBeenCalledWith(
+    expect(unbindMutate).toHaveBeenCalledWith(
       'node-prod-01',
       expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
     )
-    expect(getStepItem('agentNodes.migrate.stepOnline')).toHaveAttribute('aria-current', 'step')
+    expect(getStepItem('agentNodes.migrate.stepBind')).toHaveAttribute('aria-current', 'step')
     expect(
       screen.getByRole('button', { name: 'agentNodes.migrate.bindAction' }),
     ).toBeInTheDocument()
   })
 
-  it('下线失败停在第 2 步：内联错误 + 可重试', async () => {
+  it('解绑失败停在第 2 步：内联错误 + 可重试', async () => {
     const user = userEvent.setup()
-    offlineMutate.mockImplementation(
+    unbindMutate.mockImplementation(
       (_nodeId: string, options?: { onError?: (error: unknown) => void }) => {
         options?.onError?.(new Error('boom'))
       },
@@ -353,32 +419,33 @@ describe('MigrateWizard 第 2 步（下线）', () => {
     renderWizard()
 
     await advanceToStep2(user)
-    await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.offlineAction' }))
+    await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.unbindAction' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('agentNodes.runtime.failedOffline')
+      expect(screen.getByRole('alert')).toHaveTextContent('agentNodes.unbind.failed')
     })
-    expect(getStepItem('agentNodes.migrate.stepOffline')).toHaveAttribute('aria-current', 'step')
+    expect(getStepItem('agentNodes.migrate.stepUnbind')).toHaveAttribute('aria-current', 'step')
 
     // 可重试：改为成功后再次点击推进
-    offlineMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
+    unbindMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
       options?.onSuccess?.()
     })
-    await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.offlineAction' }))
+    await user.click(screen.getByRole('button', { name: 'agentNodes.migrate.unbindAction' }))
 
-    expect(offlineMutate).toHaveBeenCalledTimes(2)
-    expect(getStepItem('agentNodes.migrate.stepOnline')).toHaveAttribute('aria-current', 'step')
+    expect(unbindMutate).toHaveBeenCalledTimes(2)
+    expect(getStepItem('agentNodes.migrate.stepBind')).toHaveAttribute('aria-current', 'step')
   })
 })
 
-describe('MigrateWizard 第 3 步（绑定新节点上线）', () => {
+describe('MigrateWizard 第 3 步（绑定新节点）', () => {
   beforeEach(() => {
     mockApps.current = APPS
+    mockAppsError.current = false
     mockPool.current = [createPhysicalNode()]
     backupNodeMutate.mockReset()
     backupSucceeds()
-    offlineMutate.mockReset()
-    offlineMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
+    unbindMutate.mockReset()
+    unbindMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
       options?.onSuccess?.()
     })
     bindMutate.mockReset()
@@ -426,7 +493,7 @@ describe('MigrateWizard 第 3 步（绑定新节点上线）', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('agentNodes.bind.errorConflict')
     })
-    expect(getStepItem('agentNodes.migrate.stepOnline')).toHaveAttribute('aria-current', 'step')
+    expect(getStepItem('agentNodes.migrate.stepBind')).toHaveAttribute('aria-current', 'step')
     // 选择保留，可重试
     expect(screen.getByRole('radio', { name: /p-10-0-0-15/ })).toBeChecked()
   })
@@ -435,11 +502,12 @@ describe('MigrateWizard 第 3 步（绑定新节点上线）', () => {
 describe('MigrateWizard 第 4 步（快照恢复）', () => {
   beforeEach(() => {
     mockApps.current = APPS
+    mockAppsError.current = false
     mockPool.current = [createPhysicalNode()]
     backupNodeMutate.mockReset()
     backupSucceeds()
-    offlineMutate.mockReset()
-    offlineMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
+    unbindMutate.mockReset()
+    unbindMutate.mockImplementation((_nodeId: string, options?: { onSuccess?: () => void }) => {
       options?.onSuccess?.()
     })
     bindMutate.mockReset()
@@ -447,6 +515,7 @@ describe('MigrateWizard 第 4 步（快照恢复）', () => {
       options?.onSuccess?.()
     })
     restoreMutate.mockReset()
+    mockSnapshotsError.current = false
     setupSnapshots()
     useNodeAppsMock.mockClear()
   })
@@ -573,6 +642,21 @@ describe('MigrateWizard 第 4 步（快照恢复）', () => {
 
     await advanceToStep4(user)
 
+    expect(
+      screen.queryByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('快照列表加载失败（isError）：逐区渲染错误提示，不渲染恢复按钮', async () => {
+    const user = userEvent.setup()
+    mockSnapshots.current = {}
+    mockSnapshotsError.current = true
+    renderWizard()
+
+    await advanceToStep4(user)
+
+    // 2 apps × 2 roles = 4 个恢复区，各自呈现错误文案
+    expect(screen.getAllByText('agentNodes.backup.snapshotsError')).toHaveLength(4)
     expect(
       screen.queryByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
     ).not.toBeInTheDocument()

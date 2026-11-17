@@ -1739,6 +1739,12 @@ async def _workspace_backup_restore(request: web.Request) -> web.Response:
         raise web.HTTPInternalServerError(
             text=json.dumps({"code": "restore_io_error"}), content_type="application/json"
         ) from error
+    except BackupIOError as error:
+        # _require_available raises this when OSS storage construction fails; mirror
+        # the snapshot route's mapping so the client gets a JSON error, not a bare 500.
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
+        ) from error
     return web.json_response({"restored": True, "repaired_files": repaired})
 
 

@@ -158,6 +158,10 @@ def restore_snapshot(
 
     validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
     root = Path(app_root)
+    # Disaster recovery may target a freshly bound node whose app data dir does not
+    # exist yet; create it before the swap so os.rename into root/claude|workspace
+    # never fails with ENOENT.
+    root.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex[:8]
     staging = root.parent / f".restore-{app_id}-{token}"
     staging.mkdir(parents=True, exist_ok=False)

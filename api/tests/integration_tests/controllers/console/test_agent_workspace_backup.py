@@ -328,6 +328,25 @@ class TestBackupPermissions:
         )
         assert non_owner_caller.post(_backup_url(node_id)).status_code == 403
 
+    def test_owner_operates_cross_tenant_no_tenant_filter(self, owner_caller, resource_pool, monkeypatch):
+        """决策 ADR：备份面继承节点管理 OWNER 跨租户信任模型,不按租户过滤。
+
+        ``_bind_app``/``_create_instance`` 落的是随机 tenant_id(与 OWNER 所属租户不同),
+        OWNER 仍可列快照 / 一键备份——不得要求 current_tenant_id == app.tenant_id。
+        """
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        _create_instance(
+            node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED
+        )
+        monkeypatch.setattr(backup_service, "build_node_client", lambda url: _FakeNodeClient())
+
+        assert owner_caller.get(_snapshot_url(node_id, app_id, "preview")).status_code == 200
+        backup = owner_caller.post(_backup_url(node_id))
+        assert backup.status_code == 200, backup.get_data(as_text=True)
+        assert backup.get_json()["results"][0]["app_id"] == app_id
+
 
 # ─────────────── §3.1 快照列表 ───────────────
 
