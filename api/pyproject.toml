@@ -122,6 +122,15 @@ override-dependencies = [
     "setuptools>=80.10.2,<81",
 ]
 
+# 构建/CI/本地统一走京东内网 pypi 镜像(替代 pypi.org 默认源)。
+# --frozen 构建直接用 lockfile 里烤进去的镜像 URL 下载;此处把解析源也钉到
+# 镜像,否则 `uv lock --check` / 非 frozen 的 `uv sync` 会回解析到 pypi.org,
+# 把 lockfile 里的镜像 URL 洗回 files.pythonhosted.org(测试环境构建机冷拉极慢)。
+[[tool.uv.index]]
+name = "jd-pypi-mirror"
+url = "https://mirrors.jd.com/pypi/simple"
+default = true
+
 [dependency-groups]
 
 ############################################################
