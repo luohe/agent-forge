@@ -4,8 +4,9 @@
 
 三个能力:
 
-- ``list_snapshots``: Console 用自身 ``JDCLOUD_OSS_*`` 直连 OSS 列 ``{logical}/{app}/{role}/``
-  前缀(不经 Node Agent);未配凭证 → ``enabled=false`` + 空列表,不报错。
+- ``list_snapshots``: Console 经统一存储入口(STORAGE_TYPE 工厂,当前仅 JD Cloud OSS
+  后端满足快照契约)直连 OSS 列 ``{logical}/{app}/{role}/`` 前缀(不经 Node Agent);
+  后端不是 jdcloud-oss 或缺凭证 → ``enabled=false`` + 空列表,不报错。
 - ``restore_snapshot``: key 前缀校验 → app 绑定 → 实例 stopped (DB 快速拒绝) →
   经 ``NodeAgentClient``(internal_url)转发节点恢复,节点错误码原样映射。
 - ``backup_node``: 列名下应用(``agent_app_node_bindings`` + ``apps``,复用
@@ -22,7 +23,7 @@ import logging
 import posixpath
 from datetime import UTC, datetime
 from operator import itemgetter
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from sqlalchemy import select
@@ -32,7 +33,9 @@ from configs import dify_config
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from extensions.ext_storage import Storage
 from extensions.storage.jdcloud_oss_storage import JDCloudOSSStorage
+from extensions.storage.storage_type import StorageType
 from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node
 from services.agent_node_management_service import NodeNotBoundError, NodeNotFoundError, list_node_apps
 
@@ -136,8 +139,8 @@ class WorkspaceBackupNodeClient(NodeAgentClient):
 
 
 def jdcloud_oss_configured() -> bool:
-    """Console 侧是否持有可用 JDCLOUD_OSS_* 凭证(缺失 → 列表 enabled=false,不报错)。"""
-    return bool(
+    """统一存储入口选中 JD Cloud OSS 且凭证齐备(否则 → 列表 enabled=false,不报错)。"""
+    return dify_config.STORAGE_TYPE == StorageType.JDCLOUD_OSS and bool(
         dify_config.JDCLOUD_OSS_ACCESS_KEY
         and dify_config.JDCLOUD_OSS_SECRET_KEY
         and dify_config.JDCLOUD_OSS_BUCKET_NAME
@@ -145,8 +148,8 @@ def jdcloud_oss_configured() -> bool:
 
 
 def build_oss_storage() -> JDCloudOSSStorage:
-    """Console 直连 OSS 的存储句柄(复用同一 boto3 client 构造与 folder 约定)。"""
-    return JDCloudOSSStorage()
+    """Console 直连 OSS 的存储句柄 —— 与统一上传入口同一工厂构造(同一 boto3 client/folder 约定)。"""
+    return cast(JDCloudOSSStorage, Storage.get_storage_factory(dify_config.STORAGE_TYPE)())
 
 
 def build_node_client(internal_url: str) -> WorkspaceBackupNodeClient:

@@ -1,7 +1,7 @@
 """agent node logical binding: physical attachment + service/deployment switches
 
 Revision ID: c4d1a9e2f5b3
-Revises: d5e6f7a8b9c0
+Revises: 7a2c9e1f4d5b
 Create Date: 2026-11-14 10:00:00.000000
 
 Schema:
@@ -26,7 +26,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c4d1a9e2f5b3"
-down_revision = "d5e6f7a8b9c0"
+down_revision = "7a2c9e1f4d5b"
 branch_labels = None
 depends_on = None
 

@@ -22,19 +22,15 @@ cd "$SCRIPT_DIR/../api"
 export AGENT_NODE_CONTROL_PLANE_URL="${AGENT_NODE_CONTROL_PLANE_URL:-http://127.0.0.1:5001}"
 
 # --- Node identity (dev defaults) ---
+# agent-node-logical-binding: the process boots with ONLY a bootstrap *physical*
+# identity (AGENT_NODE_PHYSICAL_ID + internal URL); the business logical node id
+# arrives from the control plane AFTER an admin binds this physical node (console
+# 节点管理 → 绑定真实节点). The legacy AGENT_NODE_ID env is gone — do not set it.
 # api/worker reach this node at INTERNAL_URL; on a single dev box that is localhost.
-export AGENT_NODE_ID="${AGENT_NODE_ID:-node-local}"
+export AGENT_NODE_PHYSICAL_ID="${AGENT_NODE_PHYSICAL_ID:-phys-local}"
 export AGENT_NODE_INTERNAL_URL="${AGENT_NODE_INTERNAL_URL:-http://127.0.0.1:8100}"
-# --- Placement declaration (agent-node-placement FR-2; all optional) ---
-# Reported at registration, stored on the nodes row, and drive the creation-time
-# selector: tenant whitelist / quota / display name. Unset = all tenants,
-# unlimited slots, node_id as display name. Override from your shell, e.g.
-#   AGENT_NODE_MAX_APPS=10 AGENT_NODE_DISPLAY_NAME=宿主机-A bash dev/start-agent-node
-# NB: export only non-empty values — an empty AGENT_NODE_MAX_APPS breaks the
-# pydantic config parse (int_parsing on ''), and '' would shadow api/.env anyway.
-[[ -n "${AGENT_NODE_ALLOWED_TENANTS:-}" ]] && export AGENT_NODE_ALLOWED_TENANTS
-[[ -n "${AGENT_NODE_MAX_APPS:-}" ]] && export AGENT_NODE_MAX_APPS
-[[ -n "${AGENT_NODE_DISPLAY_NAME:-}" ]] && export AGENT_NODE_DISPLAY_NAME
+# Placement declaration (display name / tenant whitelist / app quota) is now
+# console-owned logical-node CRUD (节点管理面板), NOT node env — nothing to export.
 # G-12: keep the node agent off any public interface. Bind loopback in dev.
 export AGENT_NODE_BIND_HOST="${AGENT_NODE_BIND_HOST:-127.0.0.1}"
 export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
@@ -47,9 +43,10 @@ export AGENT_NODE_BIND_PORT="${AGENT_NODE_BIND_PORT:-8100}"
 # or one proxy port across two local nodes breaks identity resolution (409
 # model_runtime_unavailable).
 export AGENT_NODE_MODEL_PROXY_BIND_PORT="${AGENT_NODE_MODEL_PROXY_BIND_PORT:-8110}"
-[[ -z "${AGENT_NODE_MODEL_PROXY_NETWORK:-}" ]] && export AGENT_NODE_MODEL_PROXY_NETWORK="agent-model-proxy-${AGENT_NODE_ID}"
+[[ -z "${AGENT_NODE_MODEL_PROXY_NETWORK:-}" ]] && export AGENT_NODE_MODEL_PROXY_NETWORK="agent-model-proxy-${AGENT_NODE_PHYSICAL_ID}"
 [[ -z "${AGENT_NODE_MODEL_PROXY_URL:-}" ]] && export AGENT_NODE_MODEL_PROXY_URL="http://host.docker.internal:${AGENT_NODE_MODEL_PROXY_BIND_PORT}"
-export AGENT_WORKSPACE_FILE_MAX_BYTES="${AGENT_WORKSPACE_FILE_MAX_BYTES:-15728640}"
+# AGENT_WORKSPACE_FILE_MAX_BYTES is console-owned platform config now (config-pull
+# delivers it once bound); the dify_config default (15MB) applies pre-binding.
 
 # --- App containers (dev defaults) ---
 # Slim Agent Runner image (Dockerfile `agent-runner` target): only the `runner`

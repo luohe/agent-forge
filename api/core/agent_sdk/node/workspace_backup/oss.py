@@ -1,9 +1,11 @@
-"""Snapshot object access on the existing JD Cloud OSS storage (ADR D2).
+"""Snapshot object access on the unified storage backend (STORAGE_TYPE 统一上传入口).
 
-The backup path does not build a new object store: it reuses the boto3 client
-already constructed by :class:`JDCloudOSSStorage` (endpoint resolution,
-addressing style, JD Cloud checksum fallback, ``JDCLOUD_OSS_*`` credentials).
-The contract exposes *logical* keys
+The backup path follows the platform's single storage entry
+(``extensions.ext_storage.get_storage_factory``); today only the JD Cloud OSS
+backend (``STORAGE_TYPE=jdcloud-oss``) satisfies the snapshot contract — it
+exposes the boto3 client adapter (``bucket_name`` / ``folder`` / ``client``,
+endpoint resolution, addressing style, JD Cloud checksum fallback). Any other
+backend degrades to backup-unavailable. The contract exposes *logical* keys
 (``agent-workspace-backup/{node_id}/{app_id}/{role}/{ts}.tar.zst``); the
 physical key is the logical key prefixed with ``storage.folder``, exactly how
 the storage backend wraps filenames itself.
@@ -16,7 +18,7 @@ import posixpath
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from botocore.exceptions import ClientError
 
@@ -108,11 +110,12 @@ class SnapshotOSS:
 
 
 def oss_credentials_present() -> bool:
-    """Cheap env check: the node warns and skips backups without OSS credentials."""
+    """Cheap guard: backups run only when the unified entry selects JD Cloud OSS."""
 
     from configs import dify_config
+    from extensions.storage.storage_type import StorageType
 
-    return bool(
+    return dify_config.STORAGE_TYPE == StorageType.JDCLOUD_OSS and bool(
         dify_config.JDCLOUD_OSS_ACCESS_KEY
         and dify_config.JDCLOUD_OSS_SECRET_KEY
         and dify_config.JDCLOUD_OSS_BUCKET_NAME
@@ -120,7 +123,8 @@ def oss_credentials_present() -> bool:
 
 
 def build_snapshot_oss() -> SnapshotOSS | None:
-    """Construct the shared OSS adapter; None when credentials are missing.
+    """Construct the adapter over the unified storage backend (STORAGE_TYPE 工厂);
+    None when the selected backend doesn't satisfy the snapshot contract.
 
     Construction pings the bucket (``head_bucket``), so callers build lazily and
     only once per process; a construction failure surfaces to the caller as an
@@ -129,6 +133,7 @@ def build_snapshot_oss() -> SnapshotOSS | None:
 
     if not oss_credentials_present():
         return None
-    from extensions.storage.jdcloud_oss_storage import JDCloudOSSStorage
+    from configs import dify_config
+    from extensions.ext_storage import Storage
 
-    return SnapshotOSS(JDCloudOSSStorage())
+    return SnapshotOSS(cast(_StorageLike, Storage.get_storage_factory(dify_config.STORAGE_TYPE)()))
