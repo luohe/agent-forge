@@ -2752,13 +2752,13 @@ _EVENT_REPORT_BODY = {
 }
 
 
-def _event_report_scenario(tmp_path, tool_caller, request_json: dict, *, token: str | None = None):
+def _event_report_scenario(tmp_path, tool_caller, request_json: dict, *, token: str | None = None, proxy=None):
     """Drive ``internal/event-report`` against the node surface with a stub caller."""
 
     async def scenario() -> tuple[int, dict]:
         runner_tokens = RunnerTokenStore()
         issued = runner_tokens.issue(_key(), "instance-1", 3)
-        app, manager, _ = _make_app(tmp_path, tool_caller=tool_caller, runner_tokens=runner_tokens)
+        app, manager, _ = _make_app(tmp_path, tool_caller=tool_caller, runner_tokens=runner_tokens, proxy=proxy)
         _bind(manager, tmp_path)
         client = TestClient(
             TestServer(app),
@@ -2910,3 +2910,65 @@ def test_event_report_rejects_control_plane_token_on_runner_path(tmp_path) -> No
 
     assert status == 401
     assert caller.event_reports == []
+
+
+class _TitlingProxy(FakeRunnerProxy):
+    """list_sessions rows with display titles (title = custom_title or summary)."""
+
+    def __init__(self, rows: list[dict] | None, *, raises: BaseException | None = None) -> None:
+        super().__init__()
+        self._rows = rows
+        self._raises = raises
+
+    async def list_sessions(self, key):
+        self.list_calls.append(key)
+        if self._raises is not None:
+            raise self._raises
+        return self._rows
+
+
+def test_event_report_attaches_auto_title_from_session_list(tmp_path) -> None:
+    caller = FakeToolCaller(body={"completed": True})
+    proxy = _TitlingProxy(
+        [
+            {"session_id": "s-other", "title": "别的会话"},
+            {"session_id": "s1", "title": "SDK 生成的总结"},
+        ]
+    )
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY), proxy=proxy)
+
+    assert status == 200
+    assert body == {"completed": True}
+    (payload,) = caller.event_reports
+    assert payload["auto_title"] == "SDK 生成的总结"
+
+
+def test_event_report_omits_auto_title_when_session_missing_or_blank(tmp_path) -> None:
+    caller = FakeToolCaller(body={"completed": True})
+    proxy = _TitlingProxy(
+        [
+            {"session_id": "s1", "title": "   "},  # blank after strip → omitted
+            {"session_id": "s2", "title": "别的会话"},
+        ]
+    )
+
+    status, _ = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY), proxy=proxy)
+
+    assert status == 200
+    (payload,) = caller.event_reports
+    assert "auto_title" not in payload
+
+
+def test_event_report_relays_without_title_when_title_read_fails(tmp_path) -> None:
+    # Fail-soft: the title read rides along; a runner/proxy failure must never
+    # block or fail the unread relay (it stays retryable at the reporter layer).
+    caller = FakeToolCaller(body={"completed": True})
+    proxy = _TitlingProxy(None, raises=RuntimeError("runner unreachable"))
+
+    status, body = _event_report_scenario(tmp_path, caller, dict(_EVENT_REPORT_BODY), proxy=proxy)
+
+    assert status == 200
+    assert body == {"completed": True}
+    (payload,) = caller.event_reports
+    assert "auto_title" not in payload

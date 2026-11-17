@@ -230,6 +230,19 @@ class AgentSessionManagementFacade:
             transcript_status=transcript_status,
         )
 
+    def sync_auto_title(
+        self,
+        scope: SessionScope,
+        session_id: str,
+        auto_title: str,
+    ) -> AgentSessionSummary | None:
+        """Title-only SDK-sync projection for the app-event T2 uplink.
+
+        Unlike ``sync_activity`` this never bumps ``last_activity_at``, so a
+        run-end title projection cannot reorder the session list.
+        """
+        return self._catalog.sync_auto_title(scope, session_id, auto_title)
+
     def mark_unread_after_run(
         self,
         scope: SessionScope,

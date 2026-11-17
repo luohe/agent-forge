@@ -346,12 +346,20 @@ class NodeEventReportPayloadValidator:
             # An empty string is a degenerate "absent", not a claimed tenant —
             # treat it as missing so resolve&proceed applies instead of a 409 drop.
             tenant_id = None
+        auto_title = body.get("auto_title")
+        if isinstance(auto_title, str):
+            auto_title = auto_title.strip() or None
+        else:
+            # Ride-along field: a malformed value is ignored, never a 400 — the
+            # unread mark on this uplink must not be blocked by a bad title.
+            auto_title = None
         return {
             "type": event_type,
             "app_id": app_id,
             "tenant_id": tenant_id,
             "role": role,
             "session_id": session_id,
+            "auto_title": auto_title,
         }
 
 
@@ -363,7 +371,8 @@ class AgentNodeEventReportApi(Resource):
             "Node-relayed App runtime event landing (internal, CONTROL_TOKEN Bearer). "
             "Tenant ownership is re-derived from the trusted apps row; the event's "
             "tenant_id is only compared defensively (mismatch drops the event). "
-            "Applies an idempotent mark_unread to the target session."
+            "Applies an idempotent mark_unread to the target session; an optional "
+            "ride-along auto_title refreshes the SDK summary title (fail-soft)."
         )
     )
     @console_ns.response(200, "Event applied (idempotent mark_unread)")
@@ -399,7 +408,21 @@ class AgentNodeEventReportApi(Resource):
             app_id=event["app_id"],
             runtime_role=RuntimeRole(event["role"]),
         )
-        build_agent_session_management_facade().mark_unread_after_run(scope, event["session_id"])
+        facade = build_agent_session_management_facade()
+        facade.mark_unread_after_run(scope, event["session_id"])
+        if event["auto_title"] is not None:
+            # Title-only ride-along from the Node (T2 uplink): never bumps
+            # activity, never overwrites a user rename. Fail-soft — a title
+            # fault must not fail the (already applied) unread landing.
+            try:
+                facade.sync_auto_title(scope, event["session_id"], event["auto_title"])
+            except Exception:
+                logger.warning(
+                    "event-report auto_title sync failed app=%s session=%s",
+                    event["app_id"],
+                    event["session_id"],
+                    exc_info=True,
+                )
         return ({"completed": True}, 200)
 
 

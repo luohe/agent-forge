@@ -360,6 +360,51 @@ class SQLAlchemyAgentSessionCatalog:
                 return None
             return self.get(scope, session_id)
 
+    def sync_auto_title(
+        self,
+        scope: SessionScope,
+        session_id: str,
+        auto_title: str,
+    ) -> AgentSessionSummary | None:
+        """Refresh only the auto-title (SDK summary) without touching activity.
+
+        Used by the app-event T2 uplink (run-end title projection), which must
+        not reorder the session list by bumping ``last_activity_at``.
+        ``effective_title`` stays guarded by ``custom_title IS NULL`` so a user
+        rename is never overwritten. The write is skipped when the stored
+        ``auto_title`` already matches, so repeated delivery of the same summary
+        is a no-op (T2 retries are idempotent).
+        """
+        with self._session_factory() as session:
+            result = session.execute(
+                update(AgentSession)
+                .where(
+                    *_scope_conditions(scope),
+                    AgentSession.id == session_id,
+                    AgentSession.lifecycle == SessionLifecycle.ACTIVE,
+                    or_(
+                        AgentSession.auto_title != auto_title,
+                        AgentSession.auto_title.is_(None),
+                    ),
+                )
+                .values(
+                    auto_title=auto_title,
+                    effective_title=case(
+                        (AgentSession.custom_title.is_(None), auto_title),
+                        else_=AgentSession.effective_title,
+                    ),
+                    normalized_effective_title=case(
+                        (AgentSession.custom_title.is_(None), normalize_title(auto_title)),
+                        else_=AgentSession.normalized_effective_title,
+                    ),
+                    updated_at=self._clock(),
+                )
+            )
+            session.commit()
+            if result.rowcount != 1:
+                return None
+            return self.get(scope, session_id)
+
     def mark_unread(
         self,
         scope: SessionScope,

@@ -140,6 +140,20 @@ class SessionCatalogRepository(Protocol):
         """
         ...
 
+    def sync_auto_title(
+        self,
+        scope: SessionScope,
+        session_id: str,
+        auto_title: str,
+    ) -> AgentSessionSummary | None:
+        """Refresh only the auto-title (SDK summary) without touching activity.
+
+        Never bumps ``last_activity_at`` or ``revision``, and never overwrites a
+        user-set ``custom_title``. Returns None when the row is gone or the stored
+        ``auto_title`` already matches (no-op).
+        """
+        ...
+
     def mark_unread(
         self,
         scope: SessionScope,
