@@ -186,14 +186,3 @@ class SessionLifecycleGate(Protocol):
         transcript_status: str | None = None,
     ) -> None: ...
 
-    def mark_unread(
-        self,
-        identity: ResolvedRuntimeIdentity,
-        session_id: str,
-    ) -> None:
-        """Server-initiated unread set when a run ends (no user actor/revision).
-
-        Best-effort: a Catalog fault must never break a live message stream.
-        """
-        ...
-

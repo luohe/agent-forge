@@ -155,25 +155,31 @@ def test_committed_event_fires_sync_activity_once() -> None:
     assert gate.sync_activity.call_count == 1
 
 
-def test_committed_event_marks_session_unread() -> None:
+def test_terminal_completed_fires_sync_activity_once() -> None:
     gate = Mock()
     facade, gateway = _facade(session_gate=gate)
-    gateway.subscribe.return_value = _FakeSubscription([_event("committed")])
+    gateway.subscribe.return_value = _FakeSubscription(
+        [_event("terminal", payload={"code": "completed"}, run_id="run-a")]
+    )
 
     list(facade.subscribe_events(_request(), "session-a"))
 
-    gate.mark_unread.assert_called_once()
+    gate.sync_activity.assert_called_once()
 
 
-def test_terminal_error_does_not_mark_unread() -> None:
+def test_stream_consumption_never_marks_unread_via_gate() -> None:
+    """Unread marking is owned by the AppEventBus T2 uplink (Runner→Node→Console
+    event-report → mark_unread_after_run), not by stream-consumption callbacks —
+    a stream consumer must not race T2's single authoritative mark (G-02)."""
     gate = Mock()
     facade, gateway = _facade(session_gate=gate)
-    gateway.execute_run.return_value = _FakeSubscription([_event("terminal", payload={"code": "error"}, run_id="run-a")])
+    gateway.subscribe.return_value = _FakeSubscription(
+        [_event("committed"), _event("terminal", payload={"code": "completed"})]
+    )
 
-    execution = facade.execute_run(_request(), "session-a", RuntimeInput(client_message_id="m-1", text="hi"))
-    list(execution)
+    list(facade.subscribe_events(_request(), "session-a"))
 
-    gate.mark_unread.assert_not_called()
+    assert not any(call[0] == "mark_unread" for call in gate.mock_calls)
 
 
 def test_text_only_events_do_not_fire_sync_activity() -> None:
