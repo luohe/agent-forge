@@ -2207,3 +2207,147 @@ class TestCloseIfIdle:
                 await h.actor.start_run(user_msg("after", client_message_id="c2"))
 
         asyncio.run(run())
+
+
+# --- AppEventBus 阶段 B: FIFO flip → run-state events (D4/D7) ----------------
+
+
+def _recording_emitter() -> tuple[list[tuple[str, str | None, bool]], object]:
+    calls: list[tuple[str, str | None, bool]] = []
+
+    async def emit(session_id: str, tenant_id: str | None, *, is_end: bool) -> None:
+        calls.append((session_id, tenant_id, is_end))
+
+    return calls, emit
+
+
+async def _settle_app_events(actor: SessionActor) -> None:
+    """Drain the actor's detached app-event tasks so assertions see the flips."""
+    for _ in range(20):
+        if not actor._app_event_tasks:
+            break
+        await asyncio.sleep(0)
+
+
+def test_run_flip_emits_start_then_end() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        calls, emit = _recording_emitter()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, app_event_emitter=emit)
+        await actor.start()
+
+        await actor.enqueue(user_msg("go", client_message_id="c1"))
+        await asyncio.sleep(0)
+        await port.session.emit_success_result("done")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+
+        assert calls == [("sess-1", None, False), ("sess-1", None, True)]
+        await actor.close()
+
+    asyncio.run(run())
+
+
+def test_overlapping_runs_emit_single_start_and_single_end() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        calls, emit = _recording_emitter()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, app_event_emitter=emit)
+        await actor.start()
+
+        await actor.enqueue(user_msg("first", client_message_id="c1"))
+        await port.session.emit_text("run1")
+        await actor.enqueue(user_msg("second", client_message_id="c2"))
+        await asyncio.sleep(0)
+        await _settle_app_events(actor)
+        # Second append did not re-fire: FIFO was already non-empty.
+        assert calls == [("sess-1", None, False)]
+
+        await port.session.emit_success_result("done1")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+        # run1 removed but run2 still pending → no end flip yet.
+        assert calls == [("sess-1", None, False)]
+
+        await port.session.emit_success_result("done2")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+        assert calls == [("sess-1", None, False), ("sess-1", None, True)]
+        await actor.close()
+
+    asyncio.run(run())
+
+
+def test_end_events_carry_each_runs_tenant() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        calls, emit = _recording_emitter()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, app_event_emitter=emit)
+        await actor.start()
+
+        await actor.enqueue(SendMessageCommand(client_message_id="c1", text="one", tenant_id="tenant-a"))
+        await asyncio.sleep(0)  # let the writer append run1 before its result arrives
+        await port.session.emit_success_result("done1")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+
+        await actor.enqueue(SendMessageCommand(client_message_id="c2", text="two", tenant_id="tenant-b"))
+        await asyncio.sleep(0)  # let the writer append run2 before its result arrives
+        await port.session.emit_success_result("done2")
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+
+        assert calls == [
+            ("sess-1", "tenant-a", False),
+            ("sess-1", "tenant-a", True),
+            ("sess-1", "tenant-b", False),
+            ("sess-1", "tenant-b", True),
+        ]
+        await actor.close()
+
+    asyncio.run(run())
+
+
+def test_send_failure_emits_end_after_start() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        calls, emit = _recording_emitter()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, app_event_emitter=emit)
+        await actor.start()
+
+        async def failing_send(user_input) -> None:
+            raise RuntimeError("send exploded")
+
+        port.session.send = failing_send  # type: ignore[method-assign]
+
+        await actor.enqueue(user_msg("go", client_message_id="c1"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await _settle_app_events(actor)
+
+        # append (start) then the except-pop (end) — the failed run never became head.
+        assert calls == [("sess-1", None, False), ("sess-1", None, True)]
+        await actor.close()
+
+    asyncio.run(run())
+
+
+def test_no_emitter_degrades_to_noop() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        assert h.actor._app_event_emitter is None
+
+        await h.enqueue(user_msg("go"))
+        await h.runtime.emit_success_result("done")
+        events = await h.collect()
+
+        assert terminal_codes(events) == ["completed"]
+        assert h.actor._app_event_tasks == set()
+
+    asyncio.run(run())

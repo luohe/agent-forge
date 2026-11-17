@@ -46,6 +46,7 @@ from core.agent_sdk.application.contracts import (
     StopCommand,
 )
 from core.agent_sdk.application.runner import sse_events
+from core.agent_sdk.application.runner.app_event_bus import AppEventEmitter
 from core.agent_sdk.application.runner.interaction_broker import InteractionBroker
 from core.agent_sdk.application.runner.knowledge_inject import KnowledgeInjectOutcome, KnowledgeInjectStatus
 from core.agent_sdk.application.runner.message_projection import project_accepted_user_message
@@ -159,6 +160,7 @@ class SessionActor:
         run_queue_size: int = 256,
         close_callback: CloseCallback | None = None,
         state_change_callback: StateChangeCallback | None = None,
+        app_event_emitter: AppEventEmitter | None = None,
     ) -> None:
         self._session_id = session_id
         self._runtime_port = runtime
@@ -166,6 +168,7 @@ class SessionActor:
         self._completion_callback = completion_callback
         self._close_callback = close_callback
         self._state_change = state_change_callback
+        self._app_event_emitter = app_event_emitter
 
         self._commands: asyncio.Queue[_QueuedCommand] = asyncio.Queue()
         # Per-subscriber broadcast: each events() subscription gets its own queue,
@@ -188,6 +191,9 @@ class SessionActor:
         self._reader_task: asyncio.Task[None] | None = None
         self._recycle_task: asyncio.Task[None] | None = None
         self._pending_control_futures: set[asyncio.Future[None]] = set()
+        # Detached app-event publishes, retained so tests can drain them and so a
+        # mid-flight task is never garbage-collected mid-await.
+        self._app_event_tasks: set[asyncio.Task[None]] = set()
 
         self._sequence = 0
         self._sdk_session_id: str | None = None
@@ -215,6 +221,10 @@ class SessionActor:
         # aborted result (their output is dropped).
         self._pending_run_ids: deque[str] = deque()
         self._pending_inputs: deque[SendMessageCommand] = deque()
+        # run_id -> tenant_id, captured at append so the end flip can attribute
+        # the finishing run's tenant without reading _pending_inputs (already
+        # popleft by then — ADR D4 / TRD B-02).
+        self._run_tenant_ids: dict[str, str | None] = {}
         self._aborting_run_ids: set[str] = set()
         self._closed = False
         # ``_closed`` marks teardown (coroutines cancelled, HITL settled, stream
@@ -421,6 +431,39 @@ class SessionActor:
         """True while at least one Run has not yet reached its terminal."""
         return bool(self._pending_run_ids)
 
+    def _note_run_added(self, run_id: str, tenant_id: str | None) -> None:
+        """Append a run to the FIFO; emit a start event iff empty→non-empty (ADR D4)."""
+        was_empty = not self._pending_run_ids
+        self._pending_run_ids.append(run_id)
+        self._run_tenant_ids[run_id] = tenant_id
+        if was_empty:
+            self._emit_run_state_change(tenant_id, is_end=False)
+
+    def _note_run_removed(self, run_id: str) -> None:
+        """Remove a run from the FIFO; emit an end event iff non-empty→empty (ADR D4)."""
+        tenant_id = self._run_tenant_ids.pop(run_id, None)
+        self._pending_run_ids.remove(run_id)
+        if not self._pending_run_ids:
+            self._emit_run_state_change(tenant_id, is_end=True)
+
+    def _emit_run_state_change(self, tenant_id: str | None, *, is_end: bool) -> None:
+        """Fire-and-forget the app event so a run's settle path never blocks.
+
+        The end ordered pair (T2 first attempt, then T1) lives inside the injected
+        emitter; the actor only signals start vs end and detaches the task.
+        """
+        if self._app_event_emitter is None:
+            return
+        task = asyncio.create_task(self._fire_app_event(tenant_id, is_end=is_end))
+        self._app_event_tasks.add(task)
+        task.add_done_callback(self._app_event_tasks.discard)
+
+    async def _fire_app_event(self, tenant_id: str | None, *, is_end: bool) -> None:
+        try:
+            await self._app_event_emitter(self._session_id, tenant_id, is_end=is_end)
+        except Exception:
+            logger.exception("app event emit failed sid=%s is_end=%s", self._session_id, is_end)
+
     @property
     def is_closed(self) -> bool:
         """True once teardown ran (writer/reader cancelled, stream ended)."""
@@ -598,7 +641,7 @@ class SessionActor:
         # reader (which reads the FIFO head) still attributes each event to the
         # right run. This is what lets a user send while a tool is still running.
         run_id = run_id or uuid.uuid4().hex
-        self._pending_run_ids.append(run_id)
+        self._note_run_added(run_id, command.tenant_id)
         self._pending_inputs.append(command)
         self._run_output_counts.setdefault(run_id, 0)
         self._idle_event.clear()  # a run is now in flight; drain must wait for it
@@ -616,7 +659,7 @@ class SessionActor:
         try:
             await session.send(command)
         except Exception as error:
-            self._pending_run_ids.pop()
+            self._note_run_removed(run_id)
             self._pending_inputs.pop()
             await self._report_completion(command, committed=False)
             if run_id == self._active_service_run_id and self._active_execution_policy is not None:
@@ -1006,7 +1049,7 @@ class SessionActor:
         # This run reached its terminal: pop it off the FIFO so the next
         # pending run (if any) becomes the head the reader attributes to.
         if consumes_pending_run and run_id is not None and self._pending_run_ids and self._pending_run_ids[0] == run_id:
-            self._pending_run_ids.popleft()
+            self._note_run_removed(run_id)
             self._run_output_counts.pop(run_id, None)
         # Autonomous turns never make a pending user Run idle. Only signal after a
         # user-bound result consumed the final FIFO entry (or no Run ever existed).
@@ -1099,7 +1142,7 @@ class SessionActor:
     async def _complete_absorbed_orphan(self, index: int) -> None:
         run_id = self._pending_run_ids[index]
         user_input = self._pending_inputs[index]
-        del self._pending_run_ids[index]
+        self._note_run_removed(run_id)
         del self._pending_inputs[index]
         self._run_output_counts.pop(run_id, None)
         await self._report_completion(user_input, committed=True)

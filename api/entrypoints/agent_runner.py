@@ -30,6 +30,7 @@ from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
 )
 from core.agent_sdk.adapters.node_completion_reporter import NodeCompletionReporter
 from core.agent_sdk.adapters.node_dify_tool_invoker import NodeDifyToolInvoker
+from core.agent_sdk.adapters.node_event_reporter import NodeEventReporter
 from core.agent_sdk.adapters.node_knowledge_invoker import NodeKnowledgeInvoker
 from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
@@ -94,6 +95,9 @@ def build_registry(
     knowledge_invoker=None,
     idle_reclaim_seconds: float = 300.0,
     stuck_reclaim_seconds: float = 600.0,
+    app_id: str | None = None,
+    runtime_role: str | None = None,
+    app_event_reporter=None,
 ) -> SessionRegistry:
     """Wire a SessionRegistry whose actors open real SDK sessions for this App."""
     runtime = ClaudeAgentSdkRuntime()
@@ -130,6 +134,9 @@ def build_registry(
         completion_callback=completion_callback,
         idle_reclaim_seconds=idle_reclaim_seconds,
         stuck_reclaim_seconds=stuck_reclaim_seconds,
+        app_id=app_id,
+        runtime_role=runtime_role,
+        app_event_reporter=app_event_reporter,
     )
 
 
@@ -198,6 +205,18 @@ def build_app() -> web.Application:
         if node_url and app_id and runtime_role and runner_token
         else None
     )
+    event_reporter = (
+        NodeEventReporter(
+            node_url=node_url or "",
+            app_id=app_id or "",
+            runtime_role=runtime_role or "",
+            instance_id=instance_id or "",
+            generation=int(generation_str) if generation_str else 0,
+            token=runner_token or "",
+        )
+        if node_url and app_id and runtime_role and runner_token
+        else None
+    )
 
     registry = build_registry(
         workspace=workspace,
@@ -209,6 +228,9 @@ def build_app() -> web.Application:
         knowledge_invoker=knowledge_invoker,
         idle_reclaim_seconds=_env_float(_IDLE_RECLAIM_ENV, _IDLE_RECLAIM_DEFAULT),
         stuck_reclaim_seconds=_env_float(_STUCK_RECLAIM_ENV, _STUCK_RECLAIM_DEFAULT),
+        app_id=app_id or None,
+        runtime_role=runtime_role or None,
+        app_event_reporter=event_reporter,
     )
     session_reader = ClaudeSdkSessionReader(directory=workspace)
     app = create_runner_app(registry=registry, token=token, session_reader=session_reader)

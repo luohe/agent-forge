@@ -16,7 +16,14 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from core.agent_sdk.application.runner.app_event_bus import AppEventBus, InProcessAppEventBus
+from core.agent_sdk.application.runner.app_event_bus import (
+    AppEventBus,
+    AppEventEmitter,
+    AppEventReporter,
+    AppRuntimeEvent,
+    AppRuntimeRole,
+    InProcessAppEventBus,
+)
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor, unlink_transcripts
 
@@ -42,6 +49,9 @@ class SessionRegistry:
         idle_reclaim_seconds: float = 300.0,
         stuck_reclaim_seconds: float = 600.0,
         app_event_bus: AppEventBus | None = None,
+        app_id: str | None = None,
+        runtime_role: AppRuntimeRole | None = None,
+        app_event_reporter: AppEventReporter | None = None,
     ) -> None:
         self._runtime_factory = runtime_factory
         self._options_factory = options_factory or (lambda _session_id: None)
@@ -49,6 +59,14 @@ class SessionRegistry:
         self._idle_reclaim_seconds = idle_reclaim_seconds
         self._stuck_reclaim_seconds = stuck_reclaim_seconds
         self._app_events: AppEventBus = app_event_bus if app_event_bus is not None else InProcessAppEventBus()
+        self._app_id = app_id
+        self._runtime_role = runtime_role
+        self._app_event_reporter = app_event_reporter
+        # The emitter is attached only when the app scope is known; otherwise the
+        # actor degrades to no-op publishing (tests construct bare registries).
+        self._app_event_emitter: AppEventEmitter | None = (
+            self._emit_app_event if app_id is not None and runtime_role is not None else None
+        )
         self._actors: dict[str, SessionActor] = {}
         self._lock = asyncio.Lock()
         self._reclaim_event = asyncio.Event()
@@ -63,6 +81,49 @@ class SessionRegistry:
         emitter, never by touching this property directly.
         """
         return self._app_events
+
+    async def _emit_app_event(self, session_id: str, tenant_id: str | None, *, is_end: bool) -> None:
+        """Stamp the app scope and publish one run-state flip (D7 ordered pair).
+
+        Start (``is_end=False``) is T1-only: it invalidates the catalog view
+        immediately and has no outbound effect. End (``is_end=True``) first
+        attempts T2 (Runner→Node ``mark_unread_after_run``) synchronously, then
+        always fans out T1 — a best-effort view invalidation must never be
+        blocked by the outbound hop. A failed first T2 attempt hands the
+        remaining bounded retries to a background task so the run-settle path
+        stays fast.
+        """
+        assert self._app_id is not None
+        assert self._runtime_role is not None
+        event = AppRuntimeEvent(
+            type="session_run_state_changed",
+            app_id=self._app_id,
+            tenant_id=tenant_id,
+            role=self._runtime_role,
+            session_id=session_id,
+            seq=self._app_events.next_seq(),
+        )
+        if is_end and self._app_event_reporter is not None:
+            delivered = False
+            try:
+                delivered = await self._app_event_reporter.report(event, attempts=1)
+            except Exception:
+                logger.exception("app event T2 first attempt failed sid=%s", session_id)
+            if not delivered:
+                logger.warning("app event T2 first attempt failed sid=%s; retrying in background", session_id)
+                asyncio.create_task(self._retry_report(event))
+        self._app_events.emit(event)
+
+    async def _retry_report(self, event: AppRuntimeEvent) -> None:
+        """Background T2 retry after a failed first attempt (bounded, idempotent)."""
+        if self._app_event_reporter is None:
+            return
+        try:
+            delivered = await self._app_event_reporter.report(event)
+            if not delivered:
+                logger.error("app event T2 retry exhausted sid=%s", event.session_id)
+        except Exception:
+            logger.exception("app event T2 retry raised sid=%s", event.session_id)
 
     async def get_or_create(self, session_id: str) -> SessionActor:
         """Return the live actor for ``session_id``, rebuilding a closed one.
@@ -85,6 +146,7 @@ class SessionRegistry:
                 completion_callback=self._completion_callback,
                 close_callback=self.close,
                 state_change_callback=self.notify_state_change,
+                app_event_emitter=self._app_event_emitter,
             )
             await actor.start()
             self._actors[session_id] = actor

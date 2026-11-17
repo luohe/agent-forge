@@ -76,6 +76,29 @@ class AppEventBus(Protocol):
     def next_seq(self) -> int: ...
 
 
+class AppEventEmitter(Protocol):
+    """Publisher the actor holds instead of the bus/reporter (transport decoupled).
+
+    The actor supplies only what it knows — its own ``session_id``, the run's
+    ``tenant_id``, and whether this is a start (``is_end=False``, T1 only) or an
+    end (``is_end=True``, T2-then-T1 ordered pair). The registry's closure stamps
+    the app-scoped ``app_id``/``role``/``seq`` it owns and publishes.
+    """
+
+    async def __call__(self, session_id: str, tenant_id: str | None, *, is_end: bool) -> None: ...
+
+
+class AppEventReporter(Protocol):
+    """T2 outbound (Runner→Node). ``report`` returns True iff delivered.
+
+    A 4xx (including a stale-instance 409) is a definitive failure — no retry,
+    return False immediately. Only 5xx / timeout / connection errors retry, up
+    to ``attempts`` (default the reporter's configured bound).
+    """
+
+    async def report(self, event: AppRuntimeEvent, *, attempts: int | None = None) -> bool: ...
+
+
 class InProcessAppEventBus:
     """Process-internal fan-out over bounded per-subscriber queues.
 

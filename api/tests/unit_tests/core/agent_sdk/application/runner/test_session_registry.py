@@ -18,6 +18,7 @@ import asyncio
 import pytest
 
 from core.agent_sdk.application.runner import session_registry as registry_module
+from core.agent_sdk.application.runner.app_event_bus import AppRuntimeEvent
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
 
 
@@ -301,3 +302,127 @@ class TestDeleteTranscript:
             assert calls == ["s1", "s4"]
 
         asyncio.run(run())
+
+
+# --- AppEventBus 阶段 B: registry 盖章 + D7 有序对 ---------------------------
+
+
+class RecordingReporter:
+    def __init__(self) -> None:
+        self.calls: list[tuple[AppRuntimeEvent, int | None]] = []
+        self.result = True
+
+    async def report(self, event: AppRuntimeEvent, *, attempts: int | None = None) -> bool:
+        self.calls.append((event, attempts))
+        return self.result
+
+
+def _scoped_registry(reporter: object | None = None) -> SessionRegistry:
+    return SessionRegistry(
+        runtime_factory=lambda _sid: object(),
+        app_id="app-1",
+        runtime_role="preview",
+        app_event_reporter=reporter,  # type: ignore[arg-type]
+    )
+
+
+def test_end_emit_runs_t2_before_t1() -> None:
+    async def run() -> None:
+        registry = SessionRegistry(
+            runtime_factory=lambda _sid: object(),
+            app_id="app-1",
+            runtime_role="preview",
+        )
+        queue = registry.app_events.subscribe()
+        qsize_at_t2: list[int] = []
+
+        class OrderedReporter:
+            async def report(self, event: AppRuntimeEvent, *, attempts: int | None = None) -> bool:
+                qsize_at_t2.append(queue.qsize())
+                return True
+
+        registry._app_event_reporter = OrderedReporter()
+
+        await registry._emit_app_event("sess-1", "tenant-1", is_end=True)
+
+        assert qsize_at_t2 == [0]  # T2 ran while the bus was still empty
+        event = queue.get_nowait()  # then T1 landed
+        assert event.seq == 1
+        assert event.app_id == "app-1"
+        assert event.role == "preview"
+        assert event.tenant_id == "tenant-1"
+        assert event.session_id == "sess-1"
+
+    asyncio.run(run())
+
+
+def test_start_emit_is_t1_only() -> None:
+    async def run() -> None:
+        reporter = RecordingReporter()
+        registry = _scoped_registry(reporter)
+        queue = registry.app_events.subscribe()
+
+        await registry._emit_app_event("sess-1", "tenant-1", is_end=False)
+
+        assert reporter.calls == []  # start never touches T2
+        event = queue.get_nowait()
+        assert event.seq == 1
+        assert event.role == "preview"
+
+    asyncio.run(run())
+
+
+def test_end_t2_failure_still_emits_t1_and_retries_in_background() -> None:
+    async def run() -> None:
+        reporter = RecordingReporter()
+        reporter.result = False
+        registry = _scoped_registry(reporter)
+        queue = registry.app_events.subscribe()
+
+        await registry._emit_app_event("sess-1", None, is_end=True)
+
+        # T1 fired synchronously regardless of the T2 rejection.
+        assert queue.qsize() == 1
+
+        # The failed first attempt handed the remaining retries to a background task.
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if len(reporter.calls) >= 2:
+                break
+        assert len(reporter.calls) == 2
+        assert reporter.calls[0][1] == 1  # first attempt only
+        assert reporter.calls[1][1] is None  # background uses the default bound
+
+    asyncio.run(run())
+
+
+@pytest.fixture
+def spawn_kwargs_recorder(monkeypatch):
+    spawned: list[dict] = []
+
+    def _spawn(**kwargs) -> FakeActor:
+        spawned.append(kwargs)
+        return FakeActor(**kwargs)
+
+    monkeypatch.setattr(registry_module, "SessionActor", _spawn)
+    return spawned
+
+
+def test_registry_threads_app_event_emitter_only_when_app_scoped(spawn_kwargs_recorder):
+    async def run() -> None:
+        spawned = spawn_kwargs_recorder
+
+        scoped = SessionRegistry(
+            runtime_factory=lambda _sid: object(),
+            app_id="app-1",
+            runtime_role="preview",
+        )
+        await scoped.get_or_create("s1")
+
+        bare = SessionRegistry(runtime_factory=lambda _sid: object())
+        await bare.get_or_create("s2")
+
+        assert spawned[0]["app_event_emitter"] is not None
+        assert spawned[1]["app_event_emitter"] is None
+
+    asyncio.run(run())
