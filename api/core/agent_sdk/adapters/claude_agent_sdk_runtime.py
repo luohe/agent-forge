@@ -1262,13 +1262,17 @@ class ClaudeSdkSessionReader:
         return [_session_info_to_row(info) for info in infos]
 
     async def get_session_messages(self, session_id: str) -> list[dict[str, Any]]:
-        messages, structured_results, user_prompt_sources = await asyncio.gather(
+        messages, structured_results, user_prompt_sources, queued_prompts = await asyncio.gather(
             asyncio.to_thread(get_session_messages, session_id, directory=self._directory),
             asyncio.to_thread(_read_transcript_tool_results, session_id, self._directory),
             asyncio.to_thread(_read_user_prompt_sources, session_id, self._directory),
+            asyncio.to_thread(_read_transcript_queued_prompts, session_id, self._directory),
         )
         return _project_transcript(
-            messages, structured_results=structured_results, user_prompt_sources=user_prompt_sources
+            messages,
+            structured_results=structured_results,
+            user_prompt_sources=user_prompt_sources,
+            queued_prompts=queued_prompts,
         )
 
     async def get_attachment_content(self, session_id: str, message_uuid: str, block_index: int) -> AttachmentContent:
@@ -1600,6 +1604,116 @@ def _read_transcript_tool_results(session_id: str, directory: str | None) -> dic
         return {}
 
 
+def _queued_prompt_text(prompt: Any) -> str:
+    """Flatten a queued-command ``prompt`` (string or content blocks) to text."""
+    if isinstance(prompt, str):
+        return prompt
+    if not isinstance(prompt, list):
+        return ""
+    parts: list[str] = []
+    for block in prompt:
+        if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+            parts.append(block["text"])
+    return "".join(parts)
+
+
+def _read_transcript_queued_prompts(session_id: str, directory: str | None) -> list[dict[str, Any]]:
+    """Recover mid-turn prompts Claude Code absorbed into a running turn.
+
+    A mid-turn ``query`` that the CLI absorbs (instead of running as its own turn)
+    is recorded only as an ``attachment`` entry with ``attachment.type ==
+    "queued_command"`` and ``attachment.commandMode == "prompt"`` — there is no
+    matching ``user`` entry, so the SDK's ``get_session_messages`` (which keeps
+    only user/assistant rows) drops it and the message vanishes from history.
+    Return ``{uuid, parent_uuid, content}`` rows so the projection can surface it
+    as a user turn. Non-``prompt`` queued commands (background task
+    notifications) are skipped. Bounded like ``_read_transcript_tool_results``;
+    a private-SDK path change degrades to an empty list, never a history failure.
+    """
+    if not _SESSION_ID_RE.fullmatch(session_id):
+        return []
+    try:
+        transcript_path = _resolve_session_file_path(session_id, directory)
+        if transcript_path is None:
+            return []
+        prompts: list[dict[str, Any]] = []
+        scanned_bytes = 0
+        scanned_lines = 0
+        with transcript_path.open("rb") as transcript:
+            while scanned_lines < _TRANSCRIPT_MAX_LINES and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                if not line:
+                    break
+                scanned_bytes += len(line)
+                if scanned_bytes > _TRANSCRIPT_MAX_SCAN_BYTES:
+                    break
+                scanned_lines += 1
+                if len(line) > _TRANSCRIPT_MAX_LINE_BYTES:
+                    while line and not line.endswith(b"\n") and scanned_bytes < _TRANSCRIPT_MAX_SCAN_BYTES:
+                        remaining = _TRANSCRIPT_MAX_SCAN_BYTES - scanned_bytes
+                        line = transcript.readline(min(_TRANSCRIPT_MAX_LINE_BYTES + 1, remaining + 1))
+                        scanned_bytes += len(line)
+                    continue
+                try:
+                    entry = json.loads(line.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeError, ValueError):
+                    continue
+                if not isinstance(entry, dict) or entry.get("type") != "attachment":
+                    continue
+                attachment = entry.get("attachment")
+                if not isinstance(attachment, dict):
+                    continue
+                if attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt":
+                    continue
+                content = _queued_prompt_text(attachment.get("prompt"))
+                if not content:
+                    continue
+                prompts.append(
+                    {
+                        "uuid": entry.get("uuid"),
+                        "parent_uuid": entry.get("parentUuid"),
+                        "content": content,
+                    }
+                )
+        return prompts
+    except Exception:
+        return []
+
+
+def _insert_queued_prompts(
+    ordered: list[dict[str, Any] | _AssistantTurn],
+    queued_prompts: list[dict[str, Any]],
+) -> None:
+    """Insert absorbed mid-turn prompts as user rows after the turn they interrupted.
+
+    Each ``queued_command`` prompt is attached (``parentUuid``) to the tool_result
+    of the assistant turn in flight when it was sent; its injected system-reminder
+    precedes that turn's next assistant message. Placing it directly after the turn
+    that owns the parent tool_result reproduces transcript order without
+    re-implementing the SDK's chain walk. A prompt whose parent is absent from
+    this history (defensive) is appended at the tail rather than dropped.
+    """
+    for prompt in queued_prompts:
+        content = prompt.get("content")
+        if not isinstance(content, str) or not content:
+            continue
+        row: dict[str, Any] = {"id": prompt.get("uuid"), "role": "user", "content": content}
+        parent_uuid = prompt.get("parent_uuid")
+        index: int | None = None
+        if isinstance(parent_uuid, str) and parent_uuid:
+            for candidate_index, entry in enumerate(ordered):
+                if not isinstance(entry, _AssistantTurn):
+                    continue
+                if any(isinstance(info, dict) and info.get("uuid") == parent_uuid for info in entry.info):
+                    index = candidate_index
+                    break
+        if index is None:
+            ordered.append(row)
+        else:
+            ordered.insert(index + 1, row)
+
+
 def _attach_sdk(
     turns: dict[str, _AssistantTurn],
     tool_use_id: str,
@@ -1672,6 +1786,7 @@ def _project_transcript(
     *,
     structured_results: dict[str, Any] | None = None,
     user_prompt_sources: dict[str, bool] | None = None,
+    queued_prompts: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Aggregate SDK ``SessionMessage`` objects into projection rows by turn.
 
@@ -1801,6 +1916,9 @@ def _project_transcript(
                         event.args,
                         succeeded=not event.is_error,
                     )
+
+    if queued_prompts:
+        _insert_queued_prompts(ordered, queued_prompts)
 
     return [entry.to_row() if isinstance(entry, _AssistantTurn) else entry for entry in ordered]
 

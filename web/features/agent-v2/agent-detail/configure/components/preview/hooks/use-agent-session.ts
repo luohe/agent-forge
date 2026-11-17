@@ -51,6 +51,11 @@ export type PreviewChatMessage = {
   attachments?: MessageAttachment[]
   info?: unknown
   thinking?: string
+  // A mid-turn prompt the CLI absorbed into the running turn (backend
+  // `absorbed_mid_turn`). Its bubble is relocated back to its send-time
+  // position, and later fragments of the owning turn must render BELOW it —
+  // matching the transcript projection — instead of leapfrogging it again.
+  absorbedMidTurn?: boolean
 }
 
 type SendMessageInput = {
@@ -299,6 +304,12 @@ export function useAgentSession({
   // message_accepted is the ordering anchor between the optimistic user message
   // and Assistant fragments that may arrive only after another user turn is queued.
   const runClientMessageIdsRef = useRef(new Map<string, string>())
+  // The history row that was last when each optimistic message was sent
+  // (clientMessageId → row id, null when the list was empty). An absorbed
+  // mid-turn prompt is the transcript projection's child of exactly that row,
+  // so on the backend's absorbed `message_end` its bubble moves back here
+  // instead of sitting under later assistant output that leapfrogged it.
+  const sendAnchorsRef = useRef(new Map<string, string | null>())
 
   useEffect(() => {
     const ownedUrls = messageObjectUrlsRef.current
@@ -369,12 +380,21 @@ export function useAgentSession({
           const userIndex = clientMessageId
             ? merged.findIndex((item) => item.clientMessageId === clientMessageId)
             : -1
-          const insertionIndex =
+          let insertionIndex =
             previousMessageIndex >= 0
               ? previousMessageIndex + 1
               : userIndex >= 0
                 ? userIndex + 1
                 : merged.length
+          // An absorbed mid-turn prompt was relocated back to its send-time
+          // spot; the rest of the owning turn's output belongs BELOW it (the
+          // transcript projection orders the absorbed user row the same way),
+          // so never insert between the anchor row and such a bubble.
+          while (
+            insertionIndex < merged.length &&
+            merged[insertionIndex]?.absorbedMidTurn === true
+          )
+            insertionIndex += 1
           merged.splice(insertionIndex, 0, projected)
         } else {
           merged[index] = projected
@@ -426,26 +446,45 @@ export function useAgentSession({
         // A successful SDK result is authoritative even when transcript
         // enrichment missed its bounded window. Do not leave the optimistic user
         // row saying "sending"; reconnect/history will replace it when available.
-        // Claude removes an absorbed mid-turn prompt from the queue instead of
-        // writing it as its own user message. Drop that optimistic bubble. The
-        // ONLY reliable absorb signal is the backend's `absorbed_mid_turn` flag
-        // (set by `_complete_absorbed_orphan`); "was queued" must not be treated
-        // as absorbed — a normally queued mid-turn message that runs to
-        // completion keeps its user bubble.
+        // An absorbed mid-turn prompt (backend `absorbed_mid_turn`) is still a
+        // real user message: Claude merges it into the running turn instead of
+        // answering it as its own turn, so it has no `message_committed` and its
+        // bubble would otherwise sit at "sending" forever. Keep it visible as
+        // "done" — history hydration now projects the absorbed prompt back as a
+        // user row, so it is never lost on refresh either.
         const endedRunId = event.runId
-        const absorbed = event.raw?.absorbed_mid_turn === true
         if (endedRunId) {
           const clientMessageId = runClientMessageIdsRef.current.get(endedRunId)
           if (clientMessageId) {
-            setHistory((items) =>
-              absorbed
-                ? items.filter((item) => item.clientMessageId !== clientMessageId)
-                : items.map((item) =>
-                    item.clientMessageId === clientMessageId && item.status === 'sending'
-                      ? { ...item, status: 'done' }
-                      : item,
-                  ),
-            )
+            const anchor = sendAnchorsRef.current.get(clientMessageId)
+            sendAnchorsRef.current.delete(clientMessageId)
+            const absorbed = event.raw?.absorbed_mid_turn === true
+            setHistory((items) => {
+              const index = items.findIndex(
+                (item) => item.clientMessageId === clientMessageId && item.status === 'sending',
+              )
+              const bubble = index >= 0 ? items[index] : undefined
+              if (!bubble) return items
+              const done: PreviewChatMessage = {
+                ...bubble,
+                status: 'done',
+                ...(absorbed ? { absorbedMidTurn: true } : {}),
+              }
+              // Match the committed row whichever id it currently carries: a
+              // committed user row swaps its optimistic id for the transcript
+              // one, but keeps clientMessageId.
+              const anchorIndex =
+                absorbed && anchor != null
+                  ? items.findIndex(
+                      (item) => item.id === anchor || item.clientMessageId === anchor,
+                    )
+                  : -1
+              if (anchorIndex < 0 || anchorIndex === index)
+                return items.map((item, i) => (i === index ? done : item))
+              const next = items.filter((_, i) => i !== index)
+              next.splice(anchorIndex > index ? anchorIndex : anchorIndex + 1, 0, done)
+              return next
+            })
           }
         }
         break
@@ -526,17 +565,25 @@ export function useAgentSession({
       }
       // Local activity: a late history fetch must not clobber this optimistic turn.
       hasLocalActivityRef.current = true
-      setHistory((items) => [
-        ...items,
-        {
-          id: clientMessageId,
-          role: 'user',
-          content: text,
+      setHistory((items) => {
+        // Idempotent under StrictMode's double-invoked updaters (same items in,
+        // same anchor out).
+        sendAnchorsRef.current.set(
           clientMessageId,
-          status: 'sending',
-          attachments,
-        },
-      ])
+          items.length > 0 ? (items[items.length - 1]?.id ?? null) : null,
+        )
+        return [
+          ...items,
+          {
+            id: clientMessageId,
+            role: 'user',
+            content: text,
+            clientMessageId,
+            status: 'sending',
+            attachments,
+          },
+        ]
+      })
       let activeSessionId: string
       try {
         activeSessionId = await ensureSession()
@@ -568,6 +615,7 @@ export function useAgentSession({
         const code = error instanceof SendMessageError ? error.code : undefined
         const httpStatus = error instanceof SendMessageError ? error.httpStatus : undefined
         if (code && INSTANCE_FAULT_STATUS[code]) handleStreamError(code, httpStatus)
+        sendAnchorsRef.current.delete(clientMessageId)
         setHistory((items) =>
           items.map((item) =>
             item.clientMessageId === clientMessageId ? { ...item, status: 'error' } : item,
@@ -632,6 +680,7 @@ export function useAgentSession({
     setError(null)
     setSystemNotices([])
     hasLocalActivityRef.current = false
+    sendAnchorsRef.current.clear()
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
     setRunState(fresh)
@@ -647,6 +696,7 @@ export function useAgentSession({
     if (lastProbedSessionIdRef.current !== sessionId) {
       lastProbedSessionIdRef.current = sessionId
       hasLocalActivityRef.current = false
+      sendAnchorsRef.current.clear()
       const fresh = createInitialSessionState()
       runStateRef.current = fresh
       setRunState(fresh)

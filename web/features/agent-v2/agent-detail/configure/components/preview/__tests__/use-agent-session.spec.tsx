@@ -699,7 +699,7 @@ describe('useAgentSession', () => {
     ])
   })
 
-  it('drops a mid-turn queued user bubble only when the backend flags it absorbed', async () => {
+  it('keeps a mid-turn absorbed user bubble and marks it done instead of dropping', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
 
@@ -742,9 +742,149 @@ describe('useAgentSession', () => {
       )
     })
 
-    expect(result.current.messages).not.toContainEqual(
-      expect.objectContaining({ role: 'user', content: 'second' }),
+    // The absorbed prompt is a real user message: it must stay visible (as
+    // "done"), never dropped, so the user can still see what they typed.
+    expect(result.current.messages).toContainEqual(
+      expect.objectContaining({ role: 'user', content: 'second', status: 'done' }),
     )
+  })
+
+  it('repositions an absorbed mid-turn bubble above turn fragments that leapfrogged it', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+    })
+    const firstClientMessageId = result.current.messages[0]!.clientMessageId!
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'msg1', answer: 'first answer' }),
+      )
+    })
+
+    // Sent while r1's first assistant message is already on screen: the
+    // projection will hang this prompt off that exact spot.
+    await act(async () => {
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    const secondClientMessageId = result.current.messages[2]!.clientMessageId!
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 2,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      // The owning turn keeps streaming under a NEW message id before the
+      // backend reports the absorb: the optimistic tail append gets leapfrogged.
+      captured.onEvent(
+        evt({ event: 'message', sequence: 3, runId: 'r1', messageId: 'msg2', answer: 'second answer' }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message_end',
+          sequence: 4,
+          runId: 'r2',
+          code: 'completed',
+          raw: { absorbed_mid_turn: true },
+        }),
+      )
+    })
+
+    // Same order as the refreshed projection: the absorbed prompt renders where
+    // it was sent, with the rest of the owning turn below it.
+    expect(
+      result.current.messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+        status: message.status,
+      })),
+    ).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'second', status: 'done' },
+      { role: 'assistant', content: 'second answer' },
+    ])
+  })
+
+  it('keeps later turn fragments below an already-relocated absorbed bubble', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+    })
+    const firstClientMessageId = result.current.messages[0]!.clientMessageId!
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'r1',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'msg1', answer: 'first answer' }),
+      )
+    })
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    const secondClientMessageId = result.current.messages[2]!.clientMessageId!
+
+    // Reverse race vs. the sister test: the absorbed message_end lands FIRST,
+    // then the owning turn streams a new assistant message.
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 2,
+          runId: 'r2',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message_end',
+          sequence: 3,
+          runId: 'r2',
+          code: 'completed',
+          raw: { absorbed_mid_turn: true },
+        }),
+      )
+      captured.onEvent(
+        evt({ event: 'message', sequence: 4, runId: 'r1', messageId: 'msg2', answer: 'second answer' }),
+      )
+    })
+
+    expect(
+      result.current.messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+        status: message.status,
+      })),
+    ).toMatchObject([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'second', status: 'done' },
+      { role: 'assistant', content: 'second answer' },
+    ])
   })
 
   it('commits a stopped run and continues with the next accepted run', async () => {

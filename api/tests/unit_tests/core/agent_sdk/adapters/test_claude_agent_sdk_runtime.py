@@ -1104,6 +1104,67 @@ def test_project_transcript_flags_cli_written_user_row_as_synthetic() -> None:
     assert user_rows[1]["content"] == "[Request interrupted by user for tool use]"
 
 
+def test_project_transcript_inserts_absorbed_queued_prompt_after_owning_turn() -> None:
+    """An absorbed mid-turn prompt projects as a user row right after the turn
+    whose ``info`` holds its ``parent_uuid`` (the tool_result user entry)."""
+    messages = [
+        _hist_user_text("user-1", "第一个问题"),
+        _hist_assistant("a-1", "msg-A", [_tool_use_block("tool-1", "WebSearch", {"query": "x"})]),
+        _hist_tool_result("tool-result-uuid", "tool-1", "search hit"),
+    ]
+    rows = car._project_transcript(
+        messages,
+        queued_prompts=[{"uuid": "qp-1", "parent_uuid": "tool-result-uuid", "content": "marker: 82js7j3 停止"}],
+    )
+    ids = [row["id"] for row in rows]
+    assert ids == ["user-1", "msg-A", "qp-1"]
+    absorbed = rows[2]
+    assert absorbed["role"] == "user"
+    assert absorbed["content"] == "marker: 82js7j3 停止"
+
+
+def test_project_transcript_appends_queued_prompt_at_tail_when_parent_unmatched() -> None:
+    """An absorbed prompt whose ``parent_uuid`` matches no turn still surfaces —
+    appended at the tail rather than dropped."""
+    messages = [
+        _hist_user_text("user-1", "hi"),
+        _hist_assistant("a-1", "msg-A", [_text_block("answer")]),
+    ]
+    rows = car._project_transcript(
+        messages,
+        queued_prompts=[{"uuid": "qp-1", "parent_uuid": "missing-uuid", "content": "第二句"}],
+    )
+    assert [row["id"] for row in rows] == ["user-1", "msg-A", "qp-1"]
+    assert rows[2]["role"] == "user"
+    assert rows[2]["content"] == "第二句"
+
+
+def test_read_transcript_queued_prompts_reads_prompt_attachments_only(monkeypatch, tmp_path) -> None:
+    """Only ``attachment.type == queued_command`` with ``commandMode == prompt``
+    is recovered; user rows, task-notifications, and empty prompts are skipped."""
+    session_id = "550e8400-e29b-41d4-a716-446655440000"
+    transcript = tmp_path / f"{session_id}.jsonl"
+    transcript.write_text(
+        '{"type":"user","uuid":"u-1","promptSource":"sdk"}\n'
+        + '{"type":"attachment","uuid":"qp-1","parentUuid":"tool-result-uuid",'
+        + '"attachment":{"type":"queued_command","commandMode":"prompt",'
+        + '"prompt":[{"type":"text","text":"marker: 82js7j3 "},{"type":"text","text":"停止"}]}}\n'
+        + '{"type":"attachment","uuid":"task-1","parentUuid":"x",'
+        + '"attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"bg done"}}\n'
+        + '{"type":"attachment","uuid":"qp-2","parentUuid":"y",'
+        + '"attachment":{"type":"queued_command","commandMode":"prompt","prompt":""}}\n'
+        + '{"type":"attachment","uuid":"env-1","attachment":{"type":"environment"}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(car, "_resolve_session_file_path", lambda requested, directory=None: transcript)
+
+    prompts = car._read_transcript_queued_prompts(session_id, "/workspace")
+
+    assert prompts == [
+        {"uuid": "qp-1", "parent_uuid": "tool-result-uuid", "content": "marker: 82js7j3 停止"},
+    ]
+
+
 def test_read_user_prompt_sources_flags_synthetic_only_when_both_fields_absent(monkeypatch, tmp_path) -> None:
     """AND hardening: a row is synthetic only when ``promptSource`` AND
     ``permissionMode`` are both absent — a single field's drift fails toward "not
