@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from core.agent_sdk.application.runner.app_event_bus import AppEventBus, InProcessAppEventBus
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor, unlink_transcripts
 
@@ -40,16 +41,28 @@ class SessionRegistry:
         completion_callback: CompletionCallback | None = None,
         idle_reclaim_seconds: float = 300.0,
         stuck_reclaim_seconds: float = 600.0,
+        app_event_bus: AppEventBus | None = None,
     ) -> None:
         self._runtime_factory = runtime_factory
         self._options_factory = options_factory or (lambda _session_id: None)
         self._completion_callback = completion_callback
         self._idle_reclaim_seconds = idle_reclaim_seconds
         self._stuck_reclaim_seconds = stuck_reclaim_seconds
+        self._app_events: AppEventBus = app_event_bus if app_event_bus is not None else InProcessAppEventBus()
         self._actors: dict[str, SessionActor] = {}
         self._lock = asyncio.Lock()
         self._reclaim_event = asyncio.Event()
         self._reclaim_task: asyncio.Task[None] | None = None
+
+    @property
+    def app_events(self) -> AppEventBus:
+        """The app-scoped, bounded runtime event bus (ADR D6).
+
+        Held by the registry so the Runner HTTP surface reaches it through
+        ``_REGISTRY_KEY``; producers (阶段 B) emit via the actor's injected
+        emitter, never by touching this property directly.
+        """
+        return self._app_events
 
     async def get_or_create(self, session_id: str) -> SessionActor:
         """Return the live actor for ``session_id``, rebuilding a closed one.

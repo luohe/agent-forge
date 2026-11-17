@@ -59,6 +59,7 @@ from core.agent_sdk.application.contracts import (
     SseEvent,
     StopCommand,
 )
+from core.agent_sdk.application.runner.app_event_bus import AppEventBus
 from core.agent_sdk.application.runner.interaction_broker import (
     InteractionAlreadyResolvedError,
     InteractionNotFoundError,
@@ -118,6 +119,8 @@ class _ActorLike(Protocol):
 
 
 class _RegistryLike(Protocol):
+    app_events: AppEventBus
+
     async def get_or_create(self, session_id: str) -> _ActorLike: ...
     def get(self, session_id: str) -> _ActorLike | None: ...
     async def close(self, session_id: str) -> None: ...
