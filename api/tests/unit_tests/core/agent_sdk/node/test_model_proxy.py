@@ -137,6 +137,9 @@ def test_ssrf_litellm_handler_builds_scheme_mounts_and_reuses_factory_on_retry(m
     clients = []
 
     class Client:
+        # litellm>=1.109 checks `client.is_closed` before reusing/closing.
+        is_closed = False
+
         def __init__(self, **kwargs):
             self.kwargs = kwargs
             self.calls = 0

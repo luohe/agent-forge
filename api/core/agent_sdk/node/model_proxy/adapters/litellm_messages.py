@@ -85,17 +85,12 @@ def _map_provider_error(error: Exception) -> ModelProxyError:
             if status == code:
                 return proxy_type("model provider request failed", detail=detail)
 
-    mappings = (
-        (litellm.BadRequestError, ProviderRequestError),
-        (litellm.AuthenticationError, ProviderAuthenticationError),
-        (litellm.PermissionDeniedError, ProviderPermissionError),
-        (litellm.RateLimitError, ProviderRateLimitError),
-        (litellm.Timeout, ProviderTimeoutError),
-        (litellm.ServiceUnavailableError, ProviderOverloadedError),
-    )
-    for upstream_type, proxy_type in mappings:
-        if isinstance(error, upstream_type):
-            return proxy_type("model provider request failed", detail=detail)
+    # The status block above already classifies every openai typed error that
+    # carries a status_code (400/401/403/408/429/503/529). litellm.Timeout is the
+    # one that has none — and it is not a builtin TimeoutError, so the check at
+    # the top misses it too. Handle it here, then fall through.
+    if isinstance(error, litellm.Timeout):
+        return ProviderTimeoutError("model provider request failed", detail=detail)
 
     return ProviderFailureError("model provider request failed", detail=detail)
 
