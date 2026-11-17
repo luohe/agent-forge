@@ -637,6 +637,23 @@ def test_event_report_resolves_tenant_when_event_tenant_missing(
 
 
 @pytest.mark.usefixtures("_token")
+def test_event_report_treats_empty_string_tenant_as_missing(
+    app: Flask, event_report_facade: Mock, resolve_tenant: Mock
+) -> None:
+    payload = {**_EVENT_REPORT_PAYLOAD, "tenant_id": ""}
+    api = AgentNodeEventReportApi()
+    with _event_report_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    # Empty-string tenant is "absent", not a claimed tenant → resolve & proceed.
+    assert status == 200
+    assert body == {"completed": True}
+    scope, session_id = event_report_facade.mark_unread_after_run.call_args.args
+    assert scope.tenant_id == "tenant-1"
+    assert session_id == "s1"
+
+
+@pytest.mark.usefixtures("_token")
 def test_event_report_maps_resolve_miss_to_409(app: Flask, event_report_facade: Mock, resolve_tenant: Mock) -> None:
     resolve_tenant.return_value = None
     api = AgentNodeEventReportApi()

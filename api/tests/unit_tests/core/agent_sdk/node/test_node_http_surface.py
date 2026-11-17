@@ -2807,6 +2807,19 @@ def test_event_report_relays_envelope_and_strips_runner_identity(tmp_path) -> No
     }
 
 
+def test_event_report_coerces_empty_string_tenant_to_none(tmp_path) -> None:
+    caller = FakeToolCaller(body={"completed": True})
+
+    status, body = _event_report_scenario(
+        tmp_path, caller, {**_EVENT_REPORT_BODY, "tenant_id": ""}
+    )
+
+    assert status == 200
+    (payload,) = caller.event_reports
+    # An empty-string tenant is "absent", not a claimed tenant.
+    assert payload["tenant_id"] is None
+
+
 def test_event_report_relays_console_error_code_and_status_verbatim(tmp_path) -> None:
     caller = FakeToolCaller(status=409, body={"type": "error", "error": {"type": "stale_runtime_instance"}})
 

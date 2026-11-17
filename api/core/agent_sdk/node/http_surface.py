@@ -716,6 +716,9 @@ async def _event_report(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
     if tenant_id is not None and not isinstance(tenant_id, str):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_event_report"}), content_type="application/json")
+    if tenant_id == "":
+        # Degenerate "absent" — normalize to None so the console resolves the tenant.
+        tenant_id = None
 
     client = cast(_ToolCallerLike | None, request.app.get(_TOOL_CALLER_KEY))
     if client is None:

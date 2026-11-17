@@ -342,6 +342,10 @@ class NodeEventReportPayloadValidator:
         tenant_id = body.get("tenant_id")
         if tenant_id is not None and not isinstance(tenant_id, str):
             raise ValueError("invalid_event_report")
+        if tenant_id == "":
+            # An empty string is a degenerate "absent", not a claimed tenant —
+            # treat it as missing so resolve&proceed applies instead of a 409 drop.
+            tenant_id = None
         return {
             "type": event_type,
             "app_id": app_id,
