@@ -24,7 +24,7 @@ import type {
 } from './app-events'
 
 export type AppChannelLifecycle = 'connected' | 'reconnected' | 'visible'
-export type AppEventStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type AppEventStatus = 'connecting' | 'open' | 'reconnecting'
 
 export type UseAppRuntimeEventsResult = {
   onEvent: (handler: (event: AppRuntimeEvent) => void) => () => void
