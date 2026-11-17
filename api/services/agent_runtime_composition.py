@@ -216,10 +216,15 @@ def build_run_status_port():
 
 
 def build_system_triggered_session_service():
+    from services.agent_session_management_composition import build_session_lifecycle_gate
     from services.system_triggered_session_service import SystemTriggeredSessionService
 
+    # Trigger runs share the same first-message Catalog projection as console/web
+    # send: with the management gate wired, a triggered run inserts its
+    # agent_sessions row (published scope) so the webapp session list can see it
+    # (trigger-session-catalog-visibility Phase 1).
     return SystemTriggeredSessionService(
-        facade=build_agent_session_runtime_facade(),
+        facade=build_agent_session_runtime_facade(session_gate=build_session_lifecycle_gate()),
         session_factory=session_factory,
         clock=time.monotonic,
     )
