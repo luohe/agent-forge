@@ -86,6 +86,27 @@ describe('createPublishedSessionTransport', () => {
     expect(error).toMatchObject({ code: 'app_instance_initializing', httpStatus: 409 })
   })
 
+  it('subscribes to app-events at the app level with the share code and passport', async () => {
+    const { createPublishedSessionTransport } = await import('../session-transport')
+    fetchMock.mockResolvedValueOnce(okJson({}, 200))
+
+    const transport = createPublishedSessionTransport('share-code-1')
+    const handle = transport.subscribeAppEvents({
+      onEvent: vi.fn(),
+      onOpen: vi.fn(),
+      onError: vi.fn(),
+      onDone: vi.fn(),
+    })
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const request = fetchMock.mock.calls[0]![0] as unknown as Request
+    expect(request.url).toBe(`${PUBLIC_API_PREFIX}/agent/app-events`)
+    expect(request.method).toBe('GET')
+    expect(request.headers.get(WEB_APP_SHARE_CODE_HEADER_NAME)).toBe('share-code-1')
+    expect(request.headers.get(PASSPORT_HEADER_NAME)).toBe('passport-for-share-code-1')
+    handle.abort()
+  })
+
   it('rejects file upload as unsupported (published attachments are not supported)', async () => {
     const { createPublishedSessionTransport } = await import('../session-transport')
     const transport = createPublishedSessionTransport('share-code-1')
