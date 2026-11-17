@@ -38,6 +38,14 @@ const STEP_KEYS = [
   'migrate.stepRestore',
 ] as const
 
+/** 步骤卡描述行（复用各步提示文案，步骤卡承担原型中的 step description 角色）。 */
+const STEP_DESC_KEYS: Record<(typeof STEP_KEYS)[number], 'migrate.backupHint' | 'migrate.unbindHint' | 'migrate.bindHint' | 'migrate.restoreHint'> = {
+  'migrate.stepBackup': 'migrate.backupHint',
+  'migrate.stepUnbind': 'migrate.unbindHint',
+  'migrate.stepBind': 'migrate.bindHint',
+  'migrate.stepRestore': 'migrate.restoreHint',
+}
+
 type Step = 1 | 2 | 3 | 4
 
 export type MigrateWizardProps = {
@@ -467,8 +475,8 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
           </DialogDescription>
         </div>
 
-        {/* 步骤指示器：序号 + 文字 + 已完成 ✓（不只靠颜色），不支持跨步跳转 */}
-        <ol className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-6 pb-3">
+        {/* 步骤指示器：竖排大步骤卡（序号 + 标题 + 描述；当前高亮、完成 ✓），不支持跨步跳转 */}
+        <ol className="flex shrink-0 flex-col gap-2 overflow-y-auto px-6 pb-3">
           {STEP_KEYS.map((key, index) => {
             const stepNo = index + 1
             const isDone = stepNo < step
@@ -477,28 +485,31 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
               <li
                 key={key}
                 aria-current={isCurrent ? 'step' : undefined}
-                className="flex items-center gap-1.5"
+                className={cn(
+                  'flex items-start gap-3 rounded-xl border-[0.5px] p-3',
+                  isCurrent
+                    ? 'border-state-accent-solid bg-state-accent-hover'
+                    : 'border-components-panel-border',
+                )}
               >
                 <span
                   aria-hidden
                   className={cn(
-                    'flex size-5 shrink-0 items-center justify-center rounded-full border system-xs-semibold',
-                    isCurrent &&
-                      'border-state-accent-solid bg-state-accent-hover text-text-primary',
-                    isDone &&
-                      'border-divider-deep bg-components-panel-on-panel-item-bg text-text-secondary',
-                    !isCurrent && !isDone && 'border-divider-deep text-text-tertiary',
+                    'flex size-6 shrink-0 items-center justify-center rounded-full system-xs-semibold',
+                    isCurrent && 'bg-state-accent-solid text-text-primary-on-surface',
+                    isDone && 'bg-state-success-solid text-text-primary-on-surface',
+                    !isCurrent && !isDone && 'bg-components-panel-on-panel-item-bg text-text-tertiary',
                   )}
                 >
                   {isDone ? '✓' : stepNo}
                 </span>
-                <span
-                  className={cn(
-                    'system-xs-medium',
-                    isCurrent ? 'text-text-primary' : 'text-text-tertiary',
-                  )}
-                >
-                  {t(($) => $[key])}
+                <span className="min-w-0">
+                  <span className={cn('block system-sm-semibold', isCurrent ? 'text-text-primary' : 'text-text-secondary')}>
+                    {t(($) => $[key])}
+                  </span>
+                  <span className="mt-0.5 block system-xs-regular text-text-tertiary">
+                    {t(($) => $[STEP_DESC_KEYS[key]])}
+                  </span>
                 </span>
               </li>
             )
@@ -512,9 +523,6 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
                 {t(($) => $['migrate.appsTitle'])}
               </h4>
               <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
-              <p className="system-sm-regular text-text-secondary">
-                {t(($) => $['migrate.backupHint'])}
-              </p>
               <div>
                 <Button
                   loading={backupNode.isPending}
@@ -542,17 +550,8 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
             </>
           )}
 
-          {step === 2 && (
-            <p className="system-sm-regular text-text-secondary">
-              {t(($) => $['migrate.unbindHint'])}
-            </p>
-          )}
-
           {step === 3 && (
             <>
-              <p className="system-sm-regular text-text-secondary">
-                {t(($) => $['migrate.bindHint'])}
-              </p>
               {physicalNodes.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
                   {t(($) => $['bind.emptyPhysical'])}
@@ -581,9 +580,9 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
                             {item.internal_url ?? t(($) => $['card.none'])}
                             {' · '}
                             {t(($) => $['card.diskFree'])}{' '}
-                            {item.disk_free_pct === null
+                            {item.disk_free_gb === null
                               ? t(($) => $['card.none'])
-                              : `${item.disk_free_pct}%`}
+                              : formatFileSize(item.disk_free_gb * 1024 ** 3)}
                           </span>
                           {missingUrl && (
                             <span className="block system-xs-regular text-text-warning">
@@ -605,9 +604,6 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
                 {t(($) => $['migrate.appsTitle'])}
               </h4>
               <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
-              <p className="system-sm-regular text-text-secondary">
-                {t(($) => $['migrate.restoreHint'])}
-              </p>
               {!appsPending &&
                 apps.flatMap((app) =>
                   (['preview', 'published'] as const).map((role) => (

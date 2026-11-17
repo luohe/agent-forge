@@ -8,6 +8,7 @@ import { toast } from '@langgenius/dify-ui/toast'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseNodeMgmtError } from '@/service/agent-node-mgmt'
+import { formatFileSize } from '@/utils/format'
 import { useNodeMgmtList } from '../hooks/use-node-mgmt-list'
 import { useBindAgentNode } from '../hooks/use-node-mutations'
 import { usePhysicalNodePool } from '../hooks/use-physical-node-pool'
@@ -156,7 +157,7 @@ export function BindNodeDialog({ open, node, preselectedPhysicalId = null, onClo
                               {' · '}
                               {t(($) => $['card.diskFree'])}
                               {' '}
-                              {item.disk_free_pct === null ? t(($) => $['card.none']) : `${item.disk_free_pct}%`}
+                              {item.disk_free_gb === null ? t(($) => $['card.none']) : formatFileSize(item.disk_free_gb * 1024 ** 3)}
                             </span>
                             {missingUrl && (
                               <span className="system-xs-regular block text-text-warning">

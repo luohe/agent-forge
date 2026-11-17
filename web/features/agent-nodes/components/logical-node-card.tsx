@@ -33,25 +33,33 @@ const EFFECTIVE_STATE_BADGES: Record<
 }
 
 /**
- * 状态徽标：文字标签 + 状态点双表达（交互 §8：不只靠颜色）。
+ * 状态徽标：浅色底 + 状态点 + 文字（交互 §8：不只靠颜色），对齐交互原型的 pill 形态。
  * 「已停用投放」是追加徽标，不替换主徽标。
  */
+const BADGE_STYLES: Partial<Record<StatusDotStatus, string>> = {
+  success: 'bg-state-success-hover text-text-success',
+  warning: 'bg-state-warning-hover text-text-warning',
+  disabled: 'bg-components-panel-on-panel-item-bg-hover text-text-tertiary',
+}
+
 export function NodeStatusBadge({ dot, label }: { dot: StatusDotStatus; label: string }) {
   return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-2 system-xs-medium whitespace-nowrap text-text-secondary">
+    <span
+      className={cn(
+        'inline-flex h-6 items-center gap-1.5 rounded-md border-[0.5px] px-2 system-xs-medium whitespace-nowrap',
+        BADGE_STYLES[dot] ?? 'border-components-panel-border bg-components-panel-on-panel-item-bg text-text-secondary',
+        BADGE_STYLES[dot] && 'border-transparent',
+      )}
+    >
       <StatusDot status={dot} size="small" aria-hidden="true" />
       {label}
     </span>
   )
 }
 
-function MetaItem({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="system-xs-regular text-text-tertiary">{label}</dt>
-      <dd className="truncate system-sm-regular text-text-secondary">{children}</dd>
-    </div>
-  )
+/** meta 行的加粗值（原型：深墨 semibold + 等宽数字）。 */
+function MetaValue({ children }: { children: ReactNode }) {
+  return <b className="font-semibold tabular-nums text-text-primary">{children}</b>
 }
 
 /** 逐项备份结果状态：有 snapshot_key = 成功；backup_in_progress = 在途；其余 error = 失败。 */
@@ -135,45 +143,59 @@ export function LogicalNodeCard({
 
   return (
     <li
-      className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4"
+      className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-alt p-4"
       data-node-id={node.node_id}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-2">
-            <h3 className="truncate system-md-semibold text-text-primary">{node.display_name}</h3>
-            <span className="truncate system-xs-regular text-text-tertiary">{node.node_id}</span>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <NodeStatusBadge dot={badge.dot} label={t(($) => $[badge.key])} />
-          {deploymentDisabled && (
-            <NodeStatusBadge dot="warning" label={t(($) => $['status.deploymentDisabled'])} />
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="truncate system-md-semibold text-text-primary">{node.display_name}</h3>
+        <span className="truncate font-mono system-xs-regular text-text-tertiary">{node.node_id}</span>
+        <NodeStatusBadge dot={badge.dot} label={t(($) => $[badge.key])} />
+        {deploymentDisabled && (
+          <NodeStatusBadge dot="warning" label={t(($) => $['status.deploymentDisabled'])} />
+        )}
       </div>
 
-      <dl className={cn('mt-3 grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-3')}>
-        <MetaItem label={t(($) => $['card.boundPhysical'])}>
-          {node.physical_node_id ?? t(($) => $['card.notBound'])}
-        </MetaItem>
-        <MetaItem label={t(($) => $['card.internalUrl'])}>
-          {node.internal_url ?? t(($) => $['card.none'])}
-        </MetaItem>
-        <MetaItem label={t(($) => $['card.heartbeat'])}>
-          {isUnbound
-            ? t(($) => $['card.none'])
-            : node.heartbeat_alive
-              ? t(($) => $['card.heartbeatNormal'])
-              : t(($) => $['card.heartbeatLost'])}
-        </MetaItem>
-        <MetaItem label={t(($) => $['card.appCount'])}>{node.app_count}</MetaItem>
-        <MetaItem label={t(($) => $['card.diskFree'])}>
-          {node.disk_free_pct === null ? t(($) => $['card.none']) : `${node.disk_free_pct}%`}
-        </MetaItem>
-      </dl>
+      {/* meta 行：对齐原型 —— 短标签 + 加粗值流动排布；未绑定节点没有真实机器，心跳/磁盘/地址一律不展示 */}
+      <div className="mt-2 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 system-xs-regular text-text-tertiary">
+        {isUnbound ? (
+          <>
+            <span>{t(($) => $['legend.unbound'])}</span>
+            <span>
+              <MetaValue>{node.app_count}</MetaValue>
+              {' '}
+              {t(($) => $['card.metaApps'])}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="min-w-0">
+              {t(($) => $['card.metaBound'])}
+              {' '}
+              <MetaValue>{node.physical_node_id ?? t(($) => $['card.notBound'])}</MetaValue>
+            </span>
+            {node.internal_url && <span className="truncate font-mono">{node.internal_url}</span>}
+            <span>
+              {t(($) => $['card.heartbeat'])}
+              {' '}
+              <MetaValue>{node.heartbeat_alive ? t(($) => $['card.heartbeatNormal']) : t(($) => $['card.heartbeatLost'])}</MetaValue>
+            </span>
+            <span>
+              <MetaValue>{node.app_count}</MetaValue>
+              {' '}
+              {t(($) => $['card.metaApps'])}
+            </span>
+            <span>
+              {t(($) => $['card.metaDisk'])}
+              {' '}
+              <MetaValue>
+                {node.disk_free_gb === null ? t(($) => $['card.none']) : formatFileSize(node.disk_free_gb * 1024 ** 3)}
+              </MetaValue>
+            </span>
+          </>
+        )}
+      </div>
 
-      <div className="mt-3 flex items-center gap-2 border-t border-divider-subtle pt-3">
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-dashed border-divider-deep pt-3">
         {isUnbound ? (
           <>
             <Button variant="primary" size="small" onClick={() => onBind(node)}>

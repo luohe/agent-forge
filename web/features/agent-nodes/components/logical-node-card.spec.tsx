@@ -163,10 +163,10 @@ describe('LogicalNodeCard 元信息', () => {
     expect(screen.getByText('http://10.0.0.11:8100')).toBeInTheDocument()
     expect(screen.getByText('agentNodes.card.heartbeatNormal')).toBeInTheDocument()
     expect(screen.getByText('12')).toBeInTheDocument()
-    expect(screen.getByText('62%')).toBeInTheDocument()
+    expect(screen.getByText('512.00 GB')).toBeInTheDocument()
   })
 
-  it('未绑定节点展示「未绑定」占位', () => {
+  it('未绑定节点只展示「无真实节点挂载」+ 应用数，不展示心跳/磁盘', () => {
     renderCard(
       createNode({
         physical_node_id: null,
@@ -176,7 +176,10 @@ describe('LogicalNodeCard 元信息', () => {
         app_count: 0,
       }),
     )
-    expect(screen.getByText('agentNodes.card.notBound')).toBeInTheDocument()
+    expect(screen.getByText('agentNodes.legend.unbound')).toBeInTheDocument()
+    expect(screen.getByText('agentNodes.card.metaApps')).toBeInTheDocument()
+    expect(screen.queryByText('agentNodes.card.heartbeat')).not.toBeInTheDocument()
+    expect(screen.queryByText('agentNodes.card.metaDisk')).not.toBeInTheDocument()
   })
 })
 

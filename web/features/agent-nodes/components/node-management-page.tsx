@@ -3,7 +3,7 @@
 import type { LogicalNodeView } from '../models'
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
 import { Button } from '@langgenius/dify-ui/button'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodeMgmtList } from '../hooks/use-node-mgmt-list'
@@ -14,6 +14,7 @@ import { BindNodeDialog } from './bind-node-dialog'
 import { ConfirmDialog } from './confirm-dialog'
 import { CreateNodeDialog } from './create-node-dialog'
 import { EditNodeDialog } from './edit-node-dialog'
+import { NodeStatusBadge } from './logical-node-card'
 import { LogicalNodeList } from './logical-node-list'
 import { PhysicalNodePool } from './physical-node-pool'
 
@@ -36,18 +37,27 @@ const CONFIRM_META: Record<ConfirmState['kind'], { title: ConfirmDialogKey, desc
   unbind: { title: 'unbind.title', description: 'unbind.description', confirm: 'unbind.confirm' },
 }
 
-const LEGEND_ITEMS: { dot: StatusDotStatus, key: 'status.online' | 'status.offline' | 'status.unbound' | 'status.deploymentDisabled' }[] = [
-  { dot: 'success', key: 'status.online' },
-  { dot: 'warning', key: 'status.offline' },
-  { dot: 'disabled', key: 'status.unbound' },
-  { dot: 'warning', key: 'status.deploymentDisabled' },
+const LEGEND_ITEMS: { dot: StatusDotStatus, key: 'status.online' | 'status.offline' | 'status.unbound' | 'status.deploymentDisabled', descKey: 'legend.online' | 'legend.offline' | 'legend.unbound' | 'legend.deploymentDisabled' }[] = [
+  { dot: 'success', key: 'status.online', descKey: 'legend.online' },
+  { dot: 'warning', key: 'status.offline', descKey: 'legend.offline' },
+  { dot: 'disabled', key: 'status.unbound', descKey: 'legend.unbound' },
+  { dot: 'warning', key: 'status.deploymentDisabled', descKey: 'legend.deploymentDisabled' },
 ]
 
-function SummaryTile({ label, value }: { label: string, value: number }) {
+function SummaryTile({ label, value, tone }: { label: string, value: number, tone?: 'success' | 'warning' }) {
   return (
     <div className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4">
-      <div className="system-xs-regular text-text-tertiary">{label}</div>
-      <div className="mt-1 title-xl-semi-bold text-text-primary">{value}</div>
+      <div
+        className={cn(
+          'title-2xl-semi-bold tabular-nums',
+          tone === 'success' && 'text-text-success',
+          tone === 'warning' && 'text-text-warning',
+          !tone && 'text-text-primary',
+        )}
+      >
+        {value}
+      </div>
+      <div className="mt-1 system-xs-regular text-text-tertiary">{label}</div>
     </div>
   )
 }
@@ -68,7 +78,7 @@ export function NodeManagementPage() {
   const nodes = useMemo(() => listData?.nodes ?? [], [listData])
   const physicalNodes = useMemo(() => poolData?.physical_nodes ?? [], [poolData])
 
-  const summaryTiles: { key: SummaryTileKey, value: number }[] = useMemo(() => {
+  const summaryTiles: { key: SummaryTileKey, value: number, tone?: 'success' | 'warning' }[] = useMemo(() => {
     let onlineBound = 0
     let offline = 0
     for (const node of nodes) {
@@ -78,8 +88,8 @@ export function NodeManagementPage() {
     }
     return [
       { key: 'summary.total', value: nodes.length },
-      { key: 'summary.onlineBound', value: onlineBound },
-      { key: 'summary.offline', value: offline },
+      { key: 'summary.onlineBound', value: onlineBound, tone: 'success' as const },
+      { key: 'summary.offline', value: offline, tone: 'warning' as const },
       { key: 'summary.unboundResources', value: physicalNodes.length },
     ]
   }, [nodes, physicalNodes])
@@ -117,21 +127,20 @@ export function NodeManagementPage() {
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {summaryTiles.map(tile => (
-          <SummaryTile key={tile.key} label={t(($) => $[tile.key])} value={tile.value} />
+          <SummaryTile key={tile.key} label={t(($) => $[tile.key])} value={tile.value} tone={tile.tone} />
         ))}
       </div>
 
-      <div data-testid="node-mgmt-legend" className="flex flex-wrap items-center gap-3 system-xs-regular text-text-secondary">
-        <span className="text-text-tertiary">{t(($) => $['legend.label'])}</span>
+      <div data-testid="node-mgmt-legend" className="flex flex-wrap items-center gap-x-5 gap-y-2 system-xs-regular text-text-tertiary">
         {LEGEND_ITEMS.map(item => (
           <span key={item.key} className="inline-flex items-center gap-1.5">
-            <StatusDot status={item.dot} size="small" aria-hidden="true" />
-            {t(($) => $[item.key])}
+            <NodeStatusBadge dot={item.dot} label={t(($) => $[item.key])} />
+            {t(($) => $[item.descKey])}
           </span>
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <LogicalNodeList
           onBindNode={node => setBindState({ node, preselectedPhysicalId: null })}
           onEditNode={node => setEditTarget(node)}

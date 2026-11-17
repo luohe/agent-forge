@@ -2,9 +2,10 @@
 
 import type { PhysicalNodeView } from '../models'
 import { Button } from '@langgenius/dify-ui/button'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useTranslation } from 'react-i18next'
+import { formatFileSize } from '@/utils/format'
 import { usePhysicalNodePool } from '../hooks/use-physical-node-pool'
+import { NodeStatusBadge } from './logical-node-card'
 
 export type PhysicalNodePoolProps = {
   onBindPhysical: (physical: PhysicalNodeView) => void
@@ -17,61 +18,71 @@ export function PhysicalNodePool({ onBindPhysical }: PhysicalNodePoolProps) {
   const physicalNodes = data?.physical_nodes ?? []
 
   return (
-    <section aria-label={t(($) => $['pool.title'])} className="min-w-0">
-      <h2 className="system-md-semibold text-text-primary">{t(($) => $['pool.title'])}</h2>
-      {isPending
-        ? (
-            <p className="mt-3 system-sm-regular text-text-tertiary">{t(($) => $['pool.loading'])}</p>
-          )
-        : physicalNodes.length === 0
+    <section
+      aria-label={t(($) => $['pool.title'])}
+      className="min-w-0 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-divider-subtle px-4 py-3">
+        <h2 className="system-md-semibold text-text-primary">{t(($) => $['pool.title'])}</h2>
+        {!isPending && (
+          <span className="system-xs-regular tabular-nums text-text-tertiary">
+            {t(($) => $['status.unbound'])}
+            {' '}
+            {physicalNodes.length}
+          </span>
+        )}
+      </div>
+      <div className="p-3">
+        {isPending
           ? (
-              <p className="mt-3 rounded-xl border border-dashed border-divider-deep p-6 text-center system-sm-regular text-text-tertiary">
-                {t(($) => $['pool.empty'])}
-              </p>
+              <p className="system-sm-regular text-text-tertiary">{t(($) => $['pool.loading'])}</p>
             )
-          : (
-              <ul className="mt-3 flex flex-col gap-3">
-                {physicalNodes.map(physical => (
-                  <li
-                    key={physical.physical_node_id}
-                    className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-4"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <StatusDot status={physical.heartbeat_alive ? 'success' : 'warning'} size="small" aria-hidden="true" />
-                      <span className="system-sm-semibold truncate text-text-primary">{physical.physical_node_id}</span>
-                    </div>
-                    <div className="mt-2 flex flex-col gap-1 system-xs-regular text-text-tertiary">
-                      <span className="truncate">
-                        {t(($) => $['card.internalUrl'])}
-                        {': '}
-                        {physical.internal_url ?? t(($) => $['card.none'])}
-                      </span>
-                      <span>
-                        {t(($) => $['card.heartbeat'])}
-                        {': '}
-                        {physical.heartbeat_alive ? t(($) => $['card.heartbeatNormal']) : t(($) => $['card.heartbeatLost'])}
-                      </span>
-                      <span>
-                        {t(($) => $['card.diskFree'])}
-                        {': '}
-                        {physical.disk_free_pct === null ? t(($) => $['card.none']) : `${physical.disk_free_pct}%`}
-                      </span>
-                    </div>
-                    <div className="mt-3">
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        disabled={physical.internal_url === null}
-                        title={physical.internal_url === null ? t(($) => $['bind.internalUrlMissing']) : undefined}
-                        onClick={() => onBindPhysical(physical)}
-                      >
-                        {t(($) => $['pool.bindTo'])}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+          : physicalNodes.length === 0
+            ? (
+                <p className="rounded-xl border border-dashed border-divider-deep p-6 text-center system-sm-regular text-text-tertiary">
+                  {t(($) => $['pool.empty'])}
+                </p>
+              )
+            : (
+                <ul className="flex flex-col gap-3">
+                  {physicalNodes.map(physical => (
+                    <li
+                      key={physical.physical_node_id}
+                      className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-alt p-4"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <NodeStatusBadge
+                          dot={physical.heartbeat_alive ? 'success' : 'warning'}
+                          label={physical.heartbeat_alive ? t(($) => $['status.online']) : t(($) => $['status.offline'])}
+                        />
+                        <span className="truncate font-mono system-xs-regular text-text-secondary">{physical.physical_node_id}</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 system-xs-regular text-text-tertiary">
+                        <span className="truncate">{physical.internal_url ?? t(($) => $['card.none'])}</span>
+                        <span>
+                          {t(($) => $['card.diskFree'])}
+                          {' '}
+                          <span className="system-xs-medium text-text-secondary">
+                            {physical.disk_free_gb === null ? t(($) => $['card.none']) : formatFileSize(physical.disk_free_gb * 1024 ** 3)}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-3">
+                        <Button
+                          variant="primary"
+                          size="small"
+                          disabled={physical.internal_url === null}
+                          title={physical.internal_url === null ? t(($) => $['bind.internalUrlMissing']) : undefined}
+                          onClick={() => onBindPhysical(physical)}
+                        >
+                          {t(($) => $['pool.bindTo'])}
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+      </div>
     </section>
   )
 }
