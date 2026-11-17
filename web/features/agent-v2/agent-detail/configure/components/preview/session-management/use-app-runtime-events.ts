@@ -4,6 +4,12 @@
 // reconnect backoff, visibility — and hands the consumer three things: raw
 // (topics-filtered, deduped) events, channel-lifecycle signals, and a status.
 //
+// The status is ref-backed and exposed as `getStatus()` on purpose: no consumer
+// reads it today, so holding it in `useState` would re-render the host
+// component on every open/reconnect for zero visual change. A future channel
+// badge can poll `getStatus()` (or subscribe via `onLifecycle`) without
+// resurrecting that render cost.
+//
 // The hook is deliberately **transport-only**: it emits signals but performs no
 // business action. "What to do on a signal" (re-fetch the catalog, recompute
 // unread, etc.) is the consumer's call (TRD §3.3). The first consumer bumps
@@ -16,7 +22,7 @@
 // referentially stable across renders — a caller that re-creates it every
 // render re-opens the stream every render.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type {
   AppRuntimeEvent,
   AppEventStreamHandle,
@@ -29,7 +35,8 @@ export type AppEventStatus = 'connecting' | 'open' | 'reconnecting'
 export type UseAppRuntimeEventsResult = {
   onEvent: (handler: (event: AppRuntimeEvent) => void) => () => void
   onLifecycle: (handler: (signal: AppChannelLifecycle) => void) => () => void
-  status: AppEventStatus
+  // Snapshot of the channel state at call time; ref-backed (see header note).
+  getStatus: () => AppEventStatus
 }
 
 const BASE_BACKOFF_MS = 1000
@@ -44,13 +51,21 @@ const TOPICS: ReadonlySet<string> = new Set(['session_run_state_changed'])
 export function useAppRuntimeEvents(
   subscribe: (callbacks: SubscribeAppEventsArgs) => AppEventStreamHandle,
 ): UseAppRuntimeEventsResult {
-  const [status, setStatus] = useState<AppEventStatus>('connecting')
+  const statusRef = useRef<AppEventStatus>('connecting')
   const eventHandlersRef = useRef<Set<(event: AppRuntimeEvent) => void>>(new Set())
   const lifecycleHandlersRef = useRef<Set<(signal: AppChannelLifecycle) => void>>(new Set())
-  // Distinguishes the first-ever open (`connected`) from a reconnect (`reconnected`).
+  // Distinguishes the channel's first open (`connected`) from a reconnect
+  // (`reconnected`). Channel-scoped: reset whenever the effect (re)starts so a
+  // NEW subscribe identity (new transport) reports `connected`, not `reconnected`.
   const hasOpenedRef = useRef(false)
   // Dedup keyed off (session_id, type, ts) — `seq` is excluded on purpose (D6).
+  // Channel-scoped like `hasOpenedRef`: a new transport starts a fresh stream.
   const seenRef = useRef<Set<string>>(new Set())
+
+  const setStatus = useCallback((next: AppEventStatus) => {
+    statusRef.current = next
+  }, [])
+  const getStatus = useCallback(() => statusRef.current, [])
 
   const emitLifecycle = useCallback((signal: AppChannelLifecycle) => {
     for (const handler of [...lifecycleHandlersRef.current]) handler(signal)
@@ -71,6 +86,14 @@ export function useAppRuntimeEvents(
     let handle: AppEventStreamHandle | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let attempt = 0
+
+    // Channel-scoped state is reset on every (re)start: when the subscribe
+    // thunk's identity changes (e.g. a new transport from an agent switch),
+    // this effect teardown+restart is a brand-new channel — its first open is
+    // `connected`, its dedup cache starts empty.
+    hasOpenedRef.current = false
+    seenRef.current.clear()
+    setStatus('connecting')
 
     const open = () => {
       if (disposed) return
@@ -120,7 +143,7 @@ export function useAppRuntimeEvents(
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
       handle?.abort()
     }
-  }, [subscribe, emitEvent, emitLifecycle])
+  }, [subscribe, emitEvent, emitLifecycle, setStatus])
 
   const onEvent = useCallback((handler: (event: AppRuntimeEvent) => void) => {
     eventHandlersRef.current.add(handler)
@@ -136,5 +159,5 @@ export function useAppRuntimeEvents(
     }
   }, [])
 
-  return { onEvent, onLifecycle, status }
+  return { onEvent, onLifecycle, getStatus }
 }

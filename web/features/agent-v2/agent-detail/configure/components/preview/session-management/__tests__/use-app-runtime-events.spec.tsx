@@ -48,15 +48,15 @@ describe('useAppRuntimeEvents', () => {
       result.current.onLifecycle(lifecycle)
 
       expect(subscribe).toHaveBeenCalledTimes(1)
-      expect(result.current.status).toBe('connecting')
+      expect(result.current.getStatus()).toBe('connecting')
 
       act(() => callbacks[0]!.onOpen())
       expect(lifecycle).toHaveBeenNthCalledWith(1, 'connected')
-      expect(result.current.status).toBe('open')
+      expect(result.current.getStatus()).toBe('open')
 
       // The stream drops: a backoff reconnect is scheduled, not an immediate one.
       act(() => callbacks[0]!.onDone())
-      expect(result.current.status).toBe('reconnecting')
+      expect(result.current.getStatus()).toBe('reconnecting')
       expect(subscribe).toHaveBeenCalledTimes(1)
 
       act(() => { vi.advanceTimersByTime(1000) })
@@ -64,7 +64,7 @@ describe('useAppRuntimeEvents', () => {
 
       act(() => callbacks[1]!.onOpen())
       expect(lifecycle).toHaveBeenNthCalledWith(2, 'reconnected')
-      expect(result.current.status).toBe('open')
+      expect(result.current.getStatus()).toBe('open')
     } finally {
       vi.useRealTimers()
     }
@@ -160,6 +160,55 @@ describe('useAppRuntimeEvents', () => {
     rerender({ subscribe: second.subscribe })
     expect(second.subscribe).toHaveBeenCalledTimes(1)
     expect(first.subscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats a new subscribe identity as a new channel: connected + fresh dedup', () => {
+    // P3-2: channel-scoped state (hasOpenedRef / dedup cache) must reset when
+    // the thunk identity changes — otherwise an agent/transport switch would
+    // report `reconnected` and could suppress a re-delivered event.
+    const first = makeSubscribe()
+    const onEvent = vi.fn()
+    const lifecycle = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ subscribe }) => useAppRuntimeEvents(subscribe),
+      { initialProps: { subscribe: first.subscribe } },
+    )
+    result.current.onEvent(onEvent)
+    result.current.onLifecycle(lifecycle)
+
+    act(() => first.callbacks[0]!.onOpen())
+    act(() => first.callbacks[0]!.onEvent(evt({ ts: 't1' })))
+    expect(lifecycle).toHaveBeenLastCalledWith('connected')
+    expect(onEvent).toHaveBeenCalledTimes(1)
+
+    const second = makeSubscribe()
+    rerender({ subscribe: second.subscribe })
+    expect(result.current.getStatus()).toBe('connecting')
+
+    act(() => second.callbacks[0]!.onOpen())
+    expect(lifecycle).toHaveBeenLastCalledWith('connected') // not 'reconnected'
+
+    // Same ts re-delivered on the new channel is NOT deduped away.
+    act(() => second.callbacks[0]!.onEvent(evt({ ts: 't1' })))
+    expect(onEvent).toHaveBeenCalledTimes(2)
+  })
+
+  it('never re-renders the host on status transitions (status is ref-backed)', () => {
+    const { subscribe, callbacks } = makeSubscribe()
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders += 1
+      return useAppRuntimeEvents(subscribe)
+    })
+    expect(renders).toBe(1)
+
+    act(() => callbacks[0]!.onOpen())
+    act(() => callbacks[0]!.onDone())
+
+    // connecting → open → reconnecting paid zero re-renders...
+    expect(renders).toBe(1)
+    // ...while the current value is still observable on demand.
+    expect(result.current.getStatus()).toBe('reconnecting')
   })
 
   it('unsubscribes a consumer handler via the returned disposer', () => {

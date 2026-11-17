@@ -19,6 +19,17 @@ function enc(s: string): Uint8Array {
   return bytes
 }
 
+function joinBytes(...chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, c) => sum + c.length, 0)
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const c of chunks) {
+    out.set(c, offset)
+    offset += c.length
+  }
+  return out
+}
+
 const VALID_EVENT = {
   v: 1,
   type: 'session_run_state_changed',
@@ -171,5 +182,46 @@ describe('subscribeAppEvents', () => {
     const onDone = vi.fn()
     subscribeAppEvents('console', 'agent/a/preview/app-events', { ...noopCallbacks(), onDone })
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+  })
+
+  it('reassembles an SSE frame split across network chunks (P3-3)', async () => {
+    const full = frame(VALID_EVENT)
+    const cut = Math.floor(full.length / 2)
+    const reader = { read: vi.fn() }
+    agentSessionRawRequestMock.mockResolvedValueOnce({ body: { getReader: () => reader } })
+    reader.read
+      .mockResolvedValueOnce({ done: false, value: enc(full.slice(0, cut)) })
+      .mockResolvedValueOnce({ done: false, value: enc(full.slice(cut)) })
+      .mockResolvedValueOnce({ done: true })
+
+    const onEvent = vi.fn()
+    subscribeAppEvents('console', 'agent/a/preview/app-events', { ...noopCallbacks(), onEvent })
+
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledTimes(1))
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ seq: 7, session_id: 's1' }))
+  })
+
+  it('decodes a UTF-8 multibyte codepoint split across chunk boundaries (P3-3)', async () => {
+    // 租 = E7 A7 9F, 户 = E6 88 B7 (UTF-8). The chunk cut lands *inside* 租, so
+    // a naive per-chunk decode would corrupt it; TextDecoder({stream:true})
+    // must hold the partial sequence.
+    const cjk = new Uint8Array([0xE7, 0xA7, 0x9F, 0xE6, 0x88, 0xB7]) // "租户"
+    const prefix = enc('data: {"v":1,"type":"session_run_state_changed","app_id":"app-1","tenant_id":"')
+    const suffix = enc('","role":"preview","session_id":"s1","seq":7,"ts":"2026-11-17T00:00:00.000000Z"}\n\n')
+    const chunk1 = joinBytes(prefix, cjk.slice(0, 2)) // ends mid-character
+    const chunk2 = joinBytes(cjk.slice(2), suffix)
+
+    const reader = { read: vi.fn() }
+    agentSessionRawRequestMock.mockResolvedValueOnce({ body: { getReader: () => reader } })
+    reader.read
+      .mockResolvedValueOnce({ done: false, value: chunk1 })
+      .mockResolvedValueOnce({ done: false, value: chunk2 })
+      .mockResolvedValueOnce({ done: true })
+
+    const onEvent = vi.fn()
+    subscribeAppEvents('console', 'agent/a/preview/app-events', { ...noopCallbacks(), onEvent })
+
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledTimes(1))
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ tenant_id: '租户' }))
   })
 })
