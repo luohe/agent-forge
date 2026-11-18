@@ -656,6 +656,20 @@ class TestRestore:
         _assert_http_error(response, 409, "container_running")
         assert client.restore_calls == [], "container_running 必须在 DB 层快速拒绝,不得触达节点"
 
+    def test_unavailable_instance_restorable_after_rebind(self, owner_caller, resource_pool, monkeypatch):
+        """换机重绑后实例是 UNAVAILABLE(无容器), 恢复不得被「容器运行中」误拦。"""
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.UNAVAILABLE)
+        client = self._fake_client(monkeypatch)
+        response = owner_caller.post(
+            _restore_url(node_id, app_id, "preview"),
+            json={"snapshot_key": _snapshot_key(node_id, app_id, "preview")},
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert response.get_json() == {"restored": True}
+        assert len(client.restore_calls) == 1
+
     def test_stopped_instance_key_scheme_other_role_not_blocked(self, owner_caller, resource_pool, monkeypatch):
         # preview 实例 RUNNING 不影响 published 恢复(AC-4 两态物理隔离)
         node_id = _create_node_row(resource_pool)

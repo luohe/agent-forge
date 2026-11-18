@@ -59,6 +59,11 @@ _RUN_PROGRESS_KEY = "agent:node:backup:run:{}"
 _RUN_PROGRESS_TTL_SECONDS = 300
 _PROGRESS_KEY_PREFIX = "agent:node:backup:progress:{}:"
 
+# 恢复前置闸: 只在「真有容器在跑」时拒——RUNNING 是跑着;INITIALIZING 在建目录/自检。
+# STOPPED/READY/UNAVAILABLE/MAINTENANCE 都无活跃容器, 换机重绑后实例是 UNAVAILABLE(无容器),
+# 必须放行恢复(节点侧仍会做容器权威校验)。
+_RESTORE_BLOCK_STATUSES = frozenset({AppInstanceStatus.RUNNING, AppInstanceStatus.INITIALIZING})
+
 
 # ─────────────── service-layer errors (controller maps to agent 域 HTTP 错误) ───────────────
 
@@ -377,7 +382,7 @@ def restore_snapshot(
             AgentAppInstance.runtime_role == role,
         )
     )
-    if instance is not None and instance.status != AppInstanceStatus.STOPPED:
+    if instance is not None and instance.status in _RESTORE_BLOCK_STATUSES:
         raise ContainerRunningError(f"instance for app {app_id}/{role} is {instance.status}; stop it first")
 
     client = build_node_client(node.internal_url or "")
