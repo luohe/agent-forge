@@ -138,7 +138,7 @@ def pack_snapshot(
         size_bytes = temp_path.stat().st_size
         upload_cb = None
         if progress is not None:
-            upload_cb = lambda done: progress("upload", done, size_bytes)  # noqa: E731
+            upload_cb = lambda done, total: progress("upload", done, total)  # noqa: E731
         oss.put_snapshot(key, temp_path, progress_cb=upload_cb)
     except BackupIOError:
         raise

@@ -30,6 +30,9 @@ class RedisBackupProgressRecorder:
         self._key = f"agent:node:backup:progress:{node_id}:{app_id}:{role}"
         self._last_report = 0.0
 
+    def __call__(self, phase: str, done_bytes: int, total_bytes: int) -> None:
+        self.report(phase, done_bytes, total_bytes)
+
     def report(self, phase: str, done_bytes: int, total_bytes: int) -> None:
         now = time.monotonic()
         if now - self._last_report < _MIN_REPORT_INTERVAL_SECONDS:
