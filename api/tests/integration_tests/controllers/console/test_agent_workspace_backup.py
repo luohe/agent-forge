@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import pathlib
 from collections.abc import Generator
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -585,6 +586,34 @@ class TestBackupLatest:
         response = owner_caller.get(_latest_url(node_id))
         assert response.status_code == 200, response.get_data(as_text=True)
         assert response.get_json() == {"enabled": False, "latest": None}
+
+    def test_latest_merges_periodic_oss_snapshots(self, owner_caller, resource_pool, monkeypatch):
+        """周期 sweep 快照(不落账本)也算「最近备份」: 时间取两侧最新, 份数是 key 去重并集。"""
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: True)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        with session_factory.create_session() as session:
+            session.add(
+                AgentWorkspaceBackupSnapshot(
+                    node_id=node_id,
+                    app_id=app_id,
+                    runtime_role=RuntimeRole.PREVIEW,
+                    snapshot_key=_snapshot_key(node_id, app_id, "preview", "20261115-073000"),
+                    size_bytes=1,
+                    taken_at=datetime(2026, 11, 15, 7, 30),
+                )
+            )
+            session.commit()
+        # ledger 行取一个过去时点(07:30); OSS 上还有一个 ledger 没有的周期快照(08:30, 更新)
+        periodic_key = _snapshot_key(node_id, app_id, "preview", "20261115-083000")
+        fake_storage = _FakeOssStorage([{"Key": f"dify/{periodic_key}", "Size": 99}])
+        monkeypatch.setattr(backup_service, "build_oss_storage", lambda: fake_storage)
+
+        response = owner_caller.get(_latest_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        body = response.get_json()
+        assert body["enabled"] is True
+        assert body["latest"] == {"time": "2026-11-15T08:30:00Z", "count": 2}
 
 
 # ─────────────── §3.2 手动恢复 ───────────────

@@ -26,7 +26,7 @@ from operator import itemgetter
 from typing import Any, cast
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -469,25 +469,77 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
 # ─────────────── §3.4 节点最近备份摘要(换机指引清单「备份」步状态) ───────────────
 
 
-def latest_backup_summary(session: Session, *, node_id: str) -> dict[str, Any]:
-    """Aggregate ledger rows for one node: latest ``taken_at`` + total snapshot count.
+def _list_oss_node_entries(storage: JDCloudOSSStorage, *, node_id: str) -> list[tuple[str, datetime]]:
+    """One-shot OSS listing of the whole ``{node_id}`` prefix as (logical_key, taken_at) pairs.
 
-    Does not depend on OSS or current binding (决策 D4); ``enabled`` keeps the same
-    jdcloud-oss-configured口径 as §3.1. ``latest`` is null when the node has no ledger rows.
+    Used by the node-level latest summary so periodic-sweep snapshots (not ledgered)
+    also surface as the node's most recent backup.
+    """
+    logical_prefix = f"{SNAPSHOT_KEY_ROOT}/{node_id}/"
+    physical_prefix = posixpath.join(storage.folder, logical_prefix) if storage.folder else logical_prefix
+    folder_prefix = f"{storage.folder}/" if storage.folder else ""
+
+    entries: list[tuple[str, datetime]] = []
+    request: dict[str, Any] = {"Bucket": storage.bucket_name, "Prefix": physical_prefix, "MaxKeys": 1000}
+    while True:
+        page = storage.client.list_objects_v2(**request)
+        for item in page.get("Contents", []):
+            physical_key = item.get("Key")
+            if not isinstance(physical_key, str) or not physical_key.startswith(folder_prefix):
+                continue
+            logical_key = physical_key[len(folder_prefix) :] if folder_prefix else physical_key
+            taken_at = _parse_snapshot_time(logical_key)
+            if taken_at is None:
+                continue
+            entries.append((logical_key, taken_at.replace(tzinfo=None)))
+        if not page.get("IsTruncated"):
+            break
+        token = page.get("NextContinuationToken")
+        if not token:
+            break
+        request["ContinuationToken"] = token
+    return entries
+
+
+def latest_backup_summary(session: Session, *, node_id: str) -> dict[str, Any]:
+    """Latest snapshot time + total count across BOTH sources (ledger ∪ OSS).
+
+    Ledger rows are Console-triggered backups (决策 D4); OSS carries the node periodic
+    sweep, whose timestamps also count as "最近备份" for the migration checklist's
+    backup step. ``count`` is the deduped union of known snapshot keys. OSS listing
+    is best-effort — a transient failure degrades to ledger-only rather than hiding
+    existing history. ``enabled`` keeps the same jdcloud-oss-configured口径 as §3.1.
     """
     _require_node(session, node_id)
-    latest = session.scalar(
-        select(func.max(AgentWorkspaceBackupSnapshot.taken_at)).where(AgentWorkspaceBackupSnapshot.node_id == node_id)
-    )
-    count = int(
-        session.scalar(
-            select(func.count())
-            .select_from(AgentWorkspaceBackupSnapshot)
-            .where(AgentWorkspaceBackupSnapshot.node_id == node_id)
+    latest_time: datetime | None = None
+    seen_keys: set[str] = set()
+    for key, taken in session.execute(
+        select(AgentWorkspaceBackupSnapshot.snapshot_key, AgentWorkspaceBackupSnapshot.taken_at).where(
+            AgentWorkspaceBackupSnapshot.node_id == node_id
         )
-        or 0
-    )
+    ).all():
+        seen_keys.add(key)
+        if latest_time is None or taken > latest_time:
+            latest_time = taken
+
+    oss_configured = jdcloud_oss_configured()
+    if oss_configured:
+        try:
+            for key, taken in _list_oss_node_entries(build_oss_storage(), node_id=node_id):
+                seen_keys.add(key)
+                if latest_time is None or taken > latest_time:
+                    latest_time = taken
+        except Exception:
+            # OSS 瞬断不误伤: 只用账本的口径返回(D4 自愈合同款安全闸)。
+            logger.warning(
+                "node %s latest backup summary: OSS listing failed; serving ledger only",
+                node_id,
+                exc_info=True,
+            )
+
     return {
-        "enabled": jdcloud_oss_configured(),
-        "latest": None if latest is None else {"time": latest.strftime("%Y-%m-%dT%H:%M:%SZ"), "count": count},
+        "enabled": oss_configured,
+        "latest": None
+        if latest_time is None
+        else {"time": latest_time.strftime("%Y-%m-%dT%H:%M:%SZ"), "count": len(seen_keys)},
     }
