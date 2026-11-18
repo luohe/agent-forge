@@ -195,6 +195,7 @@ def build_node_app(
             control_token=control_token,
         ),
         workspace_backup_service=backup_service,
+        service_state=lambda: self_config.service_state,
     )
     _attach_heartbeat(app, self_config=self_config, apps_root=apps_root, control_token=control_token)
     _attach_workspace_backup(app, backup_service)

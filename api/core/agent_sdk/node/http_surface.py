@@ -66,6 +66,7 @@ _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
+_SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 # Stores a callable returning the current limit (agent-node-logical-binding
@@ -215,6 +216,34 @@ def _runner_token_path(path: str) -> bool:
         or path.endswith("/internal/tool-call")
         or path.endswith("/internal/event-report")
     )
+
+
+def _is_maintenance_allowed_path(path: str) -> bool:
+    """Paths that must stay reachable while the node is offline (maintenance mode).
+
+    - ``/health``: liveness probe for the ops plane.
+    - workspace-backup: snapshot/restore are the point of taking the node offline.
+    - ``/instances/stop``: the offline fan-out's own teardown channel.
+    """
+    if path == "/health":
+        return True
+    if path.endswith("/instances/stop"):
+        return True
+    return "/workspace-backup/" in path
+
+
+@web.middleware
+async def _require_serving_state(request: web.Request, handler):
+    """Offline-side AOP 拦截 (A 方案): the node only serves while service_state is serving.
+
+    Config-pull keeps ``self_config.service_state`` current, so a node flipped
+    offline starts refusing every user/runtime path here — with one stable code
+    (``node_maintenance``) so chat/file surfaces all show the same banner.
+    """
+    get_service_state = request.app[_SERVICE_STATE_KEY]
+    if get_service_state() != "serving" and not _is_maintenance_allowed_path(request.path):
+        raise web.HTTPConflict(text=json.dumps({"code": "node_maintenance"}), content_type="application/json")
+    return await handler(request)
 
 
 @web.middleware
@@ -386,6 +415,19 @@ async def _ensure(request: web.Request) -> web.Response:
             text=json.dumps({"code": "runtime_identity_conflict"}), content_type="application/json"
         ) from error
     return web.json_response({"ensured": True})
+
+
+async def _instance_stop(request: web.Request) -> web.Response:
+    """Instance-level stop (A 方案下线真停): tear down the container, keep the data dirs.
+
+    Unlike ``/destroy`` (which also rmtrees ``local_data_path``), ``stop`` only
+    removes the running container so the node can flip to a truly-cold maintenance
+    state while its workspaces stay restorable/rebuildable on next ensure. Idempotent."
+    """
+    key = _key(request)
+    manager = _manager(request.app)
+    await manager.stop(key)
+    return web.json_response({"stopped": True})
 
 
 async def _destroy(request: web.Request) -> web.Response:
@@ -1790,6 +1832,7 @@ def create_node_app(
     runner_tokens: object,
     tool_caller: _ToolCallerLike | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
+    service_state: Callable[[], str | None] = lambda: "serving",
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1807,12 +1850,18 @@ def create_node_app(
     # through to _normalize_oversize_body for the JSON contract.
     app = web.Application(
         client_max_size=_REQUEST_BODY_HARD_LIMIT_BYTES,
-        middlewares=[_normalize_oversize_body, _authenticate_control_plane, _authenticate_runner_outbound],
+        middlewares=[
+            _normalize_oversize_body,
+            _authenticate_control_plane,
+            _authenticate_runner_outbound,
+            _require_serving_state,
+        ],
     )
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
+    app[_SERVICE_STATE_KEY] = service_state
     app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
@@ -1831,6 +1880,7 @@ def create_node_app(
     app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
     app.router.add_post(f"{prefix}/ensure", _ensure)
+    app.router.add_post(f"{prefix}/instances/stop", _instance_stop)
     app.router.add_post(f"{prefix}/destroy", _destroy)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)

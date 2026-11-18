@@ -29,6 +29,7 @@ class FakeContainerManager:
         self.ensured_env: list[dict | None] = []
         self.destroyed: list[tuple[RuntimeInstanceKey, str | None, int | None]] = []
         self.bindings: dict[RuntimeInstanceKey, tuple[str, int, str]] = {}
+        self.stopped_keys: list[RuntimeInstanceKey] = []
         self._order_log = order_log
 
     async def ensure(self, key, instance_id, node_id, data_path, generation, runtime_env=None):
@@ -47,7 +48,6 @@ class FakeContainerManager:
         return _Ref()
 
     async def destroy(self, key, *, instance_id=None, generation=None):
-        from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 
         binding = self.bindings.get(key)
         if binding is None or binding[:2] != (instance_id, generation):
@@ -63,6 +63,9 @@ class FakeContainerManager:
         if binding is None or binding[:2] != (instance_id, generation):
             return None
         return binding[2]
+
+    async def stop(self, key):
+        self.stopped_keys.append(key)
 
 
 class _FakeEventStream:
@@ -229,6 +232,7 @@ def _make_app(
     workspace_file_max_bytes=15 * 1024 * 1024,
     runner_tokens=None,
     tool_caller=None,
+    service_state=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -253,6 +257,7 @@ def _make_app(
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
         tool_caller=tool_caller,
+        **({"service_state": service_state} if service_state is not None else {}),
     )
     return app, manager, proxy
 
@@ -3107,3 +3112,114 @@ def test_event_report_relays_without_title_when_title_read_fails(tmp_path) -> No
     assert body == {"completed": True}
     (payload,) = caller.event_reports
     assert "auto_title" not in payload
+
+
+# ─────────────── A 方案: service_state 横切中间件 + 实例级 stop ───────────────
+
+
+def test_offline_middleware_blocks_user_and_runtime_paths(tmp_path) -> None:
+    """Offline 时: 用户/运行面路径一律 409 node_maintenance; allowlist 全部放行。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            # 横切一: 用户数据面(文件)
+            upload = FormData()
+            upload.add_field("file", b"x", filename="a.txt")
+            resp_file = await client.post(
+                "/nodes/apps/app-1/roles/preview/files?instance_id=instance-1&generation=3", data=upload
+            )
+            assert resp_file.status == 409
+            assert (await resp_file.json()) == {"code": "node_maintenance"}
+
+            # ensure 不重建
+            resp_ensure = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 1},
+            )
+            assert resp_ensure.status == 409
+            assert (await resp_ensure.json()) == {"code": "node_maintenance"}
+
+            # allowlist: health 放行
+            assert (await client.get("/health")).status == 200
+            # allowlist: workspace-backup 管理面放行(无备份 service → 503, 但绝不是 node_maintenance)
+            resp_backup = await client.post("/nodes/apps/app-1/roles/preview/workspace-backup/snapshot", json={})
+            assert resp_backup.status != 409 or (await resp_backup.json())["code"] != "node_maintenance"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_offline_middleware_allows_instances_stop(tmp_path) -> None:
+    """下线自己的 fan-out 通道 /instances/stop 必须放行。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/roles/preview/instances/stop", json={})
+            assert response.status == 200
+            assert await response.json() == {"stopped": True}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_instance_stop_endpoint_calls_manager_stop(tmp_path) -> None:
+    """实例级 stop 直通 ContainerManager.stop(幂等, 不删目录)。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            key = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+            response = await client.post("/nodes/apps/app-1/roles/preview/instances/stop", json={})
+            assert response.status == 200
+            assert manager.stopped_keys == [key]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_serving_state_allows_runtime_paths(tmp_path) -> None:
+    """serving 时横切不拦截(发文 lifecycle 业务校验)。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "serving")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 1},
+            )
+            # ensure 应 200(manager 记录)或 409(身份), 绝不是 409 node_maintenance
+            assert (await response.json()).get("code") != "node_maintenance"
+            assert manager.ensured
+        finally:
+            await client.close()
+
+    asyncio.run(run())

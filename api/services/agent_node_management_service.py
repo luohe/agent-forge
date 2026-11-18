@@ -133,19 +133,63 @@ def unbind_node(
     return node
 
 
+def _stop_live_containers_best_effort(node: Node, session: Session) -> None:
+    """A 方案下线真停: tear down every live container on this node (dirs kept).
+
+    Best-effort and never raises — the offline decision itself is the contract;
+    a single unreachable/fast container teardown is logged and left for the next
+    pass. Routes through NodeAgentClient (trusted control channel), same client
+    the backup path uses, so failures keep their httpx/JSON error codes.
+    """
+    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
+    from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
+
+    if not node.internal_url:
+        logger.warning("offline sweep skipped container teardown: node %s has no internal_url", node.node_id)
+        return
+    live = session.scalars(
+        select(AgentAppInstance).where(
+            AgentAppInstance.node_id == node.node_id,
+            AgentAppInstance.status.in_(
+                [AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.INITIALIZING]
+            ),
+        )
+    ).all()
+    if not live:
+        return
+    client = NodeAgentClient(transport=NodeHttpTransport(), node_url=node.internal_url)
+    for instance in live:
+        try:
+            client.stop_instance(RuntimeInstanceKey(app_id=instance.app_id, role=instance.runtime_role))
+        except Exception:
+            logger.warning(
+                "offline fan-out: failed to stop container for %s/%s on %s",
+                instance.app_id,
+                instance.runtime_role.value,
+                node.node_id,
+                exc_info=True,
+            )
+
+
 def set_node_offline(
     session: Session,
     *,
     logical_node_id: str,
     index: NodeInstanceIndex | None = None,
 ) -> Node:
-    """Take a bound node out of service and sweep its live instances (FR-5).
+    """Take a bound node out of service (A 方案): no new traffic + containers stopped.
 
-    Never touches the binding, ``deployment_enabled`` or ``status``.
+    Service state flips offline and stale rows sweep UNAVAILABLE exactly as before;
+    on top of that every live (app, role) container on the node is asked to stop,
+    so the node becomes a truly cold maintenance target — backups taken here are
+    cold snapshots by construction.
     """
     node = _get_bound_node_or_raise(session, logical_node_id)
     node.service_state = ServiceState.OFFLINE
     _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
+    _stop_live_containers_best_effort(node=node, session=session)
     return node
 
 

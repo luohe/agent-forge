@@ -144,6 +144,10 @@ class NodeAgentClient:
             {"instance_id": instance_id, "generation": generation},
         )
 
+    def stop_instance(self, key: RuntimeInstanceKey) -> dict[str, Any]:
+        """Instance-level stop (A 方案): kill the running container, keep the data dirs."""
+        return self._transport.post(self._url(key, "/instances/stop"), {})
+
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, "/recreate"),

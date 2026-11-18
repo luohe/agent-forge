@@ -33,7 +33,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 # ─────────────── bootstrap (before any app/config import) ───────────────
 
@@ -55,23 +55,24 @@ for _candidate in (os.environ.get("DIFY_TEST_ENV_FILE"), str(_TESTS_DIR / ".env"
 if not _ENV_LOADED:
     raise RuntimeError("No integration test env file found; set DIFY_TEST_ENV_FILE to a configured .env.")
 
-from app_factory import create_app  # noqa: E402
+from app_factory import create_app
 
 _CACHED_APP: Flask = create_app()
 
-from core.agent_sdk.adapters.redis_runtime_state import NodeResource  # noqa: E402
-from core.db.session_factory import session_factory  # noqa: E402
-from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN  # noqa: E402
-from extensions.ext_redis import redis_client  # noqa: E402
-from extensions.redis_names import serialize_redis_name  # noqa: E402
-from libs.datetime_utils import naive_utc_now  # noqa: E402
-from libs.token import _real_cookie_name, generate_csrf_token  # noqa: E402
-from models import Account, Tenant, TenantAccountJoin  # noqa: E402
-from models.account import AccountStatus, TenantAccountRole  # noqa: E402
-from models.agent_app_instance import AgentAppNodeBinding, Node  # noqa: E402
-from models.model import App  # noqa: E402
-from services.account_service import AccountService  # noqa: E402
+from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
+from core.agent_sdk.adapters.redis_runtime_state import NodeResource
+from core.db.session_factory import session_factory
+from extensions.ext_redis import redis_client
+from extensions.redis_names import serialize_redis_name
+from libs.datetime_utils import naive_utc_now
+from libs.token import _real_cookie_name, generate_csrf_token
+from models import Account, Tenant, TenantAccountJoin
+from models.account import AccountStatus, TenantAccountRole
+from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node
+from models.model import App
+from services.account_service import AccountService
 
+_MGMT_BASE = "/console/api"
 _MGMT = "/console/api/agent-nodes/mgmt"
 _PHYSICAL = "/console/api/agent-nodes/mgmt/physical"
 _MEMBERS_KEY = "agent:node:members"
@@ -609,6 +610,100 @@ class TestNodeBindActions:
         online = owner_caller.post(f"{_MGMT}/{node_id}/online")
         assert online.status_code == 200, online.get_data(as_text=True)
         assert online.get_json()["service_state"] == "serving"
+
+    def test_availability_reason_transitions(self, owner_caller, bound_node):
+        """A3 availability 端点: serving → offline ⇒ reason 翻转为 node_maintenance。"""
+        from models.agent import Agent
+
+        node_id = bound_node["node_id"]
+        app_id = str(uuid4())
+        with session_factory.create_session() as session:
+            session.add(AgentAppNodeBinding(app_id=app_id, tenant_id=str(uuid4()), node_id=node_id))
+            session.add(
+                Agent(
+                    tenant_id=str(uuid4()),
+                    name="avail-test",
+                    agent_kind="dify_agent",
+                    scope="roster",
+                    source="roster",
+                    backing_app_id=app_id,
+                )
+            )
+            agent = session.scalar(select(Agent).where(Agent.backing_app_id == app_id))
+            session.commit()
+            real_agent_id = str(agent.id)
+
+        # serving
+        serving = owner_caller.get(f"{_MGMT_BASE}/agent/{real_agent_id}/preview/availability")
+        assert serving.status_code == 200, serving.get_data(as_text=True)
+        assert serving.get_json() == {"available": True, "reason": None}
+
+        # offline → node_maintenance
+        offline = owner_caller.post(f"{_MGMT}/{node_id}/offline")
+        assert offline.status_code == 200
+        down = owner_caller.get(f"{_MGMT_BASE}/agent/{real_agent_id}/preview/availability")
+        assert down.get_json() == {"available": False, "reason": "node_maintenance"}
+
+        # 清理 agent
+        with session_factory.create_session() as session:
+            session.execute(delete(Agent).where(Agent.id == agent.id))
+            session.commit()
+
+    def test_offline_fans_out_stop_instance_for_live_containers(self, owner_caller, bound_node, monkeypatch):
+        """A 方案: 下线时逐 live 实例调节点 /instances/stop(best-effort, 不阻断下线)。"""
+        from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
+
+        node_id = bound_node["node_id"]
+        app_a, app_b = str(uuid4()), str(uuid4())
+        resource_pool_apps = (app_a, app_b)
+        with session_factory.create_session() as session:
+            session.add_all(
+                [
+                    AgentAppNodeBinding(app_id=app_a, tenant_id=str(uuid4()), node_id=node_id),
+                    AgentAppNodeBinding(app_id=app_b, tenant_id=str(uuid4()), node_id=node_id),
+                ]
+            )
+            session.commit()
+        for app_id, role, status in (
+            (app_a, RuntimeRole.PREVIEW, AppInstanceStatus.RUNNING),
+            (app_b, RuntimeRole.PUBLISHED, AppInstanceStatus.READY),
+            (app_a, RuntimeRole.PUBLISHED, AppInstanceStatus.STOPPED),
+        ):
+            with session_factory.create_session() as session:
+                session.add(
+                    AgentAppInstance(
+                        app_id=app_id,
+                        tenant_id=str(uuid4()),
+                        runtime_role=role,
+                        node_id=node_id,
+                        status=status,
+                        local_data_path=f"/apps/{role.value}/{app_id}",
+                    )
+                )
+                session.commit()
+
+        stops: list[tuple[str, str]] = []
+
+        class _RecordingClient:
+            def __init__(self, **kwargs):
+                pass
+
+            def stop_instance(self, key):
+                stops.append((key.app_id, key.role.value))
+                return {"stopped": True}
+
+        monkeypatch.setattr("core.agent_sdk.adapters.node_agent_client.NodeAgentClient", _RecordingClient)
+
+        response = owner_caller.post(f"{_MGMT}/{node_id}/offline")
+        assert response.status_code == 200, response.get_data(as_text=True)
+
+        # 只对 RUNNING/READY 两个 live 实例发停止; STOPPED 不重复停
+        assert sorted(stops) == sorted([(app_a, "preview"), (app_b, "published")])
+
+        # 清理 instance 行(resource_pool 只管 nodes/apps, instance 行需手清)
+        with session_factory.create_session() as session:
+            session.execute(delete(AgentAppInstance).where(AgentAppInstance.app_id.in_(resource_pool_apps)))
+            session.commit()
 
     def test_deployment_off_then_on_roundtrip(self, owner_caller, bound_node):
         node_id = bound_node["node_id"]
