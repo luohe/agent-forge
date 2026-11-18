@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   parseWorkspaceBackupError,
+  useBackupProgress,
   useBackupSnapshots,
   useRestoreWorkspaceBackup,
 } from '@/service/agent-workspace-backup'
@@ -66,6 +67,7 @@ function AppRoleRestoreSection({
   const { t } = useTranslation('agentNodes')
   const { data, isPending, isError } = useBackupSnapshots(nodeId, app.app_id, role)
   const restoreMutation = useRestoreWorkspaceBackup()
+  const { data: progressData } = useBackupProgress(nodeId)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [restoreError, setRestoreError] = useState<string | null>(null)
@@ -74,6 +76,9 @@ function AppRoleRestoreSection({
   const snapshots = data?.snapshots ?? []
   const roleLabelKey = role === 'preview' ? 'backup.rolePreview' : 'backup.rolePublished'
   const canRestore = data?.enabled && snapshots.length > 0 && !restoreDone
+  const itemProgress = progressData?.items?.find(
+    (item) => item.app_id === app.app_id && item.role === role,
+  )
 
   const openConfirm = () => {
     if (!selectedKey) return
@@ -124,6 +129,21 @@ function AppRoleRestoreSection({
       {isPending && (
         <p className="system-xs-regular text-text-tertiary">
           {t(($) => $['backup.snapshotsLoading'])}
+        </p>
+      )}
+      {restoreMutation.isPending && itemProgress && (
+        <p className="system-xs-regular tabular-nums text-text-tertiary">
+          <span aria-hidden className="i-ri-loader-4-line mr-1 inline-block size-3.5 animate-spin align-middle text-text-accent" />
+          {itemProgress.phase === 'extract'
+            ? t(($) => $['backup.phaseExtract'])
+            : (
+                <>
+                  {t(($) => $[itemProgress.phase === 'download' ? 'backup.phaseDownload' : 'backup.phaseUpload'])}
+                  {itemProgress.total_bytes > 0
+                    ? ` ${Math.round((itemProgress.done_bytes / itemProgress.total_bytes) * 100)}%`
+                    : ''}
+                </>
+              )}
         </p>
       )}
       {!isPending && isError && (

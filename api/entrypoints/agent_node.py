@@ -107,6 +107,7 @@ def build_node_app(
         raise SystemExit("AGENT_NODE_CONTROL_TOKEN is required for Node HTTP authentication")
 
     self_config = self_config or _create_self_config()
+    import redis
 
     if not dify_config.AGENT_NODE_CONTROL_PLANE_URL:
         raise SystemExit("AGENT_NODE_CONTROL_PLANE_URL is required for the Node Agent")
@@ -141,7 +142,16 @@ def build_node_app(
         identity_forget=identity_forget,
         runner_tokens=runner_tokens,
     )
-    backup_service = WorkspaceBackupService(apps_root=apps_root, self_config=self_config)
+    from core.agent_sdk.node.workspace_backup.progress import RedisBackupProgressRecorder
+
+    progress_redis = redis.from_url(_redis_url(dify_config))
+    backup_service = WorkspaceBackupService(
+        apps_root=apps_root,
+        self_config=self_config,
+        progress_factory=lambda node_id, app_id, role: RedisBackupProgressRecorder(
+            progress_redis, node_id=node_id, app_id=app_id, role=role
+        ),
+    )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(
         docker_client, identity_forget=identity_forget, node_id=lambda: self_config.effective_node_id

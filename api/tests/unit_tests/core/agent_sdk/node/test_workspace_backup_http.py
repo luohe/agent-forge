@@ -57,7 +57,7 @@ class _SlowPutOSS(FakeSnapshotOSS):
         self.started = threading.Event()
         self.proceed = threading.Event()
 
-    def put_snapshot(self, logical_key, local_path):
+    def put_snapshot(self, logical_key, local_path, progress_cb=None):
         self.started.set()
         assert self.proceed.wait(timeout=30)
         super().put_snapshot(logical_key, local_path)

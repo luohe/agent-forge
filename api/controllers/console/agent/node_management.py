@@ -100,6 +100,7 @@ from services.agent_workspace_backup_service import (
     NodeBackupFailedError,
     RestoreInProgressError,
     SnapshotNotFoundError,
+    backup_progress,
     latest_backup_summary,
 )
 from services.agent_workspace_backup_service import (
@@ -342,6 +343,25 @@ class BackupLatestResponse(ResponseModel):
     latest: BackupLatestItem | None = None
 
 
+class BackupProgressItem(ResponseModel):
+    app_id: str
+    role: str
+    phase: str | None = None
+    done_bytes: int = 0
+    total_bytes: int = 0
+
+
+class BackupProgressRun(ResponseModel):
+    done_count: int
+    total_count: int
+    phase: str
+
+
+class BackupProgressResponse(ResponseModel):
+    run: BackupProgressRun | None = None
+    items: list[BackupProgressItem] = []
+
+
 class BackupRestoreResponse(ResponseModel):
     restored: bool
 
@@ -375,6 +395,9 @@ register_response_schema_models(
     BackupLatestItem,
     BackupLatestResponse,
     BackupRestoreResponse,
+    BackupProgressItem,
+    BackupProgressRun,
+    BackupProgressResponse,
     NodeBackupResultItem,
     NodeBackupResponse,
 )
@@ -844,6 +867,31 @@ class AgentNodeBackupLatestApi(Resource):
             except NodeNotFoundError as error:
                 _raise_http(error)
         return dump_response(BackupLatestResponse, payload), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/backup/progress")
+class AgentNodeBackupProgressApi(Resource):
+    @console_ns.doc("workspace_backup_progress")
+    @console_ns.doc(
+        description=(
+            "节点备份/恢复进度快照(A 方案): Redis run 计数 + 逐 (app, role) 字节进度,"
+            "刷新页面可续; 无在途任务时 run=null items=[]." + _BACKUP_DOC
+        )
+    )
+    @console_ns.response(200, "Backup progress", console_ns.models[BackupProgressResponse.__name__])
+    @console_ns.response(404, "Node not found")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, node_id: str):
+        with session_factory.create_session() as session:
+            try:
+                payload = backup_progress(session, node_id=node_id)
+            except NodeNotFoundError as error:
+                _raise_http(error)
+        return dump_response(BackupProgressResponse, payload), 200
 
 
 @console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps/<string:app_id>/<string:runtime_role>/backup/restore")

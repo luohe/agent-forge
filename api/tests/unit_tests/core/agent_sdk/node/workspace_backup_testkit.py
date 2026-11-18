@@ -23,10 +23,10 @@ class FakeSnapshotOSS:
         self.last_modified: dict[str, object] = {}
         self.deleted: list[str] = []
 
-    def put_snapshot(self, logical_key: str, local_path: Path) -> None:
+    def put_snapshot(self, logical_key: str, local_path: Path, progress_cb=None) -> None:
         self.store[logical_key] = Path(local_path).read_bytes()
 
-    def download_snapshot(self, logical_key: str, local_path: Path) -> None:
+    def download_snapshot(self, logical_key: str, local_path: Path, progress_cb=None) -> None:
         if logical_key not in self.store:
             raise SnapshotNotFoundError(logical_key)
         Path(local_path).write_bytes(self.store[logical_key])

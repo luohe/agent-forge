@@ -38,6 +38,20 @@ export type BackupLatestResponse = {
   latest: { time: string; count: number } | null
 }
 
+/** 契约 §3.5：节点备份/恢复进度快照（A 方案，Redis 载体、刷新可续）。 */
+export type BackupProgressItem = {
+  app_id: string
+  role: WorkspaceBackupRuntimeRole
+  phase: string | null
+  done_bytes: number
+  total_bytes: number
+}
+
+export type BackupProgressResponse = {
+  run: { done_count: number; total_count: number; phase: string } | null
+  items: BackupProgressItem[]
+}
+
 /** 契约 §3.3：节点级编排逐项汇总（部分成功语义，单个失败不阻断其余）。 */
 export type NodeBackupResultItem = {
   app_id: string
@@ -89,7 +103,23 @@ export const workspaceBackupSnapshotsKey = (
 export const workspaceBackupLatestKey = (nodeId: string) =>
   [NAME_SPACE, 'latest', nodeId] as const
 
+export const workspaceBackupProgressKey = (nodeId: string) =>
+  [NAME_SPACE, 'progress', nodeId] as const
+
 // ───────────────────── queries ─────────────────────
+
+export const useBackupProgress = (nodeId: string | undefined) => {
+  const node = nodeId ?? ''
+  return useQuery<BackupProgressResponse>({
+    queryKey: workspaceBackupProgressKey(node),
+    queryFn: () =>
+      get<BackupProgressResponse>(`/agent-nodes/mgmt/${encodeURIComponent(node)}/backup/progress`),
+    enabled: !!nodeId,
+    // 备份/恢复是长任务, 1.5s 轮询刷新进度; 无在途任务时 run=null 自然停靠
+    refetchInterval: 1500,
+    staleTime: 0,
+  })
+}
 
 export const useBackupLatest = (nodeId: string | undefined) => {
   const node = nodeId ?? ''

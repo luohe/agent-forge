@@ -129,7 +129,7 @@ def test_in_flight_lock_blocks_second_snapshot(tmp_path, enabled_env) -> None:
     proceed = threading.Event()
 
     class _SlowOSS(FakeSnapshotOSS):
-        def put_snapshot(self, logical_key, local_path):
+        def put_snapshot(self, logical_key, local_path, progress_cb=None):
             started.set()
             assert proceed.wait(timeout=30)
             super().put_snapshot(logical_key, local_path)

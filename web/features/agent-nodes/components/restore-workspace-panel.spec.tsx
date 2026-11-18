@@ -42,6 +42,7 @@ vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
   return {
     ...actual,
     useRestoreWorkspaceBackup: () => ({ mutate: restoreMutate, isPending: false }),
+    useBackupProgress: () => ({ data: undefined }),
     useBackupSnapshots: (
       _nodeId: string | undefined,
       appId: string | undefined,

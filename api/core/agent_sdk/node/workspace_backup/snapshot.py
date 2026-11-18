@@ -89,25 +89,27 @@ def pack_snapshot(
     oss: SnapshotOSS,
     now: datetime | None = None,
     max_bytes: int = 0,
+    progress=None,
 ) -> SnapshotResult:
     """Tar + zst the app's ``claude/`` and ``workspace/`` and upload the archive.
 
     ``max_bytes`` from ``AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES`` (0 = uncapped);
     workspaces above it are rejected with :class:`BackupTooLargeError` BEFORE any
-    packing starts so a huge workspace can't eat all of the disk and network."""
-
-    """Tar + zstd the app's ``claude/`` and ``workspace/`` and upload the archive."""
+    packing starts so a huge workspace can't eat all of the disk and network.
+    ``progress(phase, done_bytes, total_bytes)`` (optional) receives "pack" and
+    "upload" phase byte counters — total source bytes is computed up-front (the
+    same pass that feeds the size gate), so pack percentage is exact.
+    """
 
     root = Path(app_root)
     sources = [sub for sub in SNAPSHOT_SUBDIRS if (root / sub).is_dir()]
     if not sources:
         raise BackupIOError(f"no claude/ or workspace/ directory under {root}")
-    if max_bytes > 0:
-        total = sum(_tree_size_bytes(root / sub) for sub in sources)
-        if total > max_bytes:
-            raise BackupTooLargeError(
-                f"workspace for {app_id}/{role} is {total} bytes — exceeds {max_bytes} backup cap"
-            )
+    total_source = sum(_tree_size_bytes(root / sub) for sub in sources)
+    if max_bytes > 0 and total_source > max_bytes:
+        raise BackupTooLargeError(
+            f"workspace for {app_id}/{role} is {total_source} bytes — exceeds {max_bytes} backup cap"
+        )
     moment = now or datetime.now(UTC)
     key = snapshot_key(node_id, app_id, role, moment)
 
@@ -116,14 +118,28 @@ def pack_snapshot(
     temp_path = Path(temp_name)
     size_bytes = 0
     try:
+        packed = 0
         with open(temp_path, "wb") as raw:
             compressor = zstd.ZstdCompressor(level=3)
             with compressor.stream_writer(raw) as zstream:
                 with tarfile.open(fileobj=zstream, mode="w|") as tar:
                     for sub in sources:
-                        tar.add(root / sub, arcname=sub)
+                        base = root / sub
+                        for dirpath, dirnames, filenames in os.walk(base):
+                            dirnames.sort()
+                            filenames.sort()
+                            tar.add(dirpath, arcname=Path(sub) / Path(dirpath).relative_to(base), recursive=False)
+                            for name in filenames:
+                                fpath = Path(dirpath) / name
+                                tar.add(fpath, arcname=Path(sub) / fpath.relative_to(base))
+                                packed += fpath.stat().st_size
+                                if progress is not None:
+                                    progress("pack", packed, total_source)
         size_bytes = temp_path.stat().st_size
-        oss.put_snapshot(key, temp_path)
+        upload_cb = None
+        if progress is not None:
+            upload_cb = lambda done: progress("upload", done, size_bytes)  # noqa: E731
+        oss.put_snapshot(key, temp_path, progress_cb=upload_cb)
     except BackupIOError:
         raise
     except Exception as error:

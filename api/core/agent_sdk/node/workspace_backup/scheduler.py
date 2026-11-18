@@ -35,6 +35,7 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.workspace_backup import restore as restore_mod
 from core.agent_sdk.node.workspace_backup import snapshot as snapshot_mod
 from core.agent_sdk.node.workspace_backup.oss import SnapshotOSS, build_snapshot_oss, oss_credentials_present
+from core.agent_sdk.node.workspace_backup.progress import ProgressReporter
 from core.agent_sdk.node.workspace_backup.restore import RestoreIOError
 from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, SnapshotResult
 
@@ -114,10 +115,12 @@ class WorkspaceBackupService:
         apps_root: str,
         self_config: NodeSelfConfig,
         oss_factory: Callable[[], SnapshotOSS | None] = build_snapshot_oss,
+        progress_factory: Callable[[str, str, str], ProgressReporter | None] | None = None,
     ) -> None:
         self._apps_root = Path(apps_root)
         self._self_config = self_config
         self._oss_factory = oss_factory
+        self._progress_factory = progress_factory
         self._oss: SnapshotOSS | None = None
         # CR F2: failure timestamp instead of a permanent latch — fast-fail for a short
         # cooldown after a construction failure (avoids a head_bucket hot-loop), then
@@ -125,6 +128,11 @@ class WorkspaceBackupService:
         self._oss_failed_at: float | None = None
         self._in_flight: set[tuple[str, str]] = set()
         self._scheduler_task: asyncio.Task | None = None
+
+    def _progress(self, node_id: str, app_id: str, role: str) -> ProgressReporter | None:
+        if self._progress_factory is None:
+            return None
+        return self._progress_factory(node_id, app_id, role)
 
     # --- availability -------------------------------------------------------
 
@@ -176,6 +184,7 @@ class WorkspaceBackupService:
         node_id, oss = await self._require_available()
         if not self._try_acquire(app_id, role):
             raise BackupInProgressError(f"snapshot already in flight for {app_id}/{role}")
+        recorder = self._progress(node_id, app_id, role)
         try:
             result = await asyncio.to_thread(
                 snapshot_mod.pack_snapshot,
@@ -185,6 +194,7 @@ class WorkspaceBackupService:
                 node_id=node_id,
                 oss=oss,
                 max_bytes=BackupConfig.from_env().max_bytes,
+                progress=recorder,
             )
             config = BackupConfig.from_env()
             try:
@@ -207,6 +217,8 @@ class WorkspaceBackupService:
                 logger.warning("retention cleanup failed for %s/%s", app_id, role, exc_info=True)
             return result
         finally:
+            if recorder is not None:
+                recorder.clear()
             self._release(app_id, role)
 
     async def restore(self, *, app_id: str, role: str, app_root: str, snapshot_key: str) -> None:
@@ -214,6 +226,7 @@ class WorkspaceBackupService:
         restore_mod.validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
         if not self._try_acquire(app_id, role):
             raise RestoreInProgressError(f"restore already in flight for {app_id}/{role}")
+        recorder = self._progress(node_id, app_id, role)
         try:
             await asyncio.to_thread(
                 restore_mod.restore_snapshot,
@@ -223,8 +236,11 @@ class WorkspaceBackupService:
                 role=role,
                 app_root=app_root,
                 oss=oss,
+                progress=recorder,
             )
         finally:
+            if recorder is not None:
+                recorder.clear()
             self._release(app_id, role)
 
     # --- periodic scheduler ---------------------------------------------------

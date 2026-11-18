@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import posixpath
 from datetime import UTC, datetime
@@ -33,6 +34,7 @@ from configs import dify_config
 from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
 from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
+from extensions.ext_redis import redis_client
 from extensions.ext_storage import Storage
 from extensions.storage.jdcloud_oss_storage import JDCloudOSSStorage
 from extensions.storage.storage_type import StorageType
@@ -51,6 +53,11 @@ logger = logging.getLogger(__name__)
 SNAPSHOT_KEY_ROOT = "agent-workspace-backup"
 _SNAPSHOT_SUFFIX = ".tar.zst"
 _DEFAULT_RETAIN_COUNT = 3  # 契约 §4 缺省值(2026-11-18 改 3 份/天一次);env 键定义在节点侧,控制面只读存在值
+
+# A 方案进度载体(Redis): 节点写 per-(app,role) 字节进度, Console 写扇出 run 计数。
+_RUN_PROGRESS_KEY = "agent:node:backup:run:{}"
+_RUN_PROGRESS_TTL_SECONDS = 300
+_PROGRESS_KEY_PREFIX = "agent:node:backup:progress:{}:"
 
 
 # ─────────────── service-layer errors (controller maps to agent 域 HTTP 错误) ───────────────
@@ -387,6 +394,62 @@ def restore_snapshot(
 # ─────────────── §3.3 节点级一键备份(编排 fan-out) ───────────────
 
 
+# ─────────────── A 方案进度(Redis, best-effort) ───────────────
+
+
+def _report_run_progress(node_id: str, *, done: int, total: int, phase: str) -> None:
+    try:
+        redis_client.set(
+            _RUN_PROGRESS_KEY.format(node_id),
+            json.dumps({"done_count": done, "total_count": total, "phase": phase}),
+            ex=_RUN_PROGRESS_TTL_SECONDS,
+        )
+    except Exception:
+        return
+
+
+def _clear_run_progress(node_id: str) -> None:
+    try:
+        redis_client.delete(_RUN_PROGRESS_KEY.format(node_id))
+    except Exception:
+        return
+
+
+def backup_progress(session: Session, *, node_id: str) -> dict[str, Any]:
+    """Node-level backup/restore progress snapshot (run counter + per-(app,role) bytes).
+
+    Reads the Redis keys the node and the Console fan-out write; missing/unreadable
+    Redis degrades to ``{run: null, items: []}`` — progress is never an error.
+    """
+    _require_node(session, node_id)
+    run: dict[str, Any] | None = None
+    items: list[dict[str, Any]] = []
+    try:
+        raw_run = redis_client.get(_RUN_PROGRESS_KEY.format(node_id))
+        if raw_run:
+            run = json.loads(raw_run)
+        prefix = _PROGRESS_KEY_PREFIX.format(node_id)
+        for key in redis_client.scan_iter(f"{prefix}*"):
+            suffix = key[len(prefix) :] if key.startswith(prefix) else ""
+            app_id, _, role = suffix.partition(":")
+            raw_item = redis_client.get(key)
+            if not app_id or not role or not raw_item:
+                continue
+            data = json.loads(raw_item)
+            items.append(
+                {
+                    "app_id": app_id,
+                    "role": role,
+                    "phase": data.get("phase"),
+                    "done_bytes": data.get("done_bytes", 0),
+                    "total_bytes": data.get("total_bytes", 0),
+                }
+            )
+    except Exception:
+        logger.warning("node %s backup progress read failed; serving empty", node_id, exc_info=True)
+    return {"run": run, "items": items}
+
+
 def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
     """Snapshot every (app, role) under the node; per-item failures never abort the rest."""
     node = _require_bound_node(session, node_id)
@@ -407,6 +470,14 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
     client = build_node_client(node.internal_url or "")
     results: list[dict[str, Any]] = []
     ledger_rows: list[AgentWorkspaceBackupSnapshot] = []
+    planned = sum(
+        1
+        for app in apps
+        for role in (RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED)
+        if isinstance(app.get("app_id"), str) and app["app_id"] and (app["app_id"], role) in provisioned_roles
+    )
+    _report_run_progress(node_id, done=0, total=planned, phase="backup")
+    done = 0
     for app in apps:
         app_id = app["app_id"]
         if not isinstance(app_id, str) or not app_id:
@@ -450,6 +521,9 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
                 )
                 entry.update({"error_code": mapped.error_code, "error_message": str(mapped)})
             results.append(entry)
+            done += 1
+            _report_run_progress(node_id, done=done, total=planned, phase="backup")
+    _clear_run_progress(node_id)
 
     # CR #6: 账本行幂等落库——同一 key 已存在则跳过(例如同秒内手动备份后又触发一键备份、
     # 或同一 fan-out 内节点返回了重复 key),避免唯一索引撞车把整个 fan-out 提交打挂。

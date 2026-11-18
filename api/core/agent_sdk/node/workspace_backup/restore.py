@@ -112,8 +112,13 @@ def restore_snapshot(
     role: str,
     app_root: str | Path,
     oss: SnapshotOSS,
+    progress=None,
 ) -> None:
-    """Restore one snapshot under ``app_root``."""
+    """Restore one snapshot under ``app_root``.
+
+    ``progress(phase, done_bytes, total_bytes)`` (optional) receives "download"
+    (exact, object size from a HEAD) and "extract" (phase-only, 0/0).
+    """
 
     validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
     root = Path(app_root)
@@ -128,14 +133,19 @@ def restore_snapshot(
     swapped: list[tuple[Path, Path]] = []  # (parked old dir, live dir) pairs to roll back
     try:
         archive_path = staging / f"snapshot{ARCHIVE_SUFFIX}"
+        download_cb = None
+        if progress is not None:
+            download_cb = lambda done, total: progress("download", done, total)  # noqa: E731
         try:
-            oss.download_snapshot(snapshot_key, archive_path)
+            oss.download_snapshot(snapshot_key, archive_path, progress_cb=download_cb)
         except SnapshotNotFoundError:
             raise
         except Exception as error:
             raise RestoreIOError(f"failed to download {snapshot_key}") from error
 
         extracted.mkdir()
+        if progress is not None:
+            progress("extract", 0, 0)
         try:
             _extract_archive(archive_path, extracted)
         except Exception as error:

@@ -10,7 +10,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { toast } from '@langgenius/dify-ui/toast'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { parseWorkspaceBackupError, useBackupNode } from '@/service/agent-workspace-backup'
+import { parseWorkspaceBackupError, useBackupNode, useBackupProgress } from '@/service/agent-workspace-backup'
 import { formatFileSize } from '@/utils/format'
 import { deriveEffectiveState } from '../models'
 import { MigrateWizard } from './migrate-wizard'
@@ -146,6 +146,7 @@ export function LogicalNodeCard({
   const [backupResults, setBackupResults] = useState<NodeBackupResultItem[] | null>(null)
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [migrateOpen, setMigrateOpen] = useState(false)
+  const { data: progressData } = useBackupProgress(node.node_id)
 
   // FR-7 节点级一键备份：单个失败不阻断其余（部分成功语义在 Console 编排内完成）。
   const handleBackupAll = () => {
@@ -290,6 +291,20 @@ export function LogicalNodeCard({
       {/* 换机指引：只读说明,非操作流 */}
       {migrateOpen && !isUnbound && (
         <MigrateWizard open node={node} onClose={() => setMigrateOpen(false)} />
+      )}
+
+      {/* A 方案进度: 节点级扇出计数(备份进行中), Redis 载体, 刷新可续 */}
+      {progressData?.run && (
+        <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed border-divider-deep px-3 py-2 system-xs-regular text-text-tertiary">
+          <span aria-hidden className="i-ri-loader-4-line size-3.5 animate-spin text-text-accent" />
+          {t(($) => $['backup.running'])}
+          {' '}
+          <span className="tabular-nums text-text-secondary">
+            {progressData.run.done_count}
+            /
+            {progressData.run.total_count}
+          </span>
+        </div>
       )}
 
       {backupResults && (

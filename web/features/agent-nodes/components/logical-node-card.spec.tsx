@@ -32,6 +32,7 @@ vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
   return {
     ...actual,
     useBackupNode: () => ({ mutate: backupNodeMutate, isPending: backupPending.current }),
+    useBackupProgress: () => ({ data: undefined }),
   }
 })
 

@@ -23,6 +23,8 @@ from typing import Any, Protocol, cast
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
+from core.agent_sdk.node.workspace_backup.progress import counting_reader, counting_writer
+
 logger = logging.getLogger(__name__)
 
 # Q4: explicit transfer tuning for multi-GB snapshots (boto3 defaults were implicit
@@ -80,22 +82,30 @@ class SnapshotOSS:
             return physical_key[len(prefix) :]
         return physical_key
 
-    def put_snapshot(self, logical_key: str, local_path: Path) -> None:
+    def put_snapshot(self, logical_key: str, local_path: Path, progress_cb=None) -> None:
+        size = local_path.stat().st_size
         with open(local_path, "rb") as stream:
+            wrapped = (
+                counting_reader(stream, lambda done: progress_cb(done, size)) if progress_cb is not None else stream
+            )
             self._client.upload_fileobj(
-                stream,
+                wrapped,
                 self._bucket,
                 self.physical_key(logical_key),
                 Config=_UPLOAD_TRANSFER_CONFIG,
             )
 
-    def download_snapshot(self, logical_key: str, local_path: Path) -> None:
+    def download_snapshot(self, logical_key: str, local_path: Path, progress_cb=None) -> None:
         try:
+            size = self._object_size(logical_key)
             with open(local_path, "wb") as stream:
+                wrapped = (
+                    counting_writer(stream, lambda done: progress_cb(done, size)) if progress_cb is not None else stream
+                )
                 self._client.download_fileobj(
                     self._bucket,
                     self.physical_key(logical_key),
-                    stream,
+                    wrapped,
                     Config=_DOWNLOAD_TRANSFER_CONFIG,
                 )
         except ClientError as error:
@@ -103,6 +113,14 @@ class SnapshotOSS:
             if code in {"NoSuchKey", "404", "NoSuchBucket"}:
                 raise SnapshotNotFoundError(logical_key) from error
             raise
+
+    def _object_size(self, logical_key: str) -> int:
+        """Content-Length of one object; 0 when the head is unreadable (progress only)."""
+        try:
+            head = self._client.head_object(Bucket=self._bucket, Key=self.physical_key(logical_key))
+            return int(head.get("ContentLength") or 0)
+        except ClientError:
+            return 0
 
     def list_snapshots(self, logical_prefix: str) -> list[SnapshotObject]:
         """List every object under the logical prefix, following pagination."""
