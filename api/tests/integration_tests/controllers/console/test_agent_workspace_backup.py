@@ -26,7 +26,7 @@ import httpx
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 # ─────────────── bootstrap (before any app/config import) ───────────────
 
@@ -63,6 +63,7 @@ from models.account import AccountStatus, TenantAccountRole
 from models.agent_app_instance import (
     AgentAppInstance,
     AgentAppNodeBinding,
+    AgentWorkspaceBackupSnapshot,
     AppInstanceStatus,
     Node,
     NodeStatus,
@@ -85,6 +86,10 @@ def _restore_url(node_id: str, app_id: str, role: str) -> str:
 
 def _backup_url(node_id: str) -> str:
     return f"{_MGMT}/{node_id}/backup"
+
+
+def _latest_url(node_id: str) -> str:
+    return f"{_MGMT}/{node_id}/backup/latest"
 
 
 def _snapshot_key(node_id: str, app_id: str, role: str, stamp: str = "20261115-083000") -> str:
@@ -258,6 +263,9 @@ def resource_pool() -> Generator[dict[str, list[str]], None, None]:
             # Defensive: sweep bindings pointing at test nodes a failing test may have left.
             session.execute(delete(AgentAppNodeBinding).where(AgentAppNodeBinding.node_id.in_(created["nodes"])))
             session.execute(delete(AgentAppInstance).where(AgentAppInstance.node_id.in_(created["nodes"])))
+            session.execute(
+                delete(AgentWorkspaceBackupSnapshot).where(AgentWorkspaceBackupSnapshot.node_id.in_(created["nodes"]))
+            )
             session.execute(delete(Node).where(Node.node_id.in_(created["nodes"])))
         session.commit()
 
@@ -337,9 +345,7 @@ class TestBackupPermissions:
         monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
         node_id = _create_node_row(resource_pool)
         app_id = _bind_app(resource_pool, node_id=node_id)
-        _create_instance(
-            node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED
-        )
+        _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
         monkeypatch.setattr(backup_service, "build_node_client", lambda url: _FakeNodeClient())
 
         assert owner_caller.get(_snapshot_url(node_id, app_id, "preview")).status_code == 200
@@ -395,13 +401,132 @@ class TestListSnapshots:
             },
         ]
 
-    def test_list_rejects_app_not_bound_to_node(self, owner_caller, resource_pool, monkeypatch):
+    def test_list_succeeds_when_app_not_bound_to_node(self, owner_caller, resource_pool, monkeypatch):
+        """决策 D4: 列表不要求 app 当前仍绑定该节点(解绑/删 app 后仍可按历史列出)。"""
         monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
         node_id = _create_node_row(resource_pool)
         other_node_id = _create_node_row(resource_pool)
         app_id = _bind_app(resource_pool, node_id=other_node_id)
         response = owner_caller.get(_snapshot_url(node_id, app_id, "preview"))
-        _assert_http_error(response, 400, "invalid_app_binding")
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert response.get_json() == {"enabled": False, "snapshots": []}
+
+    def test_list_reads_ledger_without_oss_credentials(self, owner_caller, resource_pool, monkeypatch):
+        """决策 D4: 无 OSS 凭证时仍从账本返回历史快照(enabled=false 但 snapshots 非空)。"""
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        with session_factory.create_session() as session:
+            session.add(
+                AgentWorkspaceBackupSnapshot(
+                    node_id=node_id,
+                    app_id=app_id,
+                    runtime_role=RuntimeRole.PREVIEW,
+                    snapshot_key=_snapshot_key(node_id, app_id, "preview", "20261115-073000"),
+                    size_bytes=11,
+                    taken_at=naive_utc_now(),
+                )
+            )
+            session.commit()
+
+        response = owner_caller.get(_snapshot_url(node_id, app_id, "preview"))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        body = response.get_json()
+        assert body["enabled"] is False
+        assert len(body["snapshots"]) == 1
+        assert body["snapshots"][0]["snapshot_key"] == _snapshot_key(node_id, app_id, "preview", "20261115-073000")
+        assert body["snapshots"][0]["size_bytes"] == 11
+
+    def test_list_prunes_stale_ledger_rows_missing_from_oss(self, owner_caller, resource_pool, monkeypatch):
+        """CR #5 自愈合: OSS 列举成功后,账本里对象已不存在的行被过滤并从账本删除。"""
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: True)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        live_key = _snapshot_key(node_id, app_id, "preview", "20261115-083000")
+        stale_key = _snapshot_key(node_id, app_id, "preview", "20261115-073000")
+        with session_factory.create_session() as session:
+            session.add_all(
+                [
+                    AgentWorkspaceBackupSnapshot(
+                        node_id=node_id,
+                        app_id=app_id,
+                        runtime_role=RuntimeRole.PREVIEW,
+                        snapshot_key=live_key,
+                        size_bytes=20,
+                        taken_at=naive_utc_now(),
+                    ),
+                    AgentWorkspaceBackupSnapshot(
+                        node_id=node_id,
+                        app_id=app_id,
+                        runtime_role=RuntimeRole.PREVIEW,
+                        snapshot_key=stale_key,
+                        size_bytes=10,
+                        taken_at=naive_utc_now(),
+                    ),
+                ]
+            )
+            session.commit()
+        # OSS 只剩 live 对象(stale 已被节点周期清扫删除);账本的不该再出现。
+        fake_storage = _FakeOssStorage([{"Key": f"dify/{live_key}", "Size": 20}])
+        monkeypatch.setattr(backup_service, "build_oss_storage", lambda: fake_storage)
+
+        response = owner_caller.get(_snapshot_url(node_id, app_id, "preview"))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        keys = [entry["snapshot_key"] for entry in response.get_json()["snapshots"]]
+        assert keys == [live_key]
+
+        with session_factory.create_session() as session:
+            remaining = list(
+                session.scalars(
+                    select(AgentWorkspaceBackupSnapshot.snapshot_key).where(
+                        AgentWorkspaceBackupSnapshot.node_id == node_id
+                    )
+                )
+            )
+        assert remaining == [live_key]
+
+    def test_list_oss_failure_keeps_ledger_rows(self, owner_caller, resource_pool, monkeypatch):
+        """CR #5 安全闸: OSS 列举失败(瞬断)时不得把账本行误判为陈旧删除。"""
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: True)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        ledger_key = _snapshot_key(node_id, app_id, "preview", "20261115-073000")
+        with session_factory.create_session() as session:
+            session.add(
+                AgentWorkspaceBackupSnapshot(
+                    node_id=node_id,
+                    app_id=app_id,
+                    runtime_role=RuntimeRole.PREVIEW,
+                    snapshot_key=ledger_key,
+                    size_bytes=11,
+                    taken_at=naive_utc_now(),
+                )
+            )
+            session.commit()
+
+        class _OssListingBoom:
+            bucket_name = "b"
+            folder = "dify"
+
+            @property
+            def client(self):
+                raise RuntimeError("oss unreachable")
+
+        monkeypatch.setattr(backup_service, "build_oss_storage", lambda: _OssListingBoom())
+
+        response = owner_caller.get(_snapshot_url(node_id, app_id, "preview"))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert [entry["snapshot_key"] for entry in response.get_json()["snapshots"]] == [ledger_key]
+
+        with session_factory.create_session() as session:
+            remaining = list(
+                session.scalars(
+                    select(AgentWorkspaceBackupSnapshot.snapshot_key).where(
+                        AgentWorkspaceBackupSnapshot.node_id == node_id
+                    )
+                )
+            )
+        assert remaining == [ledger_key]
 
     def test_list_unknown_node_404(self, owner_caller, monkeypatch):
         monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
@@ -414,6 +539,52 @@ class TestListSnapshots:
         app_id = _bind_app(resource_pool, node_id=node_id)
         response = owner_caller.get(_snapshot_url(node_id, app_id, "sideways"))
         _assert_http_error(response, 400, "invalid_node_request")
+
+
+# ─────────────── §3.4 节点最近备份摘要 ───────────────
+
+
+class TestBackupLatest:
+    def test_latest_aggregates_ledger(self, owner_caller, resource_pool, monkeypatch):
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        with session_factory.create_session() as session:
+            session.add_all(
+                [
+                    AgentWorkspaceBackupSnapshot(
+                        node_id=node_id,
+                        app_id=app_id,
+                        runtime_role=RuntimeRole.PREVIEW,
+                        snapshot_key=_snapshot_key(node_id, app_id, "preview", "20261115-073000"),
+                        size_bytes=1,
+                        taken_at=naive_utc_now(),
+                    ),
+                    AgentWorkspaceBackupSnapshot(
+                        node_id=node_id,
+                        app_id=app_id,
+                        runtime_role=RuntimeRole.PUBLISHED,
+                        snapshot_key=_snapshot_key(node_id, app_id, "published", "20261115-083000"),
+                        size_bytes=2,
+                        taken_at=naive_utc_now(),
+                    ),
+                ]
+            )
+            session.commit()
+
+        response = owner_caller.get(_latest_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        body = response.get_json()
+        assert body["enabled"] is False
+        assert body["latest"] is not None
+        assert body["latest"]["count"] == 2
+
+    def test_latest_null_without_ledger_rows(self, owner_caller, resource_pool, monkeypatch):
+        monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
+        node_id = _create_node_row(resource_pool)
+        response = owner_caller.get(_latest_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        assert response.get_json() == {"enabled": False, "latest": None}
 
 
 # ─────────────── §3.2 手动恢复 ───────────────
@@ -620,6 +791,69 @@ class TestBackupNode:
         response = owner_caller.post(_backup_url(node_id))
         assert response.status_code == 200, response.get_data(as_text=True)
         assert response.get_json() == {"results": []}
+
+    def test_backup_node_writes_ledger_rows(self, owner_caller, resource_pool, monkeypatch):
+        """决策 D4: 只有成功快照落账本;失败(backup_in_progress)不落。"""
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        for role in (RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED):
+            _create_instance(node_id=node_id, app_id=app_id, role=role, status=AppInstanceStatus.STOPPED)
+        client = _FakeNodeClient(
+            snapshots={
+                (app_id, "preview"): {
+                    "snapshot_key": _snapshot_key(node_id, app_id, "preview"),
+                    "size_bytes": 555,
+                    "time": "2026-11-15T08:30:00Z",
+                },
+                (app_id, "published"): _node_http_error(409, "backup_in_progress"),
+            }
+        )
+        monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
+
+        response = owner_caller.post(_backup_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+
+        with session_factory.create_session() as session:
+            rows = list(
+                session.scalars(
+                    select(AgentWorkspaceBackupSnapshot).where(AgentWorkspaceBackupSnapshot.node_id == node_id)
+                )
+            )
+        assert len(rows) == 1
+        assert rows[0].snapshot_key == _snapshot_key(node_id, app_id, "preview")
+        assert rows[0].size_bytes == 555
+
+    def test_backup_node_duplicate_snapshot_key_is_idempotent(self, owner_caller, resource_pool, monkeypatch):
+        """CR #6: 同秒同 key 重复备份不再 500——去重后跳过,fan-out 结果照常返回,账本仍只一行。"""
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
+        fixed_key = _snapshot_key(node_id, app_id, "preview")
+        client = _FakeNodeClient(
+            snapshots={
+                (app_id, "preview"): {
+                    "snapshot_key": fixed_key,
+                    "size_bytes": 555,
+                    "time": "2026-11-15T08:30:00Z",
+                },
+            }
+        )
+        monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
+
+        first = owner_caller.post(_backup_url(node_id))
+        assert first.status_code == 200, first.get_data(as_text=True)
+        second = owner_caller.post(_backup_url(node_id))
+        assert second.status_code == 200, second.get_data(as_text=True)
+        assert second.get_json()["results"][0]["snapshot_key"] == fixed_key
+
+        with session_factory.create_session() as session:
+            rows = list(
+                session.scalars(
+                    select(AgentWorkspaceBackupSnapshot).where(AgentWorkspaceBackupSnapshot.node_id == node_id)
+                )
+            )
+        assert len(rows) == 1
+        assert rows[0].snapshot_key == fixed_key
 
     def test_unknown_node_404(self, owner_caller):
         response = owner_caller.post(_backup_url(_unique_id("ln")))

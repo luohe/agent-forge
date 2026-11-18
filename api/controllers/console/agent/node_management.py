@@ -24,6 +24,7 @@ raise the agent domain ``BaseHTTPException`` subclasses registered in
 
 from __future__ import annotations
 
+import logging
 from functools import wraps
 from typing import Any, NoReturn
 
@@ -32,6 +33,8 @@ from flask_restx import Resource
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import Forbidden
+
+logger = logging.getLogger(__name__)
 
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
@@ -94,6 +97,7 @@ from services.agent_workspace_backup_service import (
     NodeBackupFailedError,
     RestoreInProgressError,
     SnapshotNotFoundError,
+    latest_backup_summary,
 )
 from services.agent_workspace_backup_service import (
     backup_node as backup_node_workspace,
@@ -302,6 +306,18 @@ class BackupSnapshotListResponse(ResponseModel):
     snapshots: list[BackupSnapshotItem]
 
 
+class BackupLatestItem(ResponseModel):
+    """Node-level latest snapshot aggregate (决策 D4 §3.4)."""
+
+    time: str
+    count: int
+
+
+class BackupLatestResponse(ResponseModel):
+    enabled: bool
+    latest: BackupLatestItem | None = None
+
+
 class BackupRestoreResponse(ResponseModel):
     restored: bool
     repaired_files: list[str]
@@ -333,6 +349,8 @@ register_response_schema_models(
     NodeAppsResponse,
     BackupSnapshotItem,
     BackupSnapshotListResponse,
+    BackupLatestItem,
+    BackupLatestResponse,
     BackupRestoreResponse,
     NodeBackupResultItem,
     NodeBackupResponse,
@@ -749,12 +767,11 @@ class AgentNodeBackupSnapshotsApi(Resource):
     @console_ns.doc("list_workspace_backup_snapshots")
     @console_ns.doc(
         description=(
-            "List cold snapshots of one (node, app, role) — Console 直连 OSS(不经 Node Agent);"
-            "未配 JDCLOUD_OSS_* → enabled=false + 空列表." + _BACKUP_DOC
+            "List snapshots of one (node, app, role) — 账本为权威(agent_workspace_backup_snapshots),"
+            "OSS 合并兜底未落账的周期快照;不要求 app 当前仍绑定." + _BACKUP_DOC
         )
     )
     @console_ns.response(200, "Snapshots", console_ns.models[BackupSnapshotListResponse.__name__])
-    @console_ns.response(400, "Invalid application binding / runtime role")
     @console_ns.response(404, "Node not found")
     @setup_required
     @login_required
@@ -769,9 +786,34 @@ class AgentNodeBackupSnapshotsApi(Resource):
         with session_factory.create_session() as session:
             try:
                 payload = list_backup_snapshots(session, node_id=node_id, app_id=app_id, role=role.value)
-            except (NodeNotFoundError, InvalidAppBindingError) as error:
+            except NodeNotFoundError as error:
                 _raise_http(error)
         return dump_response(BackupSnapshotListResponse, payload), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/<string:node_id>/backup/latest")
+class AgentNodeBackupLatestApi(Resource):
+    @console_ns.doc("latest_workspace_backup_summary")
+    @console_ns.doc(
+        description=(
+            "节点最近备份摘要(换机指引清单「备份」步状态): 账本聚合最新 taken_at + 份数,"
+            "不依赖 OSS/当前绑定." + _BACKUP_DOC
+        )
+    )
+    @console_ns.response(200, "Latest snapshot summary", console_ns.models[BackupLatestResponse.__name__])
+    @console_ns.response(404, "Node not found")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, node_id: str):
+        with session_factory.create_session() as session:
+            try:
+                payload = latest_backup_summary(session, node_id=node_id)
+            except NodeNotFoundError as error:
+                _raise_http(error)
+        return dump_response(BackupLatestResponse, payload), 200
 
 
 @console_ns.route("/agent-nodes/mgmt/<string:node_id>/apps/<string:app_id>/<string:runtime_role>/backup/restore")
@@ -847,6 +889,12 @@ class AgentNodeBackupApi(Resource):
         with session_factory.create_session() as session:
             try:
                 payload = backup_node_workspace(session, node_id=node_id)
+                session.commit()  # 决策 D4: 成功后落快照账本行
+            except IntegrityError:
+                # CR #6 backstop: 唯一索引撞车(去重检查与提交之间的竞态)只丢账本行、
+                # fan-out 结果照样返回——结果由节点响应组成,账本只是附带的元数据。
+                session.rollback()
+                logger.warning("snapshot ledger insert conflict for node %s; results returned without ledger", node_id)
             except (NodeNotFoundError, NodeNotBoundError) as error:
                 _raise_http(error)
         return dump_response(NodeBackupResponse, payload), 200

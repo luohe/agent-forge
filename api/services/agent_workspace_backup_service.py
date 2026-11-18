@@ -26,7 +26,7 @@ from operator import itemgetter
 from typing import Any, cast
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -36,7 +36,14 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 from extensions.ext_storage import Storage
 from extensions.storage.jdcloud_oss_storage import JDCloudOSSStorage
 from extensions.storage.storage_type import StorageType
-from models.agent_app_instance import AgentAppInstance, AgentAppNodeBinding, AppInstanceStatus, Node
+from libs.datetime_utils import naive_utc_now
+from models.agent_app_instance import (
+    AgentAppInstance,
+    AgentAppNodeBinding,
+    AgentWorkspaceBackupSnapshot,
+    AppInstanceStatus,
+    Node,
+)
 from services.agent_node_management_service import NodeNotBoundError, NodeNotFoundError, list_node_apps
 
 logger = logging.getLogger(__name__)
@@ -190,6 +197,16 @@ def _parse_snapshot_time(logical_key: str) -> datetime | None:
         return None
 
 
+def _parse_node_time(value: object) -> datetime | None:
+    """Parse the node's ISO-8601 snapshot time (``YYYY-MM-DDTHH:MM:SSZ``) to naive UTC."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).astimezone(UTC).replace(tzinfo=None)
+    except ValueError:
+        return None
+
+
 def _require_node(session: Session, node_id: str) -> Node:
     node = session.get(Node, node_id)
     if node is None:
@@ -210,21 +227,11 @@ def _require_app_binding(session: Session, *, node_id: str, app_id: str) -> None
         raise InvalidAppBindingError(f"app {app_id} is not bound to node {node_id}")
 
 
-# ─────────────── §3.1 快照列表(Console 直连 OSS) ───────────────
+# ─────────────── §3.1 快照列表(账本为权威,OSS 合并兜底) ───────────────
 
 
-def list_snapshots(session: Session, *, node_id: str, app_id: str, role: str) -> dict[str, Any]:
-    """List the (node, app, role) snapshot prefix, newest first, capped at the retain count.
-
-    ``snapshot_key`` values are logical keys (``JDCLOUD_OSS_PATH`` folder stripped) — the
-    caller/frontend 透传口径. Missing credentials yield ``enabled=false`` + an empty list.
-    """
-    _require_node(session, node_id)
-    _require_app_binding(session, node_id=node_id, app_id=app_id)
-    if not jdcloud_oss_configured():
-        return {"enabled": False, "snapshots": []}
-
-    storage = build_oss_storage()
+def _list_oss_snapshots(storage: JDCloudOSSStorage, *, node_id: str, app_id: str, role: str) -> list[dict[str, Any]]:
+    """List OSS objects under one (node, app, role) prefix as logical-key dicts (unsorted)."""
     logical_prefix = expected_snapshot_prefix(node_id=node_id, app_id=app_id, role=role)
     physical_prefix = posixpath.join(storage.folder, logical_prefix) if storage.folder else logical_prefix
     folder_prefix = f"{storage.folder}/" if storage.folder else ""
@@ -260,12 +267,79 @@ def list_snapshots(session: Session, *, node_id: str, app_id: str, role: str) ->
         if not token:
             break
         request["ContinuationToken"] = token
+    return snapshots
+
+
+def list_snapshots(session: Session, *, node_id: str, app_id: str, role: str) -> dict[str, Any]:
+    """List the (node, app, role) snapshots, newest first, capped at the retain count.
+
+    Ledger-first (决策 D4): authoritative rows from ``agent_workspace_backup_snapshots``;
+    OSS prefix is only merged in for **unledgered** objects (node periodic-sweep
+    snapshots), deduped by ``snapshot_key``. No longer requires the app to be currently
+    bound — unbind/delete keeps historical snapshots listable. ``enabled`` reflects
+    whether the snapshot contract (jdcloud-oss) is configured; ledger rows are returned
+    regardless so history stays visible even without OSS credentials.
+    """
+    _require_node(session, node_id)
+    ledger_rows = session.scalars(
+        select(AgentWorkspaceBackupSnapshot)
+        .where(
+            AgentWorkspaceBackupSnapshot.node_id == node_id,
+            AgentWorkspaceBackupSnapshot.app_id == app_id,
+            AgentWorkspaceBackupSnapshot.runtime_role == role,
+        )
+        .order_by(AgentWorkspaceBackupSnapshot.taken_at.desc())
+    ).all()
+
+    snapshots: list[dict[str, Any]] = [
+        {
+            "snapshot_key": row.snapshot_key,
+            "time": row.taken_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "size_bytes": row.size_bytes,
+        }
+        for row in ledger_rows
+    ]
+
+    oss_configured = jdcloud_oss_configured()
+    if oss_configured:
+        try:
+            oss_entries = _list_oss_snapshots(build_oss_storage(), node_id=node_id, app_id=app_id, role=role)
+        except Exception:
+            # OSS 瞬断时绝不"对账"删账本行——列举失败不代表对象不存在;
+            # 直接按账本原样返回,避免把尚存快照误标为已清理。
+            logger.warning("node %s snapshot list: OSS listing failed; serving ledger as-is", node_id, exc_info=True)
+            oss_entries = None
+        if oss_entries is not None:
+            # 自愈合(CR #5): OSS 列举是完整权威视图(全量跟分页),账本行对象已不存在的
+            # (节点周期清扫只删 OSS 不删账本)从响应过滤,并顺手从账本删除,
+            # 防止列表长期提供恢复即 404 的陈旧行(也是表的坏帐回收口)。
+            oss_keys = {entry["snapshot_key"] for entry in oss_entries}
+            stale_keys = {row.snapshot_key for row in ledger_rows if row.snapshot_key not in oss_keys}
+            if stale_keys:
+                deleted = 0
+                for row in ledger_rows:
+                    if row.snapshot_key in stale_keys:
+                        session.delete(row)
+                        deleted += 1
+                ledger_rows = [row for row in ledger_rows if row.snapshot_key not in stale_keys]
+                snapshots = [entry for entry in snapshots if entry["snapshot_key"] not in stale_keys]
+                # 服务自带头写(自愈合 GC,非请求语义);失败只记录,不阻碍列表。
+                try:
+                    session.commit()
+                    logger.info("node %s snapshot list: pruned %d stale ledger row(s)", node_id, deleted)
+                except Exception:
+                    session.rollback()
+                    logger.warning("node %s snapshot list: stale ledger prune failed", node_id, exc_info=True)
+            ledger_keys = {entry["snapshot_key"] for entry in snapshots}
+            for entry in oss_entries:
+                if entry["snapshot_key"] not in ledger_keys:
+                    snapshots.append(entry)
 
     snapshots.sort(key=itemgetter("time"), reverse=True)
     retain_count = int(getattr(dify_config, "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT", _DEFAULT_RETAIN_COUNT) or 0)
     if retain_count > 0:
         snapshots = snapshots[:retain_count]
-    return {"enabled": True, "snapshots": snapshots}
+    return {"enabled": oss_configured, "snapshots": snapshots}
 
 
 # ─────────────── §3.2 手动恢复(Console → Node 内网通道) ───────────────
@@ -325,13 +399,12 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
     # skipped here rather than surfaced as a spurious per-role failure (B1 alignment).
     provisioned_roles: set[tuple[str, RuntimeRole]] = {
         (instance.app_id, instance.runtime_role)
-        for instance in session.scalars(
-            select(AgentAppInstance).where(AgentAppInstance.node_id == node_id)
-        )
+        for instance in session.scalars(select(AgentAppInstance).where(AgentAppInstance.node_id == node_id))
     }
 
     client = build_node_client(node.internal_url or "")
     results: list[dict[str, Any]] = []
+    ledger_rows: list[AgentWorkspaceBackupSnapshot] = []
     for app in apps:
         app_id = app["app_id"]
         if not isinstance(app_id, str) or not app_id:
@@ -349,6 +422,20 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
                         "time": payload.get("time"),
                     }
                 )
+                # 决策 D4: Console 触发备份成功即落一行账本(上传仍走统一入口,账本只记元数据)。
+                # 先入暂存列表,fan-out 结束后统一去重落库(key 秒级,同秒重备份会撞唯一索引)。
+                snapshot_key = payload.get("snapshot_key")
+                if isinstance(snapshot_key, str) and snapshot_key:
+                    ledger_rows.append(
+                        AgentWorkspaceBackupSnapshot(
+                            node_id=node.node_id,
+                            app_id=app_id,
+                            runtime_role=role,
+                            snapshot_key=snapshot_key,
+                            size_bytes=int(payload.get("size_bytes") or 0),
+                            taken_at=_parse_node_time(payload.get("time")) or naive_utc_now(),
+                        )
+                    )
             except Exception as error:
                 mapped = node_error_to_service_error(error)
                 logger.info(
@@ -361,4 +448,46 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
                 )
                 entry.update({"error_code": mapped.error_code, "error_message": str(mapped)})
             results.append(entry)
+
+    # CR #6: 账本行幂等落库——同一 key 已存在则跳过(例如同秒内手动备份后又触发一键备份、
+    # 或同一 fan-out 内节点返回了重复 key),避免唯一索引撞车把整个 fan-out 提交打挂。
+    if ledger_rows:
+        incoming_keys = {row.snapshot_key for row in ledger_rows}
+        existing_keys = set(
+            session.scalars(
+                select(AgentWorkspaceBackupSnapshot.snapshot_key).where(
+                    AgentWorkspaceBackupSnapshot.snapshot_key.in_(incoming_keys)
+                )
+            )
+        )
+        for row in ledger_rows:
+            if row.snapshot_key not in existing_keys:
+                session.add(row)
     return {"results": results}
+
+
+# ─────────────── §3.4 节点最近备份摘要(换机指引清单「备份」步状态) ───────────────
+
+
+def latest_backup_summary(session: Session, *, node_id: str) -> dict[str, Any]:
+    """Aggregate ledger rows for one node: latest ``taken_at`` + total snapshot count.
+
+    Does not depend on OSS or current binding (决策 D4); ``enabled`` keeps the same
+    jdcloud-oss-configured口径 as §3.1. ``latest`` is null when the node has no ledger rows.
+    """
+    _require_node(session, node_id)
+    latest = session.scalar(
+        select(func.max(AgentWorkspaceBackupSnapshot.taken_at)).where(AgentWorkspaceBackupSnapshot.node_id == node_id)
+    )
+    count = int(
+        session.scalar(
+            select(func.count())
+            .select_from(AgentWorkspaceBackupSnapshot)
+            .where(AgentWorkspaceBackupSnapshot.node_id == node_id)
+        )
+        or 0
+    )
+    return {
+        "enabled": jdcloud_oss_configured(),
+        "latest": None if latest is None else {"time": latest.strftime("%Y-%m-%dT%H:%M:%SZ"), "count": count},
+    }

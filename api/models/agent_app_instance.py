@@ -235,3 +235,42 @@ class AgentAppNodeBinding(Base):
         default=naive_utc_now,
         server_default=func.current_timestamp(),
     )
+
+
+class AgentWorkspaceBackupSnapshot(Base):
+    """Cold-snapshot ledger (agent-workspace-backup 决策 D4, 2026-11-18).
+
+    Authoritative metadata for Console-triggered node-level backups. The OSS object
+    is the payload; this row is the durable, queryable record — it survives app
+    unbind/delete and lets the snapshot list be served from the DB instead of a live
+    OSS prefix listing. Only Console-initiated backups write here; the node's
+    periodic sweep snapshots are not ledg book (they surface via OSS merge in the
+    list path). ``snapshot_key`` is the logical key, unique per object.
+    """
+
+    __tablename__ = "agent_workspace_backup_snapshots"
+    __table_args__ = (
+        sa.PrimaryKeyConstraint("id", name="agent_workspace_backup_snapshot_pkey"),
+        Index("agent_workspace_backup_snapshot_key_uq", "snapshot_key", unique=True),
+        Index("agent_workspace_backup_snapshot_app_role_idx", "node_id", "app_id", "runtime_role", "taken_at"),
+        Index("agent_workspace_backup_snapshot_node_taken_idx", "node_id", "taken_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    node_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    runtime_role: Mapped[RuntimeRole] = mapped_column(
+        EnumText(RuntimeRole, length=32),
+        nullable=False,
+        default=RuntimeRole.PREVIEW,
+        server_default=sa.text("'preview'"),
+    )
+    snapshot_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=sa.text("0"))
+    taken_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=naive_utc_now,
+        server_default=func.current_timestamp(),
+    )
