@@ -31,7 +31,13 @@ const DIRECT_ACTION_FAILED_KEYS: Record<DirectAction, 'runtime.failedOnline' | '
  * - 失败提示优先读结构化错误码（交互 §7，如 node_not_bound），读不到回通用文案。
  * - 「换机指引」已非操作，入口移到卡片头部，本组件不再挂载。
  */
-export function NodeCardActions({ node }: { node: LogicalNodeView }) {
+export type NodeCardActionsProps = {
+  node: LogicalNodeView
+  /** 只渲染指定组（卡片需把「下线/上线」与「停用投放/恢复投放」穿插到其它按钮之间）；缺省渲染全部。 */
+  only?: 'offline' | 'deployment'
+}
+
+export function NodeCardActions({ node, only }: NodeCardActionsProps) {
   const { t } = useTranslation('agentNodes')
   const offlineMutation = useOfflineAgentNode()
   const onlineMutation = useOnlineAgentNode()
@@ -86,7 +92,7 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
 
   return (
     <>
-      {showOnline && (
+      {(only === undefined || only === 'offline') && showOnline && (
         <Button
           variant="secondary"
           size="small"
@@ -97,7 +103,7 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
           {t(($) => $['actions.online'])}
         </Button>
       )}
-      {showOffline && (
+      {(only === undefined || only === 'offline') && showOffline && (
         <Button
           variant="secondary"
           tone="destructive"
@@ -108,7 +114,7 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
           {t(($) => $['actions.offline'])}
         </Button>
       )}
-      {showDeploymentOff && (
+      {(only === undefined || only === 'deployment') && showDeploymentOff && (
         <Button
           variant="secondary"
           size="small"
@@ -119,7 +125,7 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
           {t(($) => $['actions.deploymentOff'])}
         </Button>
       )}
-      {showDeploymentOn && (
+      {(only === undefined || only === 'deployment') && showDeploymentOn && (
         <Button
           variant="secondary"
           size="small"
@@ -131,16 +137,18 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
         </Button>
       )}
 
-      <ConfirmDialog
-        open={offlineConfirmOpen}
-        title={t(($) => $['offlineConfirm.title'])}
-        description={t(($) => $['offlineConfirm.description'])}
-        confirmText={t(($) => $['offlineConfirm.confirm'])}
-        loading={offlineMutation.isPending}
-        errorText={offlineError}
-        onConfirm={handleOfflineConfirm}
-        onClose={() => setOfflineConfirmOpen(false)}
-      />
+      {(only === undefined || only === 'offline') && (
+        <ConfirmDialog
+          open={offlineConfirmOpen}
+          title={t(($) => $['offlineConfirm.title'])}
+          description={t(($) => $['offlineConfirm.description'])}
+          confirmText={t(($) => $['offlineConfirm.confirm'])}
+          loading={offlineMutation.isPending}
+          errorText={offlineError}
+          onConfirm={handleOfflineConfirm}
+          onClose={() => setOfflineConfirmOpen(false)}
+        />
+      )}
     </>
   )
 }

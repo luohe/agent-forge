@@ -230,8 +230,11 @@ export function LogicalNodeCard({
           </>
         ) : (
           <>
-            {/* 按钮顺序跟进操作流（2026-11-18 页面反馈）:换机/运行时/投放开关 → 数据(备份/恢复) → 属性(编辑/解绑) */}
-            <NodeCardActions node={node} />
+            {/* 按钮顺序(2026-11-18 页面反馈): 编辑 → 停用投放 → 备份 → 下线 → 解绑 → 恢复 */}
+            <Button variant="secondary" size="small" onClick={() => onEdit(node)}>
+              {t(($) => $['actions.edit'])}
+            </Button>
+            <NodeCardActions node={node} only="deployment" />
             <Button
               variant="secondary"
               size="small"
@@ -241,16 +244,7 @@ export function LogicalNodeCard({
             >
               {t(($) => $['backup.cardAction'])}
             </Button>
-            <Button
-              variant="secondary"
-              size="small"
-              onClick={() => setRestoreOpen(true)}
-            >
-              {t(($) => $['actions.restore'])}
-            </Button>
-            <Button variant="secondary" size="small" onClick={() => onEdit(node)}>
-              {t(($) => $['actions.edit'])}
-            </Button>
+            <NodeCardActions node={node} only="offline" />
             <Button
               variant="secondary"
               tone="destructive"
@@ -258,6 +252,13 @@ export function LogicalNodeCard({
               onClick={() => onUnbind(node)}
             >
               {t(($) => $['actions.unbind'])}
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setRestoreOpen(true)}
+            >
+              {t(($) => $['actions.restore'])}
             </Button>
           </>
         )}
