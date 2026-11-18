@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { parseWorkspaceBackupError, useBackupNode } from '@/service/agent-workspace-backup'
 import { formatFileSize } from '@/utils/format'
 import { deriveEffectiveState } from '../models'
+import { MigrateWizard } from './migrate-wizard'
 import { NodeCardActions } from './node-card-actions'
 import { RestoreWorkspacePanel } from './restore-workspace-panel'
 
@@ -125,6 +126,7 @@ export function LogicalNodeCard({
   const backupNode = useBackupNode()
   const [backupResults, setBackupResults] = useState<NodeBackupResultItem[] | null>(null)
   const [restoreOpen, setRestoreOpen] = useState(false)
+  const [migrateOpen, setMigrateOpen] = useState(false)
 
   // FR-7 节点级一键备份：单个失败不阻断其余（部分成功语义在 Console 编排内完成）。
   const handleBackupAll = () => {
@@ -154,6 +156,17 @@ export function LogicalNodeCard({
         <NodeStatusBadge dot={badge.dot} label={t(($) => $[badge.key])} />
         {deploymentDisabled && (
           <NodeStatusBadge dot="warning" label={t(($) => $['status.deploymentDisabled'])} />
+        )}
+        {/* 换机指引已非操作,从动作行移到卡片头部做轻量入口(2026-11-18 页面反馈) */}
+        {!isUnbound && (
+          <button
+            type="button"
+            onClick={() => setMigrateOpen(true)}
+            className="ml-auto inline-flex shrink-0 items-center gap-1 system-xs-medium text-text-tertiary transition-colors hover:text-text-secondary"
+          >
+            <span aria-hidden className="i-ri-guide-line size-3.5" />
+            {t(($) => $['migrate.title'])}
+          </button>
         )}
       </div>
 
@@ -253,6 +266,10 @@ export function LogicalNodeCard({
       {/* 条件挂载：每次打开恢复面板都是全新状态 */}
       {restoreOpen && !isUnbound && (
         <RestoreWorkspacePanel open node={node} onClose={() => setRestoreOpen(false)} />
+      )}
+      {/* 换机指引：只读说明,非操作流 */}
+      {migrateOpen && !isUnbound && (
+        <MigrateWizard open node={node} onClose={() => setMigrateOpen(false)} />
       )}
 
       {backupResults && (

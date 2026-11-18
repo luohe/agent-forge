@@ -49,65 +49,10 @@ const restoreErrorKey = (
   }
 }
 
-/** 名下应用列表（恢复面板的应用区）；与检查表解耦，独立复用范围限恢复面板。 */
-function NodeAppsList({
-  apps,
-  loading,
-  error,
-}: {
-  apps: NodeAppItem[]
-  loading: boolean
-  error?: boolean
-}) {
-  const { t } = useTranslation('agentNodes')
-
-  if (loading) {
-    return (
-      <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
-        {t(($) => $['migrate.appsLoading'])}
-      </p>
-    )
-  }
-  if (error) {
-    return (
-      <p
-        role="alert"
-        className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-destructive"
-      >
-        {t(($) => $['migrate.appsError'])}
-      </p>
-    )
-  }
-  if (apps.length === 0) {
-    return (
-      <p className="rounded-lg border border-dashed border-divider-deep p-4 text-center system-sm-regular text-text-tertiary">
-        {t(($) => $['migrate.appsEmpty'])}
-      </p>
-    )
-  }
-  return (
-    <ul className="flex flex-col gap-1">
-      {apps.map((app) => (
-        <li
-          key={app.app_id}
-          className="flex min-w-0 items-baseline gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2"
-        >
-          <span className="truncate system-sm-medium text-text-primary">
-            {app.name ?? app.app_id}
-          </span>
-          {app.name && (
-            <span className="truncate system-xs-regular text-text-tertiary">{app.app_id}</span>
-          )}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 /**
  * 单个 (app, role) 的恢复快照区（FR-6 修订版：快照列表 + 单选恢复 + 二次确认 + loading）。
  * 每个 (app, role) 独立的快照查询与恢复状态；控制面未配 OSS 凭证时呈现「未启用备份」，
- * 不展示错误堆栈。
+ * 不展示错误堆栈。角色名作为区头，恢复动作内联在区头右侧，快照行时间/大小左右排。
  */
 function AppRoleRestoreSection({
   nodeId,
@@ -128,6 +73,7 @@ function AppRoleRestoreSection({
 
   const snapshots = data?.snapshots ?? []
   const roleLabelKey = role === 'preview' ? 'backup.rolePreview' : 'backup.rolePublished'
+  const canRestore = data?.enabled && snapshots.length > 0 && !restoreDone
 
   const openConfirm = () => {
     if (!selectedKey) return
@@ -157,12 +103,22 @@ function AppRoleRestoreSection({
   }
 
   return (
-    <section className="flex flex-col gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate system-sm-medium text-text-primary">
-          {app.name ?? app.app_id}
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="system-xs-semibold uppercase tracking-wider text-text-tertiary">
+          {t(($) => $[roleLabelKey])}
         </span>
-        <span className="system-xs-regular text-text-tertiary">{t(($) => $[roleLabelKey])}</span>
+        {canRestore && (
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={!selectedKey || restoreMutation.isPending}
+            loading={restoreMutation.isPending}
+            onClick={openConfirm}
+          >
+            {t(($) => $['migrate.restoreAction'])}
+          </Button>
+        )}
       </div>
 
       {isPending && (
@@ -184,44 +140,29 @@ function AppRoleRestoreSection({
         </p>
       )}
 
-      {data?.enabled && snapshots.length > 0 && !restoreDone && (
-        <>
-          <RadioGroup
-            value={selectedKey ?? ''}
-            onValueChange={(value) => setSelectedKey(value)}
-            aria-label={t(($) => $[roleLabelKey])}
-            className="flex-col items-stretch gap-1"
-          >
-            {snapshots.map((snapshot) => (
-              <RadioItem
-                key={snapshot.snapshot_key}
-                value={snapshot.snapshot_key}
-                disabled={restoreMutation.isPending}
-                className="flex w-full cursor-pointer items-start gap-2 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-state-accent-solid data-checked:bg-state-accent-hover data-disabled:cursor-not-allowed data-disabled:opacity-60"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate system-sm-medium text-text-primary">
-                    {snapshot.time}
-                  </span>
-                  <span className="block system-xs-regular text-text-tertiary">
-                    {formatFileSize(snapshot.size_bytes)}
-                  </span>
-                </span>
-              </RadioItem>
-            ))}
-          </RadioGroup>
-          <div>
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={!selectedKey || restoreMutation.isPending}
-              loading={restoreMutation.isPending}
-              onClick={openConfirm}
+      {canRestore && (
+        <RadioGroup
+          value={selectedKey ?? ''}
+          onValueChange={(value) => setSelectedKey(value)}
+          aria-label={t(($) => $[roleLabelKey])}
+          className="flex-col items-stretch gap-1.5"
+        >
+          {snapshots.map((snapshot) => (
+            <RadioItem
+              key={snapshot.snapshot_key}
+              value={snapshot.snapshot_key}
+              disabled={restoreMutation.isPending}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border-[0.5px] border-components-panel-border px-3 py-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid data-checked:border-state-accent-solid data-checked:bg-state-accent-hover data-disabled:cursor-not-allowed data-disabled:opacity-60"
             >
-              {t(($) => $['migrate.restoreAction'])}
-            </Button>
-          </div>
-        </>
+              <span className="min-w-0 truncate tabular-nums system-sm-medium text-text-primary">
+                {snapshot.time}
+              </span>
+              <span className="shrink-0 tabular-nums system-xs-regular text-text-tertiary">
+                {formatFileSize(snapshot.size_bytes)}
+              </span>
+            </RadioItem>
+          ))}
+        </RadioGroup>
       )}
 
       {restoreDone && (
@@ -291,12 +232,19 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-2">
-          <h4 className="system-sm-semibold text-text-secondary">
-            {t(($) => $['migrate.appsTitle'])}
-          </h4>
-          <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
-          {!appsPending && singleApp && (
-            <>
+          {appsPending && (
+            <p className="system-xs-regular text-text-tertiary">{t(($) => $['migrate.appsLoading'])}</p>
+          )}
+          {!appsPending && appsError && (
+            <p role="alert" className="system-xs-regular text-text-destructive">
+              {t(($) => $['migrate.appsError'])}
+            </p>
+          )}
+          {!appsPending && !appsError && apps.length === 0 && (
+            <p className="system-xs-regular text-text-tertiary">{t(($) => $['migrate.appsEmpty'])}</p>
+          )}
+          {!appsPending && !appsError && singleApp && (
+            <div className="flex flex-col gap-4">
               {(['preview', 'published'] as const).map((role) => (
                 <AppRoleRestoreSection
                   key={`${singleApp.app_id}:${role}`}
@@ -305,10 +253,10 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
                   role={role}
                 />
               ))}
-            </>
+            </div>
           )}
           {/* 多应用按 tab 展开,避免线性堆叠出超长滚动区(2026-11-18 页面反馈) */}
-          {!appsPending && apps.length > 1 && (
+          {!appsPending && !appsError && apps.length > 1 && (
             <Tabs defaultValue={apps[0]?.app_id} className="flex flex-col">
               <TabsList className="gap-3 overflow-x-auto">
                 {apps.map((app) => (
@@ -318,7 +266,7 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
                 ))}
               </TabsList>
               {apps.map((app) => (
-                <TabsPanel key={app.app_id} value={app.app_id} className="mt-3 flex flex-col gap-3">
+                <TabsPanel key={app.app_id} value={app.app_id} className="mt-4 flex flex-col gap-4">
                   {(['preview', 'published'] as const).map((role) => (
                     <AppRoleRestoreSection
                       key={`${app.app_id}:${role}`}

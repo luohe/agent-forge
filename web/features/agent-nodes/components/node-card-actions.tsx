@@ -14,7 +14,6 @@ import {
 } from '../hooks/use-node-mutations'
 import { deriveEffectiveState } from '../models'
 import { ConfirmDialog } from './confirm-dialog'
-import { MigrateWizard } from './migrate-wizard'
 
 type DirectAction = 'online' | 'deployment-off' | 'deployment-on'
 
@@ -30,7 +29,7 @@ const DIRECT_ACTION_FAILED_KEYS: Record<DirectAction, 'runtime.failedOnline' | '
  * - 「下线」是危险动作：danger 色 + ConfirmDialog 二次确认，失败内联提示。
  * - 「上线 / 停用投放 / 恢复投放」无二次确认，直接提交，失败以 toast 提示。
  * - 失败提示优先读结构化错误码（交互 §7，如 node_not_bound），读不到回通用文案。
- * - 「换机」打开四步向导（migrate-wizard），向导由本组件持有 open 状态并挂载。
+ * - 「换机指引」已非操作，入口移到卡片头部，本组件不再挂载。
  */
 export function NodeCardActions({ node }: { node: LogicalNodeView }) {
   const { t } = useTranslation('agentNodes')
@@ -41,7 +40,6 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
 
   const [offlineConfirmOpen, setOfflineConfirmOpen] = useState(false)
   const [offlineError, setOfflineError] = useState<string | null>(null)
-  const [migrateOpen, setMigrateOpen] = useState(false)
 
   const { state, deploymentDisabled } = deriveEffectiveState(node)
 
@@ -88,10 +86,6 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
 
   return (
     <>
-      {/* 换机指引入口提到最前，对齐操作流(换机 → 下线/上线 → 投放开关) */}
-      <Button variant="secondary" size="small" onClick={() => setMigrateOpen(true)}>
-        {t(($) => $['actions.migrate'])}
-      </Button>
       {showOnline && (
         <Button
           variant="secondary"
@@ -147,10 +141,6 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
         onConfirm={handleOfflineConfirm}
         onClose={() => setOfflineConfirmOpen(false)}
       />
-      {/* 条件挂载：每次打开向导都是全新步骤状态 */}
-      {migrateOpen && (
-        <MigrateWizard open node={node} onClose={() => setMigrateOpen(false)} />
-      )}
     </>
   )
 }

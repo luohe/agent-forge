@@ -92,6 +92,10 @@ describe('LogicalNodeCard 动作矩阵', () => {
     expect(
       screen.queryByRole('button', { name: 'agentNodes.actions.restore' }),
     ).not.toBeInTheDocument()
+    // 换机指引入口只对已绑定节点渲染
+    expect(
+      screen.queryByRole('button', { name: 'agentNodes.migrate.title' }),
+    ).not.toBeInTheDocument()
   })
 
   it.each(['online', 'offline', 'heartbeat-stale'] as const)(
@@ -111,6 +115,8 @@ describe('LogicalNodeCard 动作矩阵', () => {
       ).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'agentNodes.actions.unbind' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'agentNodes.actions.restore' })).toBeInTheDocument()
+      // 换机指引入口（非操作，头部轻量入口）
+      expect(screen.getByRole('button', { name: 'agentNodes.migrate.title' })).toBeInTheDocument()
     },
   )
 

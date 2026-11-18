@@ -88,7 +88,7 @@
   "migrate.appsError": "名下应用加载失败，请重试",
   "migrate.appsLoading": "加载中…",
   "migrate.appsTitle": "名下应用",
-  "migrate.attachmentsNote": "attachments 不在快照范围，换机不保留",
+  "migrate.attachmentsNote": "上传的附件文件不在快照范围，换机不会保留。",
   "migrate.backupHint": "换机前为名下应用各运行态生成一份最新快照，作为可恢复基线",
   "migrate.bindRestoreHint": "在资源池选择新机「绑定到」，绑定后在节点卡片点「恢复」逐应用恢复工作区",
   "migrate.finish": "完成",

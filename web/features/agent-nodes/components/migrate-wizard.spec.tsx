@@ -60,7 +60,7 @@ describe('MigrateWizard 换机指引清单（只读四步）', () => {
     expect(screen.getByText('agentNodes.migrate.guideBindRestore')).toBeInTheDocument()
   })
 
-  it('清单只读：不渲染任何执行动作按钮，仅保留关闭', () => {
+  it('清单只读：不渲染任何执行动作按钮', () => {
     renderWizard(createNode())
 
     expect(
@@ -76,8 +76,8 @@ describe('MigrateWizard 换机指引清单（只读四步）', () => {
       screen.queryByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'agentNodes.migrate.finish' }),
-    ).toBeInTheDocument()
+      screen.queryByRole('button', { name: 'agentNodes.migrate.finish' }),
+    ).not.toBeInTheDocument()
   })
 
   it('备份步状态：账本最近快照 → 显示「最近备份 …」；无账本行 → 「尚未备份」', () => {

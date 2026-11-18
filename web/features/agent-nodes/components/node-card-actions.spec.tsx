@@ -19,10 +19,7 @@ vi.mock('../hooks/use-node-mutations', () => ({
   useDeploymentOnAgentNode: () => ({ mutate: deploymentOnMutate, isPending: false }),
 }))
 
-// 换机向导在 migrate-wizard.spec.tsx 独立覆盖，这里用桩隔离动作矩阵断言
-vi.mock('./migrate-wizard', () => ({
-  MigrateWizard: () => <div data-testid="migrate-wizard" />,
-}))
+// 换机指引入口已移到卡片头部(logical-node-card),本组件不再挂载向导
 
 vi.mock('@langgenius/dify-ui/toast', () => ({
   toast: { error: toastError },
@@ -53,31 +50,28 @@ describe('NodeCardActions 动作矩阵', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('在线（未停用投放）渲染「下线 / 停用投放 / 换机」', () => {
+  it('在线（未停用投放）渲染「下线 / 停用投放」', () => {
     render(<NodeCardActions node={createNode()} />)
 
     expect(screen.getByRole('button', { name: 'agentNodes.actions.offline' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'agentNodes.actions.deploymentOff' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'agentNodes.actions.migrate' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.online' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.deploymentOn' })).not.toBeInTheDocument()
   })
 
-  it('在线（已停用投放）渲染「下线 / 恢复投放 / 换机」', () => {
+  it('在线（已停用投放）渲染「下线 / 恢复投放」', () => {
     render(<NodeCardActions node={createNode({ deployment_enabled: false })} />)
 
     expect(screen.getByRole('button', { name: 'agentNodes.actions.offline' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'agentNodes.actions.deploymentOn' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'agentNodes.actions.migrate' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.deploymentOff' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.online' })).not.toBeInTheDocument()
   })
 
-  it('下线节点渲染「上线 / 换机」', () => {
+  it('下线节点渲染「上线」', () => {
     render(<NodeCardActions node={createNode({ service_state: 'offline' })} />)
 
     expect(screen.getByRole('button', { name: 'agentNodes.actions.online' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'agentNodes.actions.migrate' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.offline' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.deploymentOff' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.deploymentOn' })).not.toBeInTheDocument()
@@ -86,11 +80,10 @@ describe('NodeCardActions 动作矩阵', () => {
   it.each([
     ['心跳丢失', { heartbeat_alive: false }],
     ['物理节点上报 offline', { status: 'offline' as const }],
-  ])('心跳异常节点（%s）渲染「下线 / 换机」', (_label, overrides) => {
+  ])('心跳异常节点（%s）渲染「下线」', (_label, overrides) => {
     render(<NodeCardActions node={createNode(overrides)} />)
 
     expect(screen.getByRole('button', { name: 'agentNodes.actions.offline' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'agentNodes.actions.migrate' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.online' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'agentNodes.actions.deploymentOff' })).not.toBeInTheDocument()
   })
@@ -213,16 +206,5 @@ describe('NodeCardActions 直接动作（无二次确认）', () => {
     await waitFor(() => {
       expect(toastError).toHaveBeenCalledWith('agentNodes.runtime.errorNotBound')
     })
-  })
-})
-
-describe('NodeCardActions 换机入口', () => {
-  it('点击「换机」打开换机向导并透传节点', async () => {
-    const user = userEvent.setup()
-    render(<NodeCardActions node={createNode()} />)
-
-    expect(screen.queryByTestId('migrate-wizard')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'agentNodes.actions.migrate' }))
-    expect(screen.getByTestId('migrate-wizard')).toBeInTheDocument()
   })
 })

@@ -1,7 +1,6 @@
 'use client'
 
 import type { LogicalNodeView } from '../models'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
@@ -134,13 +133,13 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
                 {step.done ? '✓' : index + 1}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
+                <span className="flex items-baseline gap-2">
                   <span className="system-sm-semibold text-text-primary">
                     {t(($) => $[step.key])}
                   </span>
                   <span
                     className={cn(
-                      'shrink-0 system-xs-medium tabular-nums',
+                      'system-xs-medium tabular-nums',
                       step.done ? 'text-text-success' : 'text-text-tertiary',
                     )}
                   >
@@ -157,12 +156,6 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
             </li>
           ))}
         </ol>
-
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-4">
-          <Button variant="primary" onClick={onClose}>
-            {t(($) => $['migrate.finish'])}
-          </Button>
-        </div>
 
         <p className="shrink-0 px-6 pt-3 pb-6 system-xs-regular text-text-tertiary">
           {t(($) => $['migrate.attachmentsNote'])}
