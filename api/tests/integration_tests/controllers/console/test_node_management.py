@@ -144,7 +144,9 @@ class ConsoleCaller:
         return self._client.delete(url, headers=self._headers(), **kwargs)
 
 
-def _simulate_live_node_key(node_key: str, *, internal_url: str | None = None, disk_free_gb: float = 42.0) -> NodeResource:
+def _simulate_live_node_key(
+    node_key: str, *, internal_url: str | None = None, disk_free_gb: float = 42.0
+) -> NodeResource:
     """Write the same Redis keys a real node's 10s heartbeat writes."""
     resource = NodeResource(
         node_id=node_key,
@@ -365,6 +367,18 @@ class TestNodeCreate:
         resource_pool["nodes"].append(node_id)
         _create_node(owner_caller, node_id)
         response = owner_caller.post(_MGMT, json={"node_id": node_id})
+        _assert_http_error(response, 409, "node_id_conflict")
+
+    def test_create_concurrent_flush_conflict_maps_to_409(self, owner_caller, monkeypatch):
+        """CR F4 backstop: pre-check passed but the flush races a concurrent insert —
+        the raw IntegrityError must surface as 409 node_id_conflict, not a bare 500."""
+        from sqlalchemy.exc import IntegrityError
+
+        def _race_losing_create_node(*args, **kwargs):
+            raise IntegrityError("INSERT INTO nodes ...", {}, Exception("duplicate key"))
+
+        monkeypatch.setattr("controllers.console.agent.node_management.create_node", _race_losing_create_node)
+        response = owner_caller.post(_MGMT, json={"node_id": _unique_id("ln")})
         _assert_http_error(response, 409, "node_id_conflict")
 
     def test_create_missing_node_id_is_invalid(self, owner_caller):

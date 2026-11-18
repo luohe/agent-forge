@@ -247,3 +247,45 @@ def test_bootstrap_holder_carrys_physical_id_and_internal_url(monkeypatch) -> No
     assert holder.internal_url == "http://boot:8100"
     assert holder.effective_node_id == "phys-boot"
     assert holder.bound is False
+
+
+def test_attach_heartbeat_plumbs_injected_control_token(monkeypatch, tmp_path) -> None:
+    """CR F6: registrar/config-puller must use the same token create_node_app was
+    called with — not an independently-read env value — so an injected token can
+    never leave the node authenticating with A while registering with B."""
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_PLANE_URL", "http://console:5001", raising=False)
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_TOKEN", "env-token", raising=False)
+    captured: dict[str, dict] = {}
+
+    class _Registrar:
+        def __init__(self, **kwargs):
+            captured["registrar"] = kwargs
+
+    class _Puller:
+        def __init__(self, **kwargs):
+            captured["puller"] = kwargs
+
+    class _Heartbeat:
+        def __init__(self, **kwargs):
+            captured["heartbeat"] = kwargs
+
+        async def start(self):
+            pass
+
+        async def stop(self):
+            pass
+
+    monkeypatch.setattr("core.agent_sdk.adapters.http_node_registrar.HttpNodeRegistrar", _Registrar)
+    monkeypatch.setattr("core.agent_sdk.adapters.http_node_config_pull.NodeConfigPuller", _Puller)
+    monkeypatch.setattr("core.agent_sdk.node.heartbeat.Heartbeat", _Heartbeat)
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("redis.asyncio.from_url", lambda *args, **kwargs: AsyncMock(delete=None))
+
+    from aiohttp import web
+
+    app = web.Application()
+    agent_node._attach_heartbeat(app, self_config=_holder(), apps_root=str(tmp_path), control_token="injected-token")
+
+    assert captured["registrar"]["control_token"] == "injected-token"
+    assert captured["puller"]["control_token"] == "injected-token"

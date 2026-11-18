@@ -16,6 +16,7 @@ from core.agent_sdk.node.workspace_backup.scheduler import (
     RestoreInProgressError,
     WorkspaceBackupService,
 )
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError
 
 from .workspace_backup_testkit import FakeSnapshotOSS, write_app_tree
 
@@ -232,3 +233,54 @@ def test_scheduler_disabled_is_a_noop(tmp_path, monkeypatch) -> None:
 
     asyncio.run(run())
     assert fake.store == {}
+
+
+# ─────────────── CR F2: OSS 构造失败闩锁 → 时间戳冷却重试 ───────────────
+
+
+def test_oss_construction_failure_fast_fails_within_cooldown(tmp_path, enabled_env) -> None:
+    """Within the cooldown window a construction failure fast-fails WITHOUT re-pinging OSS."""
+    calls: list[int] = []
+
+    def _always_fail():
+        calls.append(1)
+        raise RuntimeError("transient blip")
+
+    service = WorkspaceBackupService(apps_root=str(tmp_path), self_config=_self_config(), oss_factory=_always_fail)
+
+    async def run():
+        with pytest.raises(BackupIOError):
+            await service.snapshot(app_id="app-1", role="preview", app_root=str(tmp_path))
+        with pytest.raises(BackupIOError) as retry_error:
+            await service.snapshot(app_id="app-1", role="preview", app_root=str(tmp_path))
+        assert "recently failed" in str(retry_error.value)
+
+    asyncio.run(run())
+    assert len(calls) == 1  # 冷却窗内不重试构造
+
+
+def test_oss_construction_retries_after_cooldown(tmp_path, enabled_env, monkeypatch) -> None:
+    """After the cooldown the next attempt retries construction and self-heals (CR F2:
+    a single transient OSS failure must not disable backups until node restart)."""
+    monkeypatch.setattr(scheduler_mod, "_OSS_RETRY_COOLDOWN_SECONDS", 0.0)
+    fake = FakeSnapshotOSS()
+    calls: list[int] = []
+
+    def _flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("transient blip")
+        return fake
+
+    service = WorkspaceBackupService(apps_root=str(tmp_path), self_config=_self_config(), oss_factory=_flaky)
+    root = tmp_path / "preview" / "app-1"
+    write_app_tree(root, {"workspace/a.txt": b"hello"})
+
+    async def run():
+        with pytest.raises(BackupIOError):
+            await service.snapshot(app_id="app-1", role="preview", app_root=str(root))
+        result = await service.snapshot(app_id="app-1", role="preview", app_root=str(root))
+        assert result.snapshot_key in fake.store
+
+    asyncio.run(run())
+    assert len(calls) == 2

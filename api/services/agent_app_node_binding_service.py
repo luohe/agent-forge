@@ -78,6 +78,14 @@ class AgentAppNodeBindingService:
             raise AgentNodeNotFoundHTTPError()
         if node.status != NodeStatus.ONLINE:
             raise AgentNodeNotAvailableHTTPError()
+        # FR-4/FR-5 gates (CR F1): the selector filters these, but the explicit
+        # node_id creation path is the only real placement entry — a direct API
+        # caller bypasses the selector, so the same two deployment gates must be
+        # enforced here (mirror of list_visible_nodes' where-clause semantics).
+        if node.service_state != ServiceState.SERVING:
+            raise AgentNodeNotAvailableHTTPError()
+        if not node.deployment_enabled:
+            raise AgentNodeNotAvailableHTTPError()
         if not self._runtime_state.heartbeat_alive_sync(node_id):
             raise AgentNodeNotAvailableHTTPError()
         min_free_gb = disk_min_free_gb()

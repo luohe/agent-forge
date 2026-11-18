@@ -488,6 +488,12 @@ class AgentNodeMgmtListApi(Resource):
                 )
             except NodeIdConflictError as error:
                 _raise_http(error)
+            except IntegrityError as error:
+                # CR F4 backstop: two concurrent creates pass the pre-check and race
+                # into flush — the second hits the node PK; map to the same 409 semantic
+                # the bind endpoint already uses for its unique-index conflict.
+                session.rollback()
+                raise NodeIdConflictHTTPError() from error
             session.commit()
             view = _build_logical_node_view(session, node, runtime)
         return dump_response(LogicalNodeView, view), 201

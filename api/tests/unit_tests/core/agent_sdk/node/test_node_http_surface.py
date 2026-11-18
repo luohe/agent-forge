@@ -1763,9 +1763,7 @@ def test_workspace_max_bytes_callable_limit_resolves_per_request(tmp_path) -> No
 
             files_form = FormData()
             files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
-            files_upload = await client.post(
-                f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form
-            )
+            files_upload = await client.post(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form)
             assert files_upload.status == 413
 
             limit = 32  # config-pull 更新平台配置：不重建 app，provider 即返回新值
@@ -1787,10 +1785,78 @@ def test_workspace_max_bytes_callable_limit_resolves_per_request(tmp_path) -> No
 
             files_form = FormData()
             files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
-            files_upload = await client.post(
-                f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form
-            )
+            files_upload = await client.post(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form)
             assert files_upload.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_limit_increase_not_413_at_transport(tmp_path) -> None:
+    """CR F3: a config-pull increase must not be 413'd by the transport layer.
+
+    The dynamic workspace limit starts low (16 bytes), then a platform-config
+    refresh raises it to 128KB without rebuilding the app; a 100KB body must be
+    accepted by the handler. (Under the old code the app was built with
+    client_max_size = 16*6+64KB ≈ 65KB, so the raised limit could never apply —
+    the transport 413'd first with a non-JSON body.)
+    """
+    limit = 16
+
+    async def run() -> None:
+        nonlocal limit
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=lambda: limit)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            form = FormData()
+            form.add_field("file", b"x" * 20, filename="small.bin", content_type="application/octet-stream")
+            rejected = await client.post(f"{base}/upload?{identity}&path=small.bin", data=form)
+            assert rejected.status == 413
+            assert await rejected.json() == {"code": "workspace_file_too_large"}
+
+            limit = 128 * 1024  # config-pull raises the workspace limit (no app rebuild)
+
+            big = FormData()
+            big.add_field("file", b"x" * (100 * 1024), filename="large.bin", content_type="application/octet-stream")
+            accepted = await client.post(f"{base}/upload?{identity}&path=large.bin", data=big)
+            assert accepted.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_transport_oversize_returns_json_contract(tmp_path) -> None:
+    """CR F3: a body above the transport ceiling must still answer the JSON error
+    contract, not aiohttp's default plain 413."""
+
+    async def run() -> None:
+        # Posting a real >256MB body is infeasible in a unit test; exercise the
+        # normalization middleware directly with a non-JSON 413.
+        from aiohttp import web
+
+        async def _boom(_request: web.Request) -> web.Response:
+            raise web.HTTPRequestEntityTooLarge(max_size=256, actual_size=512)
+
+        normalize_app = web.Application(
+            middlewares=[http_surface._normalize_oversize_body],
+        )
+        normalize_app.router.add_post("/x", _boom)
+        client = TestClient(TestServer(normalize_app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post("/x", data=b"y" * 1024)
+            assert response.status == 413
+            assert await response.json() == {"code": "request_body_too_large"}
         finally:
             await client.close()
 
@@ -2148,9 +2214,7 @@ def test_run_status_returns_empty_when_runner_starting(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
-            )
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]})
             assert r.status == 200
             assert await r.json() == {}
         finally:
@@ -2181,9 +2245,7 @@ def test_run_status_returns_empty_when_runner_lacks_endpoint(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
-            )
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]})
             assert r.status == 200
             assert await r.json() == {}
         finally:
@@ -2885,9 +2947,7 @@ def test_event_report_relays_envelope_and_strips_runner_identity(tmp_path) -> No
 def test_event_report_coerces_empty_string_tenant_to_none(tmp_path) -> None:
     caller = FakeToolCaller(body={"completed": True})
 
-    status, body = _event_report_scenario(
-        tmp_path, caller, {**_EVENT_REPORT_BODY, "tenant_id": ""}
-    )
+    status, body = _event_report_scenario(tmp_path, caller, {**_EVENT_REPORT_BODY, "tenant_id": ""})
 
     assert status == 200
     (payload,) = caller.event_reports

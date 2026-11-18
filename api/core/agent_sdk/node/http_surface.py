@@ -80,8 +80,11 @@ _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 _TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
 _WORKSPACE_BACKUP_SERVICE_KEY = web.AppKey("workspace_backup_service", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
-_JSON_BODY_SIZE_MULTIPLIER = 6
-_REQUEST_BODY_MARGIN_BYTES = 64 * 1024
+# CR F3: static transport ceiling. The dynamic workspace limit lives in per-request
+# handler checks (callable getter, refreshed by config-pull) — client_max_size must
+# NOT be derived from the startup value of that limit, or increasing it later would
+# silently 413 until node restart. This ceiling only bounds raw body bytes.
+_REQUEST_BODY_HARD_LIMIT_BYTES = 256 * 1024 * 1024
 _UPLOAD_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 
 
@@ -215,6 +218,30 @@ def _runner_token_path(path: str) -> bool:
 
 
 @web.middleware
+async def _normalize_oversize_body(request: web.Request, handler):
+    """Normalize transport-level 413s to the JSON error contract (CR F3).
+
+    Handlers raise ``HTTPRequestEntityTooLarge`` themselves with a JSON body
+    (``{"code": "workspace_file_too_large"}``); aiohttp's own ``client_max_size``
+    check raises the same class with a plain default body before any handler runs.
+    Normalize only the non-JSON case so the handler contract always holds.
+    """
+    try:
+        return await handler(request)
+    except web.HTTPRequestEntityTooLarge as error:
+        text = error.text or ""
+        is_json_contract = text.lstrip().startswith("{")
+        if is_json_contract:
+            raise
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=_REQUEST_BODY_HARD_LIMIT_BYTES,
+            actual_size=None,
+            text=json.dumps({"code": "request_body_too_large"}),
+            content_type="application/json",
+        ) from error
+
+
+@web.middleware
 async def _authenticate_runner_outbound(request: web.Request, handler):
     """Verify the per-instance RunNet token before the two outbound internal paths parse owner data.
 
@@ -332,15 +359,11 @@ def _derived_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
     ``_trusted_data_path`` containment).
     """
     if key.app_id in {"", ".", ".."} or "/" in key.app_id or "\\" in key.app_id:
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
     root = Path(os.path.realpath(request.app[_APPS_ROOT_KEY]))
     candidate = Path(os.path.realpath(root / key.role.value / key.app_id))
     if candidate != root and root not in candidate.parents:
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
     return str(candidate)
 
 
@@ -1655,9 +1678,7 @@ def _backup_service(request: web.Request) -> WorkspaceBackupService | None:
 
 
 def _backup_unavailable_response() -> web.HTTPServiceUnavailable:
-    return web.HTTPServiceUnavailable(
-        text=json.dumps({"code": "backup_not_enabled"}), content_type="application/json"
-    )
+    return web.HTTPServiceUnavailable(text=json.dumps({"code": "backup_not_enabled"}), content_type="application/json")
 
 
 async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
@@ -1707,15 +1728,11 @@ async def _workspace_backup_restore(request: web.Request) -> web.Response:
         body = None
     snapshot_key = body.get("snapshot_key") if isinstance(body, dict) else None
     if not isinstance(snapshot_key, str) or not snapshot_key:
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json")
     manager = _manager(request.app)
     status = await manager.self_check(key)
     if status is not None and getattr(status, "running", False):
-        raise web.HTTPConflict(
-            text=json.dumps({"code": "container_running"}), content_type="application/json"
-        )
+        raise web.HTTPConflict(text=json.dumps({"code": "container_running"}), content_type="application/json")
     data_path = _derived_data_path(request, key)
     try:
         repaired = await service.restore(
@@ -1779,16 +1796,16 @@ def create_node_app(
     # share one read shape. Either way the AppKey always holds a callable.
     if callable(workspace_file_max_bytes):
         workspace_file_max_bytes_getter: Callable[[], int] = workspace_file_max_bytes
-        initial_max_bytes = workspace_file_max_bytes_getter()
     else:
         if workspace_file_max_bytes < 1:
             raise ValueError("workspace_file_max_bytes must be positive")
-        initial_max_bytes = workspace_file_max_bytes
         workspace_file_max_bytes_getter = lambda: workspace_file_max_bytes  # noqa: E731
-    client_max_size = initial_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
+    # CR F3: static ceiling only — workspace limits are enforced per request by the
+    # handlers via the getter above (config-pull live); oversize transport bodies fall
+    # through to _normalize_oversize_body for the JSON contract.
     app = web.Application(
-        client_max_size=client_max_size,
-        middlewares=[_authenticate_control_plane, _authenticate_runner_outbound],
+        client_max_size=_REQUEST_BODY_HARD_LIMIT_BYTES,
+        middlewares=[_normalize_oversize_body, _authenticate_control_plane, _authenticate_runner_outbound],
     )
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager

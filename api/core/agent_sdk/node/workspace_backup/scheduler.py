@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +49,11 @@ _ENV_RETAIN_COUNT = "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT"
 _ENV_RETENTION_DAYS = "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS"
 
 _ROLES = (RuntimeRole.PREVIEW.value, RuntimeRole.PUBLISHED.value)
+
+# CR F2: cooldown before retrying OSS storage construction after a failure — one
+# transient construction failure fast-fails for this window (no head_bucket hot-loop)
+# and then self-heals, instead of permanently disabling backups until node restart.
+_OSS_RETRY_COOLDOWN_SECONDS = 60.0
 
 
 class BackupNotAvailableError(Exception):
@@ -108,7 +114,10 @@ class WorkspaceBackupService:
         self._self_config = self_config
         self._oss_factory = oss_factory
         self._oss: SnapshotOSS | None = None
-        self._oss_attempted = False
+        # CR F2: failure timestamp instead of a permanent latch — fast-fail for a short
+        # cooldown after a construction failure (avoids a head_bucket hot-loop), then
+        # retry so one transient OSS blip no longer kills backups until node restart.
+        self._oss_failed_at: float | None = None
         self._in_flight: set[tuple[str, str]] = set()
         self._scheduler_task: asyncio.Task | None = None
 
@@ -127,14 +136,18 @@ class WorkspaceBackupService:
         if not BackupConfig.from_env().enabled:
             raise BackupNotAvailableError("AGENT_NODE_WORKSPACE_BACKUP_ENABLED is false")
         if self._oss is None:
-            if self._oss_attempted:
-                raise BackupIOError("OSS storage construction previously failed")
-            self._oss_attempted = True
+            cooled_down = (
+                self._oss_failed_at is None or (time.monotonic() - self._oss_failed_at) >= _OSS_RETRY_COOLDOWN_SECONDS
+            )
+            if not cooled_down:
+                raise BackupIOError("OSS storage construction recently failed; retry after cooldown")
             try:
                 # JDCloudOSSStorage construction pings the bucket (head_bucket) — a blocking
                 # network call that must never run on the node's event loop.
                 self._oss = await asyncio.to_thread(self._oss_factory)
+                self._oss_failed_at = None
             except Exception as error:
+                self._oss_failed_at = time.monotonic()
                 raise BackupIOError("failed to construct OSS storage") from error
         if self._oss is None:
             raise BackupNotAvailableError("OSS storage is unavailable")

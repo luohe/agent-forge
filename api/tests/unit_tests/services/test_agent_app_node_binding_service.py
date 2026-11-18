@@ -112,9 +112,29 @@ def test_bind_offline_node_raises_unavailable(sqlite_session: Session) -> None:
     assert exc.value.code == 409
 
 
+def test_bind_service_state_offline_raises_unavailable(sqlite_session: Session) -> None:
+    # CR F1: admin-offlined (service_state=offline) but status=ONLINE node must not accept
+    # placements — the selector filters it, the explicit node_id path must too.
+    _seed_node(sqlite_session, status=NodeStatus.ONLINE, service_state=ServiceState.OFFLINE)
+    with pytest.raises(AgentNodeNotAvailableHTTPError) as exc:
+        _service(sqlite_session).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
+    assert exc.value.code == 409
+
+
+def test_bind_deployment_disabled_raises_unavailable(sqlite_session: Session) -> None:
+    # CR F1: deployment_enabled=false is the admin's leave-pool switch (FR-4); new apps
+    # must not be placed via the explicit node_id path either.
+    _seed_node(sqlite_session, status=NodeStatus.ONLINE, deployment_enabled=False)
+    with pytest.raises(AgentNodeNotAvailableHTTPError) as exc:
+        _service(sqlite_session).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
+    assert exc.value.code == 409
+
+
 def test_bind_dead_heartbeat_raises_unavailable(sqlite_session: Session) -> None:
     _seed_node(sqlite_session)
-    dead = _FakeRuntimeState(heartbeat=False, resource=NodeResource(node_id="node-a", disk_free_pct=50.0, disk_free_gb=100.0))
+    dead = _FakeRuntimeState(
+        heartbeat=False, resource=NodeResource(node_id="node-a", disk_free_pct=50.0, disk_free_gb=100.0)
+    )
     with pytest.raises(AgentNodeNotAvailableHTTPError):
         _service(sqlite_session, runtime_state=dead).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
 
@@ -139,7 +159,9 @@ def test_bind_disk_guard_disabled_at_zero_threshold(sqlite_session: Session, mon
     _seed_node(sqlite_session)
     monkeypatch.setattr("services.agent_app_node_binding_service.dify_config.AGENT_NODE_DISK_MIN_FREE_GB", 0.0)
     low = _FakeRuntimeState(resource=NodeResource(node_id="node-a", disk_free_pct=0.7, disk_free_gb=0.1))
-    binding = _service(sqlite_session, runtime_state=low).validate_and_bind(tenant_id=TENANT, app_id=APP, node_id="node-a")
+    binding = _service(sqlite_session, runtime_state=low).validate_and_bind(
+        tenant_id=TENANT, app_id=APP, node_id="node-a"
+    )
     assert binding.node_id == "node-a"
 
 

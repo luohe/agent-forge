@@ -186,12 +186,12 @@ def build_node_app(
         ),
         workspace_backup_service=backup_service,
     )
-    _attach_heartbeat(app, self_config=self_config, apps_root=apps_root)
+    _attach_heartbeat(app, self_config=self_config, apps_root=apps_root, control_token=control_token)
     _attach_workspace_backup(app, backup_service)
     return app
 
 
-def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps_root: str) -> None:
+def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps_root: str, control_token: str) -> None:
     """Register this node online via the console API and beat its water-mark.
 
     Registration is inverted (agent-node-logical-binding): the registrar posts
@@ -221,13 +221,16 @@ def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps
     heartbeat = Heartbeat(
         holder=self_config,
         redis_state=redis_state,
+        # CR F6: plumb the same token the HTTP control surface authenticates with —
+        # registration/config-pull previously read the env directly, so an injected
+        # token desync left the node 401-looping while /health still reported ok.
         registrar=HttpNodeRegistrar(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
-            control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+            control_token=control_token,
         ),
         config_puller=NodeConfigPuller(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
-            control_token=dify_config.AGENT_NODE_CONTROL_TOKEN,
+            control_token=control_token,
             physical_node_id=self_config.physical_node_id,
         ),
         key_cleaner=_clean_stale_keys,
