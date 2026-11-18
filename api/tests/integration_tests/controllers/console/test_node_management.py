@@ -389,6 +389,24 @@ class TestNodeCreate:
         response = owner_caller.post(_MGMT, json={"node_id": _unique_id("ln"), "max_apps": 0})
         _assert_http_error(response, 400, "invalid_node_request")
 
+    def test_create_node_id_charset_and_reserved_rejected(self, owner_caller):
+        # '/' → unaddressable via route; 'physical' shadows the static pool route; space 亦然
+        for bad in ("a/b", "physical", "has space"):
+            response = owner_caller.post(_MGMT, json={"node_id": bad})
+            _assert_http_error(response, 400, "invalid_node_request")
+
+    def test_create_and_patch_empty_allowed_tenants_widen_to_all(self, owner_caller, resource_pool):
+        # '' (前端清空白名单) 与 [] 同语义 → '' = 全部租户; 'a,, b' 归一为 'a,b'
+        node_id = _unique_id("ln")
+        resource_pool["nodes"].append(node_id)
+        response = owner_caller.post(_MGMT, json={"node_id": node_id, "allowed_tenants": "ta-a,, ta-b"})
+        assert response.status_code == 201, response.get_data(as_text=True)
+        assert response.get_json()["allowed_tenants"] == "ta-a,ta-b"
+
+        cleared = owner_caller.patch(f"{_MGMT}/{node_id}", json={"allowed_tenants": ""})
+        assert cleared.status_code == 200, cleared.get_data(as_text=True)
+        assert cleared.get_json()["allowed_tenants"] == ""
+
 
 # ─────────────── patch / delete ───────────────
 

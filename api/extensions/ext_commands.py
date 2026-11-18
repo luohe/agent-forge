@@ -19,6 +19,7 @@ def init_app(app: DifyApp):
         migrate_member_roles_to_rbac,
         migrate_oss,
         old_metadata_migration,
+        reconcile_agent_app_orphans,
         remove_orphaned_files_on_storage,
         reset_email,
         reset_encrypt_key_pair,
@@ -58,6 +59,7 @@ def init_app(app: DifyApp):
         setup_datasource_oauth_client,
         transform_datasource_credentials,
         install_rag_pipeline_plugins,
+        reconcile_agent_app_orphans,
     ]
     for cmd in cmds_to_register:
         app.cli.add_command(cmd)

@@ -25,6 +25,7 @@ raise the agent domain ``BaseHTTPException`` subclasses registered in
 from __future__ import annotations
 
 import logging
+import re
 from functools import wraps
 from typing import Any, NoReturn
 
@@ -144,7 +145,12 @@ def _parse_display_name(value: Any) -> str | None:
 
 
 def _parse_allowed_tenants(value: Any) -> str:
-    """Accept a comma-separated string or a list of tenant ids; '' = all tenants."""
+    """Accept a comma-separated string or a list of tenant ids; '' = all tenants.
+
+    Empty segments are dropped after strip ("" and "a,,b" normalize like []→''
+    here). The frontend create/edit dialogs submit a trimmed string, so an explicit
+    empty string — the natural way to widen a node back to all tenants — must not 400.
+    """
     if value is None:
         return ""
     if isinstance(value, str):
@@ -155,7 +161,8 @@ def _parse_allowed_tenants(value: Any) -> str:
         tenants = [item.strip() for item in value]
     else:
         raise ValueError("invalid_node_request")
-    if any(not item for item in tenants) or len(",".join(tenants)) > 1024:
+    tenants = [item for item in tenants if item]
+    if len(",".join(tenants)) > 1024:
         raise ValueError("invalid_node_request")
     return ",".join(dict.fromkeys(tenants))
 
@@ -172,6 +179,21 @@ def _parse_required_id(value: Any) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 255:
         raise ValueError("invalid_node_request")
     return value.strip()
+
+
+# Logical node ids ride route paths, so '/'-bearing ids would be unaddressable and
+# the literal 'physical' would split-brain against the static /mgmt/physical pool
+# route (GET = pool, PATCH/DELETE = that node). Only for node creation — generic
+# identifiers (physical_node_id / internal_url) keep the looser check above.
+_NODE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+_RESERVED_NODE_IDS = frozenset({"physical"})
+
+
+def _parse_logical_node_id(value: Any) -> str:
+    node_id = _parse_required_id(value)
+    if not _NODE_ID_PATTERN.match(node_id) or node_id in _RESERVED_NODE_IDS:
+        raise ValueError("invalid_node_request")
+    return node_id
 
 
 def _parse_runtime_role(value: Any) -> RuntimeRole:
@@ -197,7 +219,7 @@ class NodeCreatePayloadValidator:
         if not isinstance(body, dict):
             raise ValueError("invalid_node_request")
         return (
-            _parse_required_id(body.get("node_id")),
+            _parse_logical_node_id(body.get("node_id")),
             _parse_display_name(body.get("display_name")),
             _parse_allowed_tenants(body.get("allowed_tenants")),
             _parse_max_apps(body.get("max_apps")),
