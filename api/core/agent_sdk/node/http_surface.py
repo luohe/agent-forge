@@ -1735,9 +1735,7 @@ async def _workspace_backup_restore(request: web.Request) -> web.Response:
         raise web.HTTPConflict(text=json.dumps({"code": "container_running"}), content_type="application/json")
     data_path = _derived_data_path(request, key)
     try:
-        repaired = await service.restore(
-            app_id=key.app_id, role=key.role.value, app_root=data_path, snapshot_key=snapshot_key
-        )
+        await service.restore(app_id=key.app_id, role=key.role.value, app_root=data_path, snapshot_key=snapshot_key)
     except BackupNotAvailableError:
         raise _backup_unavailable_response() from None
     except InvalidSnapshotKeyError as error:
@@ -1762,7 +1760,7 @@ async def _workspace_backup_restore(request: web.Request) -> web.Response:
         raise web.HTTPInternalServerError(
             text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
         ) from error
-    return web.json_response({"restored": True, "repaired_files": repaired})
+    return web.json_response({"restored": True})
 
 
 def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Application], Awaitable[None]]:

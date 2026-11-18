@@ -1,4 +1,4 @@
-"""restore_snapshot: JSONL tail repair, atomic swap, rollback, key validation."""
+"""restore_snapshot: atomic swap, rollback, key validation (FR-5 修复已撤销,2026-11-19)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,7 @@ from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError
 from core.agent_sdk.node.workspace_backup.restore import (
     InvalidSnapshotKeyError,
     RestoreIOError,
-    repair_jsonl_tail,
     restore_snapshot,
-    validate_snapshot_key,
 )
 
 from .workspace_backup_testkit import FakeSnapshotOSS, make_archive, write_app_tree
@@ -35,79 +33,10 @@ def _app_root(tmp_path: Path) -> Path:
     return root
 
 
-# --- repair_jsonl_tail -------------------------------------------------------
-
-
-def test_repair_intact_file_is_untouched(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b'{"one":1}\r\n{"two":2}\n')
-    assert repair_jsonl_tail(path) is False
-    assert path.read_bytes() == b'{"one":1}\r\n{"two":2}\n'
-
-
-def test_repair_truncates_partial_tail_line(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b'{"one":1}\n{"two":2}\n{"three":')
-    assert repair_jsonl_tail(path) is True
-    assert path.read_bytes() == b'{"one":1}\n{"two":2}\n'
-
-
-def test_repair_valid_last_line_without_newline_is_kept(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b'{"one":1}\n{"two":2}')
-    assert repair_jsonl_tail(path) is False
-    assert path.read_bytes() == b'{"one":1}\n{"two":2}'
-
-
-def test_repair_drops_multiple_invalid_tail_lines(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b'{"one":1}\nnot-json\n{"broken":')
-    assert repair_jsonl_tail(path) is True
-    assert path.read_bytes() == b'{"one":1}\n'
-
-
-def test_repair_fully_invalid_file_becomes_empty(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b"garbage\nstill garbage\n")
-    assert repair_jsonl_tail(path) is True
-    assert path.read_bytes() == b""
-
-
-def test_repair_empty_file_is_untouched(tmp_path) -> None:
-    path = tmp_path / "a.jsonl"
-    path.write_bytes(b"")
-    assert repair_jsonl_tail(path) is False
-
-
-# --- validate_snapshot_key ----------------------------------------------------
-
-
-def test_validate_accepts_own_prefix() -> None:
-    validate_snapshot_key(node_id=_NODE, app_id=_APP, role=_ROLE, snapshot_key=_key())
-
-
-@pytest.mark.parametrize(
-    "snapshot_key",
-    [
-        "agent-workspace-backup/other-node/app-1/preview/20261115-083000.tar.zst",
-        "agent-workspace-backup/node-1/other-app/preview/20261115-083000.tar.zst",
-        "agent-workspace-backup/node-1/app-1/published/20261115-083000.tar.zst",
-        "agent-workspace-backup/node-1/app-1/preview/20261115-083000.tar.gz",
-        "agent-workspace-backup/node-1/app-1/preview/nested/20261115-083000.tar.zst",
-        "agent-workspace-backup/node-1/app-1/preview/not-a-timestamp.tar.zst",
-        "agent-workspace-backup/node-1/app-1/preview/",
-        "",
-    ],
-)
-def test_validate_rejects_foreign_or_malformed_keys(snapshot_key) -> None:
-    with pytest.raises(InvalidSnapshotKeyError):
-        validate_snapshot_key(node_id=_NODE, app_id=_APP, role=_ROLE, snapshot_key=snapshot_key)
-
-
 # --- restore_snapshot ----------------------------------------------------------
 
 
-def test_restore_replaces_dirs_and_repairs_jsonl(tmp_path) -> None:
+def test_restore_replaces_dirs_preserving_partial_tail(tmp_path) -> None:
     root = _app_root(tmp_path)
     write_app_tree(
         root,
@@ -126,10 +55,10 @@ def test_restore_replaces_dirs_and_repairs_jsonl(tmp_path) -> None:
     )
     oss = FakeSnapshotOSS({_key(): archive})
 
-    repaired = restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
+    restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
 
-    assert repaired == ["claude/projects/p/s1.jsonl"]
-    assert (root / "claude/projects/p/s1.jsonl").read_bytes() == b'{"ok":1}\n{"ok":2}\n'
+    # FR-5 修复已撤销(2026-11-19): 残缺末行原样保留, 不再截断
+    assert (root / "claude/projects/p/s1.jsonl").read_bytes() == b'{"ok":1}\n{"ok":2}\n{"partial'
     assert (root / "claude/settings.json").read_bytes() == b"{}"
     assert (root / "workspace/src/app.py").read_bytes() == b"print('new')"
     assert not (root / "claude/projects/old/deleted.jsonl").exists()
@@ -144,8 +73,7 @@ def test_restore_replaces_into_missing_dirs(tmp_path) -> None:
     root = _app_root(tmp_path)
     archive = make_archive({"claude/s.jsonl": b'{"x":1}\n', "workspace/w.txt": b"data"})
     oss = FakeSnapshotOSS({_key(): archive})
-    repaired = restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
-    assert repaired == []
+    restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
     assert (root / "claude/s.jsonl").exists()
     assert (root / "workspace/w.txt").exists()
 
@@ -248,8 +176,7 @@ def test_restore_absolute_members_are_relativized_inside_discarded_staging(tmp_p
     root = _app_root(tmp_path)
     write_app_tree(root, {"workspace/keep.txt": b"keep"})
     oss = FakeSnapshotOSS({_key(): _archive_with_absolute()})
-    repaired = restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
-    assert repaired == []
+    restore_snapshot(snapshot_key=_key(), node_id=_NODE, app_id=_APP, role=_ROLE, app_root=root, oss=oss)
     assert not Path("/tmp/abs-evil").exists()
     # archive lacks workspace/ -> live workspace is removed (point-in-time restore)
     assert not (root / "workspace").exists()

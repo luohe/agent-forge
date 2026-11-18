@@ -17,7 +17,6 @@
   "backup.errorSnapshotNotFound": "The snapshot no longer exists. Refresh the list and try again.",
   "backup.failed": "Backup failed. Please try again.",
   "backup.notEnabled": "Backup not enabled (OSS is not configured on the console)",
-  "backup.repairedFiles": "Session files repaired by truncation",
   "backup.restoreConfirm.confirm": "Restore",
   "backup.restoreConfirm.description": "This overwrites the current workspace and all session history and cannot be undone. Continue?",
   "backup.restoreConfirm.title": "Restore snapshot",

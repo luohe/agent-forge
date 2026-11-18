@@ -149,7 +149,7 @@ describe('RestoreWorkspacePanel 恢复工作区面板', () => {
         _args: unknown,
         options?: { onSuccess?: (data: RestoreWorkspaceBackupResponse) => void },
       ) => {
-        options?.onSuccess?.({ restored: true, repaired_files: ['claude/a.jsonl'] })
+        options?.onSuccess?.({ restored: true })
       },
     )
     renderPanel()
@@ -191,8 +191,6 @@ describe('RestoreWorkspacePanel 恢复工作区面板', () => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
     expect(within(section).getByText('agentNodes.backup.restoreSuccess')).toBeInTheDocument()
-    // FR-5 截断修复文件数提示
-    expect(within(section).getByText('agentNodes.backup.repairedFiles')).toBeInTheDocument()
   })
 
   it('恢复失败（container_running）：确认框内联结构化错误并保留确认框', async () => {

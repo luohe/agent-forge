@@ -376,10 +376,7 @@ def restore_snapshot(
         )
     except Exception as error:
         raise node_error_to_service_error(error) from error
-    return {
-        "restored": bool(result.get("restored", True)),
-        "repaired_files": result.get("repaired_files") or [],
-    }
+    return {"restored": bool(result.get("restored", True))}
 
 
 # ─────────────── §3.3 节点级一键备份(编排 fan-out) ───────────────

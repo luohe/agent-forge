@@ -215,7 +215,7 @@ class _FakeNodeClient:
             raise outcome
         if isinstance(outcome, dict):
             return outcome
-        return {"restored": True, "repaired_files": []}
+        return {"restored": True}
 
 
 # ─────────────── fixtures ───────────────
@@ -676,11 +676,11 @@ class TestRestore:
         key = _snapshot_key(node_id, app_id, "preview")
         client = self._fake_client(
             monkeypatch,
-            restores={(app_id, "preview"): {"restored": True, "repaired_files": ["claude/s1.jsonl"]}},
+            restores={(app_id, "preview"): {"restored": True}},
         )
         response = owner_caller.post(_restore_url(node_id, app_id, "preview"), json={"snapshot_key": key})
         assert response.status_code == 200, response.get_data(as_text=True)
-        assert response.get_json() == {"restored": True, "repaired_files": ["claude/s1.jsonl"]}
+        assert response.get_json() == {"restored": True}
         assert len(client.restore_calls) == 1
         called_key, called_snapshot = client.restore_calls[0]
         assert (called_key.app_id, called_key.role) == (app_id, RuntimeRole.PREVIEW)

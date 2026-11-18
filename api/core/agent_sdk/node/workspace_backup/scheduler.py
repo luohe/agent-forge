@@ -203,13 +203,13 @@ class WorkspaceBackupService:
         finally:
             self._release(app_id, role)
 
-    async def restore(self, *, app_id: str, role: str, app_root: str, snapshot_key: str) -> list[str]:
+    async def restore(self, *, app_id: str, role: str, app_root: str, snapshot_key: str) -> None:
         node_id, oss = await self._require_available()
         restore_mod.validate_snapshot_key(node_id=node_id, app_id=app_id, role=role, snapshot_key=snapshot_key)
         if not self._try_acquire(app_id, role):
             raise RestoreInProgressError(f"restore already in flight for {app_id}/{role}")
         try:
-            return await asyncio.to_thread(
+            await asyncio.to_thread(
                 restore_mod.restore_snapshot,
                 snapshot_key=snapshot_key,
                 node_id=node_id,

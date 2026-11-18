@@ -170,13 +170,6 @@ function AppRoleRestoreSection({
           <p className="system-xs-regular text-text-success">
             {t(($) => $['backup.restoreSuccess'])}
           </p>
-          {restoreDone.repaired_files.length > 0 && (
-            <p className="system-xs-regular text-text-tertiary">
-              <span>{t(($) => $['backup.repairedFiles'])}</span>
-              {' · '}
-              {restoreDone.repaired_files.length}
-            </p>
-          )}
         </div>
       )}
 

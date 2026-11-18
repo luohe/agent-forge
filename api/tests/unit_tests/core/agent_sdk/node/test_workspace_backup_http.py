@@ -183,7 +183,7 @@ def test_snapshot_in_progress_returns_409(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_restore_success_replaces_dirs_and_reports_repairs(tmp_path) -> None:
+def test_restore_success_replaces_dirs_preserving_partial_tail(tmp_path) -> None:
     async def run() -> None:
         archive = make_archive(
             {
@@ -203,9 +203,9 @@ def test_restore_success_replaces_dirs_and_reports_repairs(tmp_path) -> None:
             response = await _post(client, _RESTORE_URL, {"snapshot_key": _SNAPSHOT_KEY})
             assert response.status == 200
             body = await response.json()
-            assert body["restored"] is True
-            assert body["repaired_files"] == ["claude/s.jsonl"]
-            assert (root / "claude/s.jsonl").read_bytes() == b'{"ok":1}\n'
+            assert body == {"restored": True}
+            # FR-5 修复已撤销(2026-11-19): 残缺末行原样保留
+            assert (root / "claude/s.jsonl").read_bytes() == b'{"ok":1}\n{"partial'
             assert not (root / "claude/old.jsonl").exists()
             assert (root / "workspace/new.txt").read_bytes() == b"from-snapshot"
             assert not (root / "workspace/old.txt").exists()

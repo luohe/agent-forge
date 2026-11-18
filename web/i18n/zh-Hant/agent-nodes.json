@@ -18,7 +18,6 @@
   "backup.errorSnapshotNotFound": "快照不存在或已被清理，請重新整理列表",
   "backup.failed": "備份失敗，請稍後重試",
   "backup.notEnabled": "未啟用備份（控制面未配置 OSS 憑證）",
-  "backup.repairedFiles": "截斷修復的會話文件數",
   "backup.restoreConfirm.confirm": "確認恢復",
   "backup.restoreConfirm.description": "將覆蓋當前 Workspace 與全部會話歷史，且不可逆。確認恢復？",
   "backup.restoreConfirm.title": "恢復快照",

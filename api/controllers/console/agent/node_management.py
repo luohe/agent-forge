@@ -342,7 +342,6 @@ class BackupLatestResponse(ResponseModel):
 
 class BackupRestoreResponse(ResponseModel):
     restored: bool
-    repaired_files: list[str]
 
 
 class NodeBackupResultItem(ResponseModel):

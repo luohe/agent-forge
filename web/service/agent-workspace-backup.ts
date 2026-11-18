@@ -60,10 +60,9 @@ export type RestoreWorkspaceBackupArgs = {
   snapshotKey: string
 }
 
-/** 契约 §3.2：透传节点恢复结果；repaired_files = FR-5 被末行截断修复的会话文件清单。 */
+/** 契约 §3.2：透传节点恢复结果。 */
 export type RestoreWorkspaceBackupResponse = {
   restored: boolean
-  repaired_files: string[]
 }
 
 /** 备份域错误码（契约 §5 注册），映射到 i18n 文案由消费方负责。 */
