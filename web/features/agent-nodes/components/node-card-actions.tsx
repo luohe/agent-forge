@@ -88,6 +88,10 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
 
   return (
     <>
+      {/* 换机指引入口提到最前，对齐操作流(换机 → 下线/上线 → 投放开关) */}
+      <Button variant="secondary" size="small" onClick={() => setMigrateOpen(true)}>
+        {t(($) => $['actions.migrate'])}
+      </Button>
       {showOnline && (
         <Button
           variant="secondary"
@@ -132,9 +136,6 @@ export function NodeCardActions({ node }: { node: LogicalNodeView }) {
           {t(($) => $['actions.deploymentOn'])}
         </Button>
       )}
-      <Button variant="secondary" size="small" onClick={() => setMigrateOpen(true)}>
-        {t(($) => $['actions.migrate'])}
-      </Button>
 
       <ConfirmDialog
         open={offlineConfirmOpen}

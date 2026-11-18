@@ -110,25 +110,36 @@ describe('RestoreWorkspacePanel 恢复工作区面板', () => {
     useNodeAppsMock.mockClear()
   })
 
-  it('逐个 app×role 列快照：可选列表、空快照与「未启用备份」分支并存，attachments 提示恒在', () => {
+  it('按应用 tab 展开：默认应用列快照，切换 tab 显示另一应用的快照分支，attachments 提示恒在', async () => {
+    const user = userEvent.setup()
     renderPanel()
 
     expect(useNodeAppsMock).toHaveBeenCalledWith('node-prod-01')
     expect(screen.getByText('agentNodes.restore.title')).toBeInTheDocument()
-    // 2 apps × 2 roles = 4 个恢复区；两 role 标签各出现 2 次
-    expect(screen.getAllByText('agentNodes.backup.rolePreview')).toHaveLength(2)
-    expect(screen.getAllByText('agentNodes.backup.rolePublished')).toHaveLength(2)
+    // 两个应用 tab；默认激活 app-01(应用 A)
+    expect(screen.getByRole('tab', { name: '应用 A' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'app-02' })).toBeInTheDocument()
+    // 默认 tab 只有 app-01 的 preview + published 两个恢复区
+    expect(screen.getAllByText('agentNodes.backup.rolePreview')).toHaveLength(1)
+    expect(screen.getAllByText('agentNodes.backup.rolePublished')).toHaveLength(1)
     // app-01/preview 有一份快照：渲染单选项（时间 + 大小）
     expect(screen.getByRole('radio', { name: /2026-11-15T08:30:00Z/ })).toBeInTheDocument()
     expect(screen.getByText('1.00 KB')).toBeInTheDocument()
-    // 空快照两区 + 未启用备份一区（enabled=false 呈现文案而非错误）
-    expect(screen.getAllByText('agentNodes.backup.snapshotsEmpty')).toHaveLength(2)
-    expect(screen.getByText('agentNodes.backup.notEnabled')).toBeInTheDocument()
+    // app-01/published 空快照；未启用备份(app-02)不在当前 tab
+    expect(screen.getAllByText('agentNodes.backup.snapshotsEmpty')).toHaveLength(1)
+    expect(screen.queryByText('agentNodes.backup.notEnabled')).not.toBeInTheDocument()
     expect(screen.getByText('agentNodes.migrate.attachmentsNote')).toBeInTheDocument()
-    // 无可恢复快照的三个区不渲染恢复按钮
+
+    await user.click(screen.getByRole('tab', { name: 'app-02' }))
+    // 切到 app-02：未启用备份( preview) + 空快照(published)
+    expect(screen.getByText('agentNodes.backup.notEnabled')).toBeInTheDocument()
+    expect(screen.getAllByText('agentNodes.backup.snapshotsEmpty')).toHaveLength(1)
+    expect(screen.getAllByText('agentNodes.backup.rolePreview')).toHaveLength(1)
+    expect(screen.getAllByText('agentNodes.backup.rolePublished')).toHaveLength(1)
+    // 无可恢复快照时不渲染恢复按钮
     expect(
-      screen.getAllByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
-    ).toHaveLength(1)
+      screen.queryByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
+    ).not.toBeInTheDocument()
   })
 
   it('单选快照 → 二次确认 → 恢复成功后提示重开会话', async () => {
@@ -229,8 +240,8 @@ describe('RestoreWorkspacePanel 恢复工作区面板', () => {
     mockSnapshotsError.current = true
     renderPanel()
 
-    // 2 apps × 2 roles = 4 个恢复区，各自呈现错误文案
-    expect(screen.getAllByText('agentNodes.backup.snapshotsError')).toHaveLength(4)
+    // 默认激活 tab 只渲染 app-01 的 preview + published 两个恢复区
+    expect(screen.getAllByText('agentNodes.backup.snapshotsError')).toHaveLength(2)
     expect(
       screen.queryByRole('button', { name: 'agentNodes.migrate.restoreAction' }),
     ).not.toBeInTheDocument()

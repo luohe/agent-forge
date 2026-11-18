@@ -110,6 +110,9 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
             {' · '}
             {node.node_id}
           </DialogDescription>
+          <p className="mt-2 system-xs-regular text-text-tertiary">
+            {t(($) => $['migrate.hint'])}
+          </p>
         </div>
 
         {/* 步骤清单：只读。完成态 ✓ + 绿色状态文案；待办为序号 + 灰文案 */}
@@ -130,22 +133,24 @@ export function MigrateWizard({ node, open, onClose }: MigrateWizardProps) {
               >
                 {step.done ? '✓' : index + 1}
               </span>
-              <span className="min-w-0">
-                <span className="block system-sm-semibold text-text-primary">
-                  {t(($) => $[step.key])}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="system-sm-semibold text-text-primary">
+                    {t(($) => $[step.key])}
+                  </span>
+                  <span
+                    className={cn(
+                      'shrink-0 system-xs-medium tabular-nums',
+                      step.done ? 'text-text-success' : 'text-text-tertiary',
+                    )}
+                  >
+                    {step.status}
+                  </span>
                 </span>
                 <span className="mt-0.5 block system-xs-regular text-text-tertiary">
                   {t(($) => $[step.hintKey])}
                 </span>
-                <span
-                  className={cn(
-                    'mt-0.5 block system-xs-medium',
-                    step.done ? 'text-text-success' : 'text-text-tertiary',
-                  )}
-                >
-                  {step.status}
-                </span>
-                <span className="mt-0.5 block system-xs-regular text-text-tertiary">
+                <span className="mt-1 block system-xs-regular text-text-tertiary/80">
                   {t(($) => $[step.guideKey])}
                 </span>
               </span>

@@ -96,6 +96,7 @@
   "migrate.guideBindRestore": "Entry: pool “Bind to…” → node card “Restore”",
   "migrate.guideOffline": "Entry: node card “Take offline”",
   "migrate.guideUnbind": "Entry: node card “Unbind”",
+  "migrate.hint": "Four steps; the logical node's business identity never changes. Run each action from the node card or the node pool.",
   "migrate.latestLoading": "Loading…",
   "migrate.offlineHint": "Take the old machine offline first: apps stop serving while the binding stays. Unbind afterwards.",
   "migrate.restoreAction": "Run restore",

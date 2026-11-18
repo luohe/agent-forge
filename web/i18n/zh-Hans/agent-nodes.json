@@ -96,6 +96,7 @@
   "migrate.guideBindRestore": "入口：资源池「绑定到」→ 节点卡片「恢复」",
   "migrate.guideOffline": "入口：节点卡片「下线」",
   "migrate.guideUnbind": "入口：节点卡片「解绑」",
+  "migrate.hint": "四步完成，业务归属（逻辑节点）全程不变；动作在节点卡片与资源池上执行。",
   "migrate.latestLoading": "加载中…",
   "migrate.offlineHint": "下线旧机：名下应用停止对外服务，绑定关系保留；随后解绑",
   "migrate.restoreAction": "执行恢复",

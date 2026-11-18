@@ -217,6 +217,24 @@ export function LogicalNodeCard({
           </>
         ) : (
           <>
+            {/* 按钮顺序跟进操作流（2026-11-18 页面反馈）:换机/运行时/投放开关 → 数据(备份/恢复) → 属性(编辑/解绑) */}
+            <NodeCardActions node={node} />
+            <Button
+              variant="secondary"
+              size="small"
+              loading={backupNode.isPending}
+              disabled={backupNode.isPending}
+              onClick={handleBackupAll}
+            >
+              {t(($) => $['backup.cardAction'])}
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setRestoreOpen(true)}
+            >
+              {t(($) => $['actions.restore'])}
+            </Button>
             <Button variant="secondary" size="small" onClick={() => onEdit(node)}>
               {t(($) => $['actions.edit'])}
             </Button>
@@ -230,30 +248,6 @@ export function LogicalNodeCard({
             </Button>
           </>
         )}
-        {/* agent-workspace-backup FR-6 修订：节点卡独立「备份全部应用」入口（未绑定节点无名下应用，不渲染） */}
-        {!isUnbound && (
-          <Button
-            variant="secondary"
-            size="small"
-            loading={backupNode.isPending}
-            disabled={backupNode.isPending}
-            onClick={handleBackupAll}
-          >
-            {t(($) => $['backup.cardAction'])}
-          </Button>
-        )}
-        {/* 决策 D5：恢复从换机向导独立化——绑定节点卡片直达恢复工作区面板 */}
-        {!isUnbound && (
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => setRestoreOpen(true)}
-          >
-            {t(($) => $['actions.restore'])}
-          </Button>
-        )}
-        {/* D3 运行时动作接缝：下线/上线/停用投放/恢复投放/换机 */}
-        <NodeCardActions node={node} />
       </div>
 
       {/* 条件挂载：每次打开恢复面板都是全新状态 */}

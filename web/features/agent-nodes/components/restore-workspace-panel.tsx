@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio'
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -267,6 +268,7 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
   const { t } = useTranslation('agentNodes')
   const { data: appsData, isPending: appsPending, isError: appsError } = useNodeApps(node.node_id)
   const apps = appsData?.apps ?? []
+  const singleApp = apps.length === 1 ? apps[0] : null
 
   return (
     <Dialog
@@ -293,17 +295,42 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
             {t(($) => $['migrate.appsTitle'])}
           </h4>
           <NodeAppsList apps={apps} loading={appsPending} error={appsError} />
-          {!appsPending
-            && apps.flatMap((app) =>
-              (['preview', 'published'] as const).map((role) => (
+          {!appsPending && singleApp && (
+            <>
+              {(['preview', 'published'] as const).map((role) => (
                 <AppRoleRestoreSection
-                  key={`${app.app_id}:${role}`}
+                  key={`${singleApp.app_id}:${role}`}
                   nodeId={node.node_id}
-                  app={app}
+                  app={singleApp}
                   role={role}
                 />
-              )),
-            )}
+              ))}
+            </>
+          )}
+          {/* 多应用按 tab 展开,避免线性堆叠出超长滚动区(2026-11-18 页面反馈) */}
+          {!appsPending && apps.length > 1 && (
+            <Tabs defaultValue={apps[0]?.app_id} className="flex flex-col">
+              <TabsList className="gap-3 overflow-x-auto">
+                {apps.map((app) => (
+                  <TabsTab key={app.app_id} value={app.app_id} className="whitespace-nowrap">
+                    {app.name ?? app.app_id}
+                  </TabsTab>
+                ))}
+              </TabsList>
+              {apps.map((app) => (
+                <TabsPanel key={app.app_id} value={app.app_id} className="mt-3 flex flex-col gap-3">
+                  {(['preview', 'published'] as const).map((role) => (
+                    <AppRoleRestoreSection
+                      key={`${app.app_id}:${role}`}
+                      nodeId={node.node_id}
+                      app={app}
+                      role={role}
+                    />
+                  ))}
+                </TabsPanel>
+              ))}
+            </Tabs>
+          )}
         </div>
 
         <p className="shrink-0 px-6 pt-3 pb-6 system-xs-regular text-text-tertiary">
