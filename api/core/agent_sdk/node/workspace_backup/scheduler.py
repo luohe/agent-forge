@@ -16,8 +16,8 @@ One service instance per node process owns:
   (``agent-workspace-backup/{logical_node_id}/...``).
 
 Config is env-only (contract §4): ``AGENT_NODE_WORKSPACE_BACKUP_ENABLED``
-(default false), ``_INTERVAL_SECONDS`` (3600), ``_RETAIN_COUNT`` (24),
-``_RETENTION_DAYS`` (7).
+(default false), ``_INTERVAL_SECONDS`` (86400 / 1天, 2026-11-18),
+``_RETAIN_COUNT`` (3, 2026-11-18), ``_RETENTION_DAYS`` (7).
 """
 
 from __future__ import annotations
@@ -71,8 +71,8 @@ class RestoreInProgressError(Exception):
 @dataclass(frozen=True)
 class BackupConfig:
     enabled: bool = False
-    interval_seconds: int = 3600
-    retain_count: int = 24
+    interval_seconds: int = 86400  # 2026-11-18: 产品缺省一天一次(用户拍板)
+    retain_count: int = 3  # 2026-11-18: 每 (app, role) 缺省 3 份(用户拍板)
     retention_days: int = 7
 
     @staticmethod
@@ -96,8 +96,8 @@ class BackupConfig:
     def from_env(cls) -> BackupConfig:
         return cls(
             enabled=cls._bool(os.environ.get(_ENV_ENABLED), False),
-            interval_seconds=cls._int(os.environ.get(_ENV_INTERVAL_SECONDS), 3600, minimum=1),
-            retain_count=cls._int(os.environ.get(_ENV_RETAIN_COUNT), 24, minimum=1),
+            interval_seconds=cls._int(os.environ.get(_ENV_INTERVAL_SECONDS), 86400, minimum=1),
+            retain_count=cls._int(os.environ.get(_ENV_RETAIN_COUNT), 3, minimum=1),
             retention_days=cls._int(os.environ.get(_ENV_RETENTION_DAYS), 7, minimum=1),
         )
 

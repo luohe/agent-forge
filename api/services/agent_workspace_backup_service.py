@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 SNAPSHOT_KEY_ROOT = "agent-workspace-backup"
 _SNAPSHOT_SUFFIX = ".tar.zst"
-_DEFAULT_RETAIN_COUNT = 24  # 契约 §4 缺省值;env 键定义在节点侧,控制面只读存在值
+_DEFAULT_RETAIN_COUNT = 3  # 契约 §4 缺省值(2026-11-18 改 3 份/天一次);env 键定义在节点侧,控制面只读存在值
 
 
 # ─────────────── service-layer errors (controller maps to agent 域 HTTP 错误) ───────────────

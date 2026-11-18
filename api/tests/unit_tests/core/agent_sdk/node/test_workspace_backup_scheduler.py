@@ -54,10 +54,11 @@ def test_config_defaults(monkeypatch) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     config = BackupConfig.from_env()
+    # 2026-11-18: 产品缺省一天一次 / 3 份 / 7 天(用户拍板)
     assert (config.enabled, config.interval_seconds, config.retain_count, config.retention_days) == (
         False,
-        3600,
-        24,
+        86400,
+        3,
         7,
     )
 
@@ -70,7 +71,7 @@ def test_config_parses_values_and_falls_back_on_garbage(monkeypatch) -> None:
     config = BackupConfig.from_env()
     assert config.enabled is True
     assert config.interval_seconds == 120
-    assert config.retain_count == 24  # unparsable -> default
+    assert config.retain_count == 3  # unparsable -> default
     assert config.retention_days == 7  # below minimum -> default
 
 
