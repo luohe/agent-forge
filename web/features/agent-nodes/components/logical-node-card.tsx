@@ -142,6 +142,9 @@ export function LogicalNodeCard({
   const { state, deploymentDisabled } = deriveEffectiveState(node)
   const isUnbound = state === 'unbound'
   const badge = EFFECTIVE_STATE_BADGES[state]
+  // A 方案: 解绑需要节点处于下线（冷）态(在线时置灰); 恢复由节点权威校验容器在跑状态, UI 不置灰
+  const isOffline = state === 'offline'
+  const unbindGateTitle = isOffline ? undefined : t(($) => $['actions.needsOffline'])
   const backupNode = useBackupNode()
   const [backupResults, setBackupResults] = useState<NodeBackupResultItem[] | null>(null)
   const [restoreOpen, setRestoreOpen] = useState(false)
@@ -269,6 +272,8 @@ export function LogicalNodeCard({
               variant="secondary"
               tone="destructive"
               size="small"
+              disabled={!isOffline}
+              title={unbindGateTitle}
               onClick={() => onUnbind(node)}
             >
               {t(($) => $['actions.unbind'])}

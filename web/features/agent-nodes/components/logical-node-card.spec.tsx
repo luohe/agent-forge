@@ -121,6 +121,18 @@ describe('LogicalNodeCard 动作矩阵', () => {
     },
   )
 
+  it('解绑按钮：在线时置灰（附先下线提示），下线后可点', () => {
+    const unbindName = 'agentNodes.actions.unbind'
+
+    renderCard(createNode({ service_state: 'serving' }))
+    const onlineUnbind = screen.getByRole('button', { name: unbindName })
+    expect(onlineUnbind).toBeDisabled()
+    expect(onlineUnbind).toHaveAttribute('title', 'agentNodes.actions.needsOffline')
+
+    renderCard(createNode({ service_state: 'offline' }))
+    expect(screen.getAllByRole('button', { name: unbindName })[1]).toBeEnabled()
+  })
+
   it('点击动作按钮调用对应回调并透传节点', async () => {
     const user = userEvent.setup()
     const node = createNode({ physical_node_id: null, internal_url: null })

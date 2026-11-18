@@ -129,7 +129,8 @@ describe('NodeManagementPage 结构动作流', () => {
 
   it('已绑定节点点「解绑」弹二次确认，确认后调用 unbind mutation', async () => {
     const user = userEvent.setup()
-    const node = createNode()
+    // A 方案: 解绑按钮只在节点下线后可点, 这里造一台已下线的节点
+    const node = createNode({ service_state: 'offline' })
     mockNodes.current = [node]
 
     render(<NodeManagementPage />)

@@ -181,6 +181,8 @@
   "agentDetail.configure.preview.knowledge.failed": "知識預置失敗，可稍後手動檢索",
   "agentDetail.configure.preview.knowledge.ready": "知識已就緒",
   "agentDetail.configure.preview.maintenance.description": "該 Agent 正在維護中，目前僅支援檔案管理。",
+  "agentDetail.configure.preview.nodeMaintenanceDescription": "該節點正在維護，暫不可用。請稍後再試，或聯絡管理員。",
+  "agentDetail.configure.preview.nodeMaintenanceTitle": "節點維護中",
   "agentDetail.configure.preview.restart": "新建會話",
   "agentDetail.configure.preview.sessionList.empty": "尚無工作階段。",
   "agentDetail.configure.preview.sessionList.group.earlier": "更早",
