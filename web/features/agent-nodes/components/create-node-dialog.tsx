@@ -174,11 +174,11 @@ export function CreateNodeDialog({ open, existingNodeIds, onClose }: CreateNodeD
           </FieldRow>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-4 pb-6">
-          <Button onClick={onClose} disabled={createMutation.isPending}>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-divider-subtle px-6 py-4">
+          <Button size="medium" onClick={onClose} disabled={createMutation.isPending}>
             {tCommon(($) => $['operation.cancel'])}
           </Button>
-          <Button variant="primary" loading={createMutation.isPending} onClick={handleSubmit}>
+          <Button size="medium" variant="primary" loading={createMutation.isPending} onClick={handleSubmit}>
             {t(($) => $['create.submit'])}
           </Button>
         </div>

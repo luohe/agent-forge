@@ -47,11 +47,11 @@ export function ConfirmDialog({
       }}
     >
       <AlertDialogContent>
-        <div className="flex flex-col items-start gap-1.5 self-stretch px-6 pt-6 pb-3">
+        <div className="flex flex-col items-start gap-2 self-stretch px-6 pt-6 pb-4">
           <AlertDialogTitle className="system-md-semibold text-text-primary">
             {title}
           </AlertDialogTitle>
-          <AlertDialogDescription className="system-sm-regular text-text-tertiary">
+          <AlertDialogDescription className="system-sm-regular leading-5 text-text-secondary">
             {description}
           </AlertDialogDescription>
           {errorText && (
@@ -60,11 +60,11 @@ export function ConfirmDialog({
             </p>
           )}
         </div>
-        <AlertDialogActions>
-          <AlertDialogCancelButton disabled={loading}>
+        <AlertDialogActions className="justify-end gap-2 border-t border-divider-subtle px-6 py-4">
+          <AlertDialogCancelButton size="medium" disabled={loading}>
             {tCommon(($) => $['operation.cancel'])}
           </AlertDialogCancelButton>
-          <AlertDialogConfirmButton loading={loading} disabled={loading} onClick={onConfirm}>
+          <AlertDialogConfirmButton size="medium" loading={loading} disabled={loading} onClick={onConfirm}>
             {confirmText}
           </AlertDialogConfirmButton>
         </AlertDialogActions>

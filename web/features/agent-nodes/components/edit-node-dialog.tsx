@@ -122,11 +122,11 @@ export function EditNodeDialog({ open, node, onClose }: EditNodeDialogProps) {
           </div>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-4 pb-6">
-          <Button onClick={onClose} disabled={updateMutation.isPending}>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-divider-subtle px-6 py-4">
+          <Button size="medium" onClick={onClose} disabled={updateMutation.isPending}>
             {tCommon(($) => $['operation.cancel'])}
           </Button>
-          <Button variant="primary" loading={updateMutation.isPending} onClick={handleSubmit}>
+          <Button size="medium" variant="primary" loading={updateMutation.isPending} onClick={handleSubmit}>
             {t(($) => $['edit.submit'])}
           </Button>
         </div>

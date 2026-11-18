@@ -179,11 +179,11 @@ export function BindNodeDialog({ open, node, preselectedPhysicalId = null, onClo
           )}
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-4 pb-6">
-          <Button onClick={onClose} disabled={bindMutation.isPending}>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-divider-subtle px-6 py-4">
+          <Button size="medium" onClick={onClose} disabled={bindMutation.isPending}>
             {tCommon(($) => $['operation.cancel'])}
           </Button>
-          <Button variant="primary" disabled={!canConfirm} loading={bindMutation.isPending} onClick={handleConfirm}>
+          <Button size="medium" variant="primary" disabled={!canConfirm} loading={bindMutation.isPending} onClick={handleConfirm}>
             {t(($) => $['bind.confirm'])}
           </Button>
         </div>
