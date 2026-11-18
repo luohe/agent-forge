@@ -16,6 +16,7 @@
   "backup.errorRestoreGeneric": "Restore failed. Please try again.",
   "backup.errorRestoreInProgress": "A restore is already in progress for this app. Try again after it finishes.",
   "backup.errorSnapshotNotFound": "The snapshot no longer exists. Refresh the list and try again.",
+  "backup.errorTooLarge": "Workspace exceeds the backup size cap.",
   "backup.failed": "Backup failed. Please try again.",
   "backup.notEnabled": "Backup not enabled (OSS is not configured on the console)",
   "backup.restoreConfirm.confirm": "Restore",

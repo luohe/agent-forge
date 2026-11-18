@@ -70,6 +70,10 @@ class BackupInProgressError(WorkspaceBackupError):
     error_code = "backup_in_progress"
 
 
+class BackupTooLargeError(WorkspaceBackupError):
+    error_code = "backup_too_large"
+
+
 class RestoreInProgressError(WorkspaceBackupError):
     error_code = "restore_in_progress"
 
@@ -97,6 +101,7 @@ class NodeBackupFailedError(WorkspaceBackupError):
 _NODE_ERROR_CLASSES: dict[str, type[WorkspaceBackupError]] = {
     BackupNotEnabledError.error_code: BackupNotEnabledError,
     BackupInProgressError.error_code: BackupInProgressError,
+    BackupTooLargeError.error_code: BackupTooLargeError,
     RestoreInProgressError.error_code: RestoreInProgressError,
     ContainerRunningError.error_code: ContainerRunningError,
     InvalidSnapshotKeyError.error_code: InvalidSnapshotKeyError,

@@ -55,7 +55,7 @@ from core.agent_sdk.node.workspace_backup.scheduler import (
     RestoreInProgressError,
     WorkspaceBackupService,
 )
-from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, BackupTooLargeError
 
 logger = logging.getLogger(__name__)
 
@@ -1701,6 +1701,10 @@ async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
         raise web.HTTPConflict(
             text=json.dumps({"code": "backup_in_progress"}), content_type="application/json"
         ) from error
+    except BackupTooLargeError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "backup_too_large"}), content_type="application/json"
+        ) from error
     except BackupIOError as error:
         raise web.HTTPInternalServerError(
             text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
@@ -1711,7 +1715,7 @@ async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
 
 
 async def _workspace_backup_restore(request: web.Request) -> web.Response:
-    """Restore one snapshot (contract §2.2) — download, repair JSONL tails, atomic swap.
+    """Restore one snapshot (contract §2.2) — download, extract, atomic swap.
 
     The node is the authoritative container-state check: a non-stopped
     container is refused before any download starts. Check order follows the

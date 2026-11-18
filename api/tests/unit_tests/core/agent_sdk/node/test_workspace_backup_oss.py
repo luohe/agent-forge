@@ -43,7 +43,7 @@ def test_put_snapshot_uploads_fileobj_with_prefixed_key(tmp_path) -> None:
     storage = _FakeStorage("base")
     captured: dict[str, object] = {}
 
-    def fake_upload(stream, bucket, key):
+    def fake_upload(stream, bucket, key, **_kwargs):
         captured["bytes"] = stream.read()
         captured["bucket"] = bucket
         captured["key"] = key
@@ -63,7 +63,7 @@ def test_put_snapshot_uploads_fileobj_with_prefixed_key(tmp_path) -> None:
 def test_download_snapshot_streams_to_file_with_prefixed_key(tmp_path) -> None:
     storage = _FakeStorage("base")
 
-    def fake_download(bucket, key, stream):
+    def fake_download(bucket, key, stream, **_kwargs):
         assert (bucket, key) == ("agent-forge", "base/agent-workspace-backup/n1/a1/preview/t.tar.zst")
         stream.write(b"archive-bytes")
 

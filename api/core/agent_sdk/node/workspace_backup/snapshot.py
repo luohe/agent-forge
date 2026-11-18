@@ -39,11 +39,27 @@ class BackupIOError(Exception):
     """Packing or uploading failed; surfaces as ``backup_io_error``."""
 
 
+class BackupTooLargeError(Exception):
+    """The workspace exceeds the configured backup size cap; surfaces as ``backup_too_large``."""
+
+
 @dataclass(frozen=True)
 class SnapshotResult:
     snapshot_key: str
     size_bytes: int
     time: str
+
+
+def _tree_size_bytes(root: Path) -> int:
+    """Sum of file sizes under ``root`` (unreadable entries tolerated as 0)."""
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            try:
+                total += (Path(dirpath) / name).stat().st_size
+            except OSError:
+                continue
+    return total
 
 
 def snapshot_prefix(node_id: str, app_id: str, role: str) -> str:
@@ -72,13 +88,26 @@ def pack_snapshot(
     node_id: str,
     oss: SnapshotOSS,
     now: datetime | None = None,
+    max_bytes: int = 0,
 ) -> SnapshotResult:
+    """Tar + zst the app's ``claude/`` and ``workspace/`` and upload the archive.
+
+    ``max_bytes`` from ``AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES`` (0 = uncapped);
+    workspaces above it are rejected with :class:`BackupTooLargeError` BEFORE any
+    packing starts so a huge workspace can't eat all of the disk and network."""
+
     """Tar + zstd the app's ``claude/`` and ``workspace/`` and upload the archive."""
 
     root = Path(app_root)
     sources = [sub for sub in SNAPSHOT_SUBDIRS if (root / sub).is_dir()]
     if not sources:
         raise BackupIOError(f"no claude/ or workspace/ directory under {root}")
+    if max_bytes > 0:
+        total = sum(_tree_size_bytes(root / sub) for sub in sources)
+        if total > max_bytes:
+            raise BackupTooLargeError(
+                f"workspace for {app_id}/{role} is {total} bytes — exceeds {max_bytes} backup cap"
+            )
     moment = now or datetime.now(UTC)
     key = snapshot_key(node_id, app_id, role, moment)
 

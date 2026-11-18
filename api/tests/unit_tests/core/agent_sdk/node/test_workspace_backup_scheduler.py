@@ -51,15 +51,23 @@ def test_config_defaults(monkeypatch) -> None:
         "AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS",
         "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT",
         "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS",
+        "AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES",
     ):
         monkeypatch.delenv(name, raising=False)
     config = BackupConfig.from_env()
-    # 2026-11-18: 产品缺省一天一次 / 3 份 / 7 天(用户拍板)
-    assert (config.enabled, config.interval_seconds, config.retain_count, config.retention_days) == (
+    # 2026-11-18: 产品缺省一天一次 / 3 份 / 7 天(用户拍板); 2026-11-19 Q5 容量闸默认 10 GiB
+    assert (
+        config.enabled,
+        config.interval_seconds,
+        config.retain_count,
+        config.retention_days,
+        config.max_bytes,
+    ) == (
         False,
         86400,
         3,
         7,
+        10 * 1024**3,
     )
 
 

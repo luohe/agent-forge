@@ -288,6 +288,11 @@ class BackupInProgressHTTPError(BaseHTTPException):
     description = "A snapshot is already in progress for this app and role."
     code = 409
 
+class BackupTooLargeHTTPError(BaseHTTPException):
+    error_code = "backup_too_large"
+    description = "The workspace exceeds the configured backup size cap."
+    code = 409
+
 
 class RestoreInProgressHTTPError(BaseHTTPException):
     error_code = "restore_in_progress"

@@ -47,6 +47,9 @@ _ENV_ENABLED = "AGENT_NODE_WORKSPACE_BACKUP_ENABLED"
 _ENV_INTERVAL_SECONDS = "AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS"
 _ENV_RETAIN_COUNT = "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT"
 _ENV_RETENTION_DAYS = "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS"
+_ENV_MAX_BYTES = "AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES"
+# Q5 容量闸默认: 超出该值的工作区直接拒绝备份(10 GiB;0 = 不限制)
+_DEFAULT_MAX_BYTES = 10 * 1024**3
 
 _ROLES = (RuntimeRole.PREVIEW.value, RuntimeRole.PUBLISHED.value)
 
@@ -74,6 +77,7 @@ class BackupConfig:
     interval_seconds: int = 86400  # 2026-11-18: 产品缺省一天一次(用户拍板)
     retain_count: int = 3  # 2026-11-18: 每 (app, role) 缺省 3 份(用户拍板)
     retention_days: int = 7
+    max_bytes: int = _DEFAULT_MAX_BYTES
 
     @staticmethod
     def _bool(raw: str | None, default: bool) -> bool:
@@ -99,6 +103,7 @@ class BackupConfig:
             interval_seconds=cls._int(os.environ.get(_ENV_INTERVAL_SECONDS), 86400, minimum=1),
             retain_count=cls._int(os.environ.get(_ENV_RETAIN_COUNT), 3, minimum=1),
             retention_days=cls._int(os.environ.get(_ENV_RETENTION_DAYS), 7, minimum=1),
+            max_bytes=cls._int(os.environ.get(_ENV_MAX_BYTES), _DEFAULT_MAX_BYTES, minimum=0),
         )
 
 
@@ -179,6 +184,7 @@ class WorkspaceBackupService:
                 role=role,
                 node_id=node_id,
                 oss=oss,
+                max_bytes=BackupConfig.from_env().max_bytes,
             )
             config = BackupConfig.from_env()
             try:

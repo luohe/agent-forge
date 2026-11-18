@@ -42,6 +42,7 @@ from controllers.console import console_ns
 from controllers.console.agent.error import (
     BackupInProgressHTTPError,
     BackupNotEnabledHTTPError,
+    BackupTooLargeHTTPError,
     BindingConflictHTTPError,
     ContainerRunningHTTPError,
     InvalidAppBindingHTTPError,
@@ -92,6 +93,7 @@ from services.agent_node_management_service import (
 from services.agent_workspace_backup_service import (
     BackupInProgressError,
     BackupNotEnabledError,
+    BackupTooLargeError,
     ContainerRunningError,
     InvalidAppBindingError,
     InvalidSnapshotKeyError,
@@ -443,6 +445,7 @@ _MANAGEMENT_ERRORS: dict[type[Exception], type] = {
     BindingConflictError: BindingConflictHTTPError,
     BackupNotEnabledError: BackupNotEnabledHTTPError,
     BackupInProgressError: BackupInProgressHTTPError,
+    BackupTooLargeError: BackupTooLargeHTTPError,
     RestoreInProgressError: RestoreInProgressHTTPError,
     ContainerRunningError: ContainerRunningHTTPError,
     InvalidSnapshotKeyError: InvalidSnapshotKeyHTTPError,

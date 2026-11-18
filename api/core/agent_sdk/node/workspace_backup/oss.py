@@ -20,9 +20,24 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
 logger = logging.getLogger(__name__)
+
+# Q4: explicit transfer tuning for multi-GB snapshots (boto3 defaults were implicit
+# before; we're making the contract visible — 16MiB parts keep part-count low enough
+# for tens-of-GB archives under S3's 10000-part limit, 8 threads upload/download).
+_UPLOAD_TRANSFER_CONFIG = TransferConfig(
+    multipart_threshold=8 * 1024 * 1024,
+    multipart_chunksize=16 * 1024 * 1024,
+    max_concurrency=8,
+)
+_DOWNLOAD_TRANSFER_CONFIG = TransferConfig(
+    multipart_threshold=8 * 1024 * 1024,
+    multipart_chunksize=16 * 1024 * 1024,
+    max_concurrency=8,
+)
 
 
 class SnapshotNotFoundError(Exception):
@@ -67,12 +82,22 @@ class SnapshotOSS:
 
     def put_snapshot(self, logical_key: str, local_path: Path) -> None:
         with open(local_path, "rb") as stream:
-            self._client.upload_fileobj(stream, self._bucket, self.physical_key(logical_key))
+            self._client.upload_fileobj(
+                stream,
+                self._bucket,
+                self.physical_key(logical_key),
+                Config=_UPLOAD_TRANSFER_CONFIG,
+            )
 
     def download_snapshot(self, logical_key: str, local_path: Path) -> None:
         try:
             with open(local_path, "wb") as stream:
-                self._client.download_fileobj(self._bucket, self.physical_key(logical_key), stream)
+                self._client.download_fileobj(
+                    self._bucket,
+                    self.physical_key(logical_key),
+                    stream,
+                    Config=_DOWNLOAD_TRANSFER_CONFIG,
+                )
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code", "")
             if code in {"NoSuchKey", "404", "NoSuchBucket"}:

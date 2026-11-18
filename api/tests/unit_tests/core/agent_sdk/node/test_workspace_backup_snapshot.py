@@ -8,6 +8,7 @@ import pytest
 
 from core.agent_sdk.node.workspace_backup.snapshot import (
     BackupIOError,
+    BackupTooLargeError,
     pack_snapshot,
     retention_cleanup,
     snapshot_key,
@@ -53,11 +54,28 @@ def test_pack_snapshot_top_level_is_exactly_claude_and_workspace(tmp_path) -> No
     assert not any(name.startswith(("attachments", "runtime")) for name in entries)
 
 
-def test_pack_snapshot_allows_single_present_subdir(tmp_path) -> None:
+def test_pack_snapshot_rejects_workspace_over_max_bytes(tmp_path) -> None:
+    """Q5: workspace 超过容量闸在打包前就报 backup_too_large,oss 无任何写入。"""
     root = _app_root(tmp_path)
-    write_app_tree(root, {"workspace/a.txt": b"only-workspace"})
+    write_app_tree(root, {"workspace/big.bin": b"x" * 100, "claude/s.jsonl": b'{"x":1}\n'})
     oss = FakeSnapshotOSS()
-    result = pack_snapshot(app_root=root, app_id="app-1", role="preview", node_id="node-1", oss=oss)
+    with pytest.raises(BackupTooLargeError) as exc:
+        pack_snapshot(
+            app_root=root, app_id="app-1", role="preview", node_id="node-1", oss=oss, max_bytes=64
+        )
+    assert "exceeds" in str(exc.value)
+    assert oss.store == {}  # 无任何对象被上传
+
+
+def test_pack_snapshot_uncapped_when_max_bytes_zero(tmp_path) -> None:
+    root = _app_root(tmp_path)
+    write_app_tree(root, {"workspace/a.txt": b"x"})
+    oss = FakeSnapshotOSS()
+    # 边界: max_bytes=0(关闭闸) 也应照常打
+    result = pack_snapshot(
+        app_root=root, app_id="app-1", role="preview", node_id="node-1", oss=oss, max_bytes=0
+    )
+    assert result.snapshot_key in oss.store
     top_level = {
         name.rstrip("/") for name in read_archive(oss.store[result.snapshot_key]) if "/" not in name.rstrip("/")
     }

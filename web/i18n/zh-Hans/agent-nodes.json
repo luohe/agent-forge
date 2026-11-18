@@ -16,6 +16,7 @@
   "backup.errorRestoreGeneric": "恢复失败，请稍后重试",
   "backup.errorRestoreInProgress": "该应用正在恢复中，请完成后再试",
   "backup.errorSnapshotNotFound": "快照不存在或已被清理，请刷新列表",
+  "backup.errorTooLarge": "工作区过大，超过备份大小上限",
   "backup.failed": "备份失败，请稍后重试",
   "backup.notEnabled": "未启用备份（控制面未配置 OSS 凭证）",
   "backup.restoreConfirm.confirm": "确认恢复",

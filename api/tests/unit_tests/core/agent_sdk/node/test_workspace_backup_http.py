@@ -162,6 +162,25 @@ def test_snapshot_without_data_returns_backup_io_error(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_snapshot_too_large_returns_409(tmp_path, monkeypatch) -> None:
+    """Q5: workspace 超过容量闸 → 409 backup_too_large(稳定错误码 + JSON 契约)。"""
+    async def run() -> None:
+        service = _make_service(tmp_path, FakeSnapshotOSS())
+        # 写一个超过闸值的大 workspace 文件
+        write_app_tree(tmp_path / "preview" / "app-1", {"workspace/big.bin": b"x" * 4096})
+        client = TestClient(TestServer(_make_app(tmp_path, service)), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await _post(client, _SNAPSHOT_URL)
+            assert response.status == 409
+            assert (await response.json())["code"] == "backup_too_large"
+        finally:
+            await client.close()
+
+    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES", "1024")
+    asyncio.run(run())
+
+
 def test_snapshot_in_progress_returns_409(tmp_path) -> None:
     async def run() -> None:
         fake = _SlowPutOSS()

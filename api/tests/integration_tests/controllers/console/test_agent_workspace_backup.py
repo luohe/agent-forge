@@ -790,6 +790,20 @@ class TestBackupNode:
         unreachable = results[(app2, "published")]
         assert unreachable["error_code"] == "node_backup_failed"
 
+    def test_fanout_backup_too_large_maps_stable_code(self, owner_caller, resource_pool, monkeypatch):
+        """Q5: 节点 409 backup_too_large 逐条透传为稳定错误码(部分成功, 不中断其余)。"""
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_app(resource_pool, node_id=node_id)
+        _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
+        client = _FakeNodeClient(snapshots={(app_id, "preview"): _node_http_error(409, "backup_too_large")})
+        monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
+
+        response = owner_caller.post(_backup_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        entry = response.get_json()["results"][0]
+        assert entry["error_code"] == "backup_too_large"
+        assert entry["snapshot_key"] is None
+
     def test_fanout_skips_role_without_instance(self, owner_caller, resource_pool, monkeypatch):
         # app 绑定但某 role 从未 provision(无 AgentAppInstance 行)→ 不 fan-out、不报噪音 error
         node_id = _create_node_row(resource_pool)

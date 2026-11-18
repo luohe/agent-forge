@@ -64,6 +64,13 @@ function MetaValue({ children }: { children: ReactNode }) {
   return <b className="font-semibold tabular-nums text-text-primary">{children}</b>
 }
 
+/** 逐项备份失败的可结构化错误码 → 文案映射；无已知码时不追加原因行。 */
+const backupResultErrorKey = (code?: string): 'backup.errorNotEnabled' | 'backup.errorTooLarge' | null => {
+  if (code === 'backup_not_enabled') return 'backup.errorNotEnabled'
+  if (code === 'backup_too_large') return 'backup.errorTooLarge'
+  return null
+}
+
 /** 逐项备份结果状态：有 snapshot_key = 成功；backup_in_progress = 在途；其余 error = 失败。 */
 const backupResultStatusKey = (
   item: NodeBackupResultItem,
@@ -77,6 +84,8 @@ const backupResultStatusKey = (
 function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
   const { t } = useTranslation('agentNodes')
   const statusKey = backupResultStatusKey(item)
+  const isFailed = statusKey === 'backup.resultFailed'
+  const errorKey = isFailed ? backupResultErrorKey(item.error_code) : null
   return (
     <li className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span className="truncate system-xs-medium text-text-primary">{item.app_id}</span>
@@ -90,7 +99,7 @@ function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
           'system-xs-medium',
           statusKey === 'backup.resultSuccess' && 'text-text-success',
           statusKey === 'backup.resultInProgress' && 'text-text-warning',
-          statusKey === 'backup.resultFailed' && 'text-text-destructive',
+          isFailed && 'text-text-destructive',
         )}
       >
         {t(($) => $[statusKey])}
@@ -98,6 +107,16 @@ function NodeBackupResultRow({ item }: { item: NodeBackupResultItem }) {
       {item.snapshot_key && typeof item.size_bytes === 'number' && (
         <span className="system-xs-regular text-text-tertiary">
           {formatFileSize(item.size_bytes)}
+        </span>
+      )}
+      {errorKey && (
+        <span className="basis-full system-xs-regular text-text-destructive">
+          {t(($) => $[errorKey])}
+        </span>
+      )}
+      {isFailed && !errorKey && item.error_message && (
+        <span className="basis-full system-xs-regular text-text-tertiary">
+          {item.error_message}
         </span>
       )}
     </li>
