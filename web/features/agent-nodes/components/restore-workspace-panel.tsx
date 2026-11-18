@@ -260,7 +260,7 @@ export function RestoreWorkspacePanel({ node, open, onClose }: RestoreWorkspaceP
             <Tabs defaultValue={apps[0]?.app_id} className="flex flex-col">
               <TabsList className="gap-3 overflow-x-auto">
                 {apps.map((app) => (
-                  <TabsTab key={app.app_id} value={app.app_id} className="whitespace-nowrap">
+                  <TabsTab key={app.app_id} value={app.app_id} className="whitespace-nowrap system-sm-medium!">
                     {app.name ?? app.app_id}
                   </TabsTab>
                 ))}

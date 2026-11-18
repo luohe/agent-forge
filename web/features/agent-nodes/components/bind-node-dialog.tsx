@@ -86,7 +86,7 @@ export function BindNodeDialog({ open, node, preselectedPhysicalId = null, onClo
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 max-w-[calc(100vw-2rem)] flex-col overflow-hidden! p-0!">
         <DialogCloseButton className="top-5 right-5" />
         <div className="shrink-0 pt-6 pr-14 pb-3 pl-6">
-          <DialogTitle className="title-2xl-semi-bold text-text-primary">
+          <DialogTitle className="system-md-semibold text-text-primary">
             {t(($) => $['bind.title'])}
           </DialogTitle>
           <DialogDescription className="sr-only">{t(($) => $['bind.title'])}</DialogDescription>
