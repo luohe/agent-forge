@@ -22,6 +22,9 @@ vi.mock('../hooks/use-node-mutations', () => ({
 vi.mock('./migrate-wizard', () => ({
   MigrateWizard: () => null,
 }))
+vi.mock('./restore-workspace-panel', () => ({
+  RestoreWorkspacePanel: () => null,
+}))
 
 // agent-workspace-backup：一键备份走 service 层 mutation（react-query），打桩隔离。
 vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
@@ -74,7 +77,7 @@ const renderCard = (
 }
 
 describe('LogicalNodeCard 动作矩阵', () => {
-  it('未绑定节点渲染「绑定真实节点 / 编辑 / 删除」，不渲染「解绑 / 备份全部应用」', () => {
+  it('未绑定节点渲染「绑定真实节点 / 编辑 / 删除」，不渲染「解绑 / 备份全部应用 / 恢复」', () => {
     renderCard(createNode({ physical_node_id: null, internal_url: null }))
 
     expect(screen.getByRole('button', { name: 'agentNodes.actions.bind' })).toBeInTheDocument()
@@ -86,10 +89,13 @@ describe('LogicalNodeCard 动作矩阵', () => {
     expect(
       screen.queryByRole('button', { name: 'agentNodes.backup.cardAction' }),
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'agentNodes.actions.restore' }),
+    ).not.toBeInTheDocument()
   })
 
   it.each(['online', 'offline', 'heartbeat-stale'] as const)(
-    '已绑定节点（%s）渲染「编辑 / 解绑」，不渲染「绑定 / 删除」',
+    '已绑定节点（%s）渲染「编辑 / 解绑 / 恢复」，不渲染「绑定 / 删除」',
     (state) => {
       const node = createNode()
       if (state === 'offline') node.service_state = 'offline'
@@ -104,6 +110,7 @@ describe('LogicalNodeCard 动作矩阵', () => {
         screen.queryByRole('button', { name: 'agentNodes.actions.delete' }),
       ).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'agentNodes.actions.unbind' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'agentNodes.actions.restore' })).toBeInTheDocument()
     },
   )
 

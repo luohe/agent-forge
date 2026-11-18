@@ -32,6 +32,12 @@ export type BackupSnapshotListResponse = {
   snapshots: BackupSnapshot[]
 }
 
+/** 契约 §3.4；latest=null = 该节点尚无任何账本快照。 */
+export type BackupLatestResponse = {
+  enabled: boolean
+  latest: { time: string; count: number } | null
+}
+
 /** 契约 §3.3：节点级编排逐项汇总（部分成功语义，单个失败不阻断其余）。 */
 export type NodeBackupResultItem = {
   app_id: string
@@ -81,7 +87,23 @@ export const workspaceBackupSnapshotsKey = (
   role: WorkspaceBackupRuntimeRole,
 ) => [NAME_SPACE, 'snapshots', nodeId, appId, role] as const
 
+export const workspaceBackupLatestKey = (nodeId: string) =>
+  [NAME_SPACE, 'latest', nodeId] as const
+
 // ───────────────────── queries ─────────────────────
+
+export const useBackupLatest = (nodeId: string | undefined) => {
+  const node = nodeId ?? ''
+  return useQuery<BackupLatestResponse>({
+    queryKey: workspaceBackupLatestKey(node),
+    queryFn: () =>
+      get<BackupLatestResponse>(`/agent-nodes/mgmt/${encodeURIComponent(node)}/backup/latest`),
+    enabled: !!nodeId,
+    // 换机指引清单「备份」步状态；备份后需即时反映。
+    staleTime: 0,
+    refetchOnMount: 'always',
+  })
+}
 
 export const useBackupSnapshots = (
   nodeId: string | undefined,
@@ -125,9 +147,10 @@ export const useBackupNode = () => {
       post<NodeBackupResponse>(`/agent-nodes/mgmt/${encodeURIComponent(nodeId)}/backup`, {
         body: {},
       }),
-    // 新快照落 OSS 后，该节点名下所有 (app, role) 快照列表均需重拉。
+    // 新快照落 OSS 后，该节点名下所有 (app, role) 快照列表 + 最近备份摘要均需重拉。
     onSettled: (_data, _error, nodeId) => {
       queryClient.invalidateQueries({ queryKey: [NAME_SPACE, 'snapshots', nodeId] })
+      queryClient.invalidateQueries({ queryKey: workspaceBackupLatestKey(nodeId) })
     },
   })
 }

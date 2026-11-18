@@ -14,6 +14,7 @@ import { parseWorkspaceBackupError, useBackupNode } from '@/service/agent-worksp
 import { formatFileSize } from '@/utils/format'
 import { deriveEffectiveState } from '../models'
 import { NodeCardActions } from './node-card-actions'
+import { RestoreWorkspacePanel } from './restore-workspace-panel'
 
 type StatusBadgeKey =
   | 'status.online'
@@ -123,6 +124,7 @@ export function LogicalNodeCard({
   const badge = EFFECTIVE_STATE_BADGES[state]
   const backupNode = useBackupNode()
   const [backupResults, setBackupResults] = useState<NodeBackupResultItem[] | null>(null)
+  const [restoreOpen, setRestoreOpen] = useState(false)
 
   // FR-7 节点级一键备份：单个失败不阻断其余（部分成功语义在 Console 编排内完成）。
   const handleBackupAll = () => {
@@ -240,9 +242,24 @@ export function LogicalNodeCard({
             {t(($) => $['backup.cardAction'])}
           </Button>
         )}
+        {/* 决策 D5：恢复从换机向导独立化——绑定节点卡片直达恢复工作区面板 */}
+        {!isUnbound && (
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() => setRestoreOpen(true)}
+          >
+            {t(($) => $['actions.restore'])}
+          </Button>
+        )}
         {/* D3 运行时动作接缝：下线/上线/停用投放/恢复投放/换机 */}
         <NodeCardActions node={node} />
       </div>
+
+      {/* 条件挂载：每次打开恢复面板都是全新状态 */}
+      {restoreOpen && !isUnbound && (
+        <RestoreWorkspacePanel open node={node} onClose={() => setRestoreOpen(false)} />
+      )}
 
       {backupResults && (
         <div className="mt-2 flex flex-col gap-1 rounded-lg border border-dashed border-divider-deep px-3 py-2">
