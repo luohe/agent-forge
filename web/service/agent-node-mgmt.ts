@@ -140,6 +140,21 @@ export const useOnlineAgentNode = () => useNodeAction('online')
 export const useDeploymentOffAgentNode = () => useNodeAction('deployment-off')
 export const useDeploymentOnAgentNode = () => useNodeAction('deployment-on')
 
+/** Wipe ALL app content on an unbound physical node (resource cleanup, control-plane untouched).
+ * Returns the node's removed-counts and then invalidates the pool/list so the page refreshes. */
+export const useWipePhysicalNode = () => {
+  const invalidate = useInvalidateNodeMgmt()
+  return useMutation({
+    mutationKey: [NAME_SPACE, 'wipe-physical'],
+    mutationFn: (physicalNodeId: string) =>
+      post<{ removed_containers: number; removed_dirs: number }>(
+        `/agent-nodes/mgmt/physical/${encodeURIComponent(physicalNodeId)}/wipe`,
+        { body: {} },
+      ),
+    onSettled: () => invalidate(),
+  })
+}
+
 // ───────────────────── error parsing (交互 §7) ─────────────────────
 
 export type ParsedNodeMgmtError = {

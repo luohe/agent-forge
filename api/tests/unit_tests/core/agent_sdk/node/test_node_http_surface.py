@@ -1002,7 +1002,103 @@ def test_destroy_rmtrees_derived_dir_when_container_absent(tmp_path) -> None:
     asyncio.run(run())
 
 
-# --- sessions SSE pass-through -----------------------------------------------
+def test_wipe_apps_content_async_removes_all_app_dirs(tmp_path) -> None:
+    """异步清空(202 + 后台任务): 完成时目录全部删除, 隐藏/文件保留, running 清空。"""
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    cleaner = FakeContainerCleaner(labelled=["a", "b"])
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=cleaner)
+        (tmp_path / "preview" / "app-1").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "app-2").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "published" / "app-3").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / ".hidden").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "note.txt").write_text("skip")
+
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/wipe-apps-content")
+            assert r.status == 202
+            body = await r.json()
+            assert body == {"started": True, "total_dirs": 3}
+            await app[_WIPE_RUNNING_KEY]["task"]
+            assert app[_WIPE_RUNNING_KEY]["running"] is False
+            assert app[_WIPE_RUNNING_KEY]["error"] is None
+            assert cleaner.removed == ["a", "b"]
+            assert not (tmp_path / "preview" / "app-1").exists()
+            assert not (tmp_path / "preview" / "app-2").exists()
+            assert not (tmp_path / "published" / "app-3").exists()
+            assert (tmp_path / "preview" / ".hidden").exists()
+            assert (tmp_path / "preview" / "note.txt").exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_wipe_apps_content_duplicate_returns_409(tmp_path) -> None:
+    """重复触发已在清空时返回 409 wipe_in_progress。"""
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    class SlowCleaner:
+        async def remove_labelled(self):
+            await asyncio.sleep(0.2)
+            return []
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=SlowCleaner())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r1 = await client.post("/nodes/wipe-apps-content")
+            assert r1.status == 202
+            r2 = await client.post("/nodes/wipe-apps-content")
+            assert r2.status == 409
+            assert (await r2.json())["code"] == "wipe_in_progress"
+            await app[_WIPE_RUNNING_KEY]["task"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_wipe_apps_content_allowed_when_offline_service_state(tmp_path) -> None:
+    """未绑定/下线节点(service_state=None/offline)也能走 wipe 路径(allowlist 已放行)。"""
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=FakeContainerCleaner(labelled=[]), service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/wipe-apps-content")
+            assert r.status == 202
+            await _wait_task(app)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+async def _wait_task(app) -> None:
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    task = app[_WIPE_RUNNING_KEY]["task"]
+    if task is not None:
+        await task
 
 
 def test_messages_rejects_missing_runtime_identity(tmp_path) -> None:

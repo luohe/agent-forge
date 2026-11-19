@@ -53,6 +53,7 @@ from controllers.console.agent.error import (
     NodeMgmtNotFoundHTTPError,
     NodeNotBoundHTTPError,
     NodeStillBoundHTTPError,
+    NodeWipingHTTPError,
     PhysicalNodeUnavailableHTTPError,
     RestoreInProgressHTTPError,
     SnapshotNotFoundHTTPError,
@@ -79,6 +80,7 @@ from services.agent_node_management_service import (
     NodeNotBoundError,
     NodeNotFoundError,
     NodeStillBoundError,
+    NodeWipingError,
     bind_node,
     create_node,
     delete_node,
@@ -306,6 +308,15 @@ class PhysicalNodeListResponse(ResponseModel):
     physical_nodes: list[PhysicalNodeView]
 
 
+class PhysicalNodeWipeStatus(ResponseModel):
+    """One physical node's live wipe status (Redis-bridged from the node)."""
+
+    running: bool = False
+    removed_dirs: int = 0
+    total_dirs: int = 0
+    removed_containers: int = 0
+
+
 class NodeAppItem(ResponseModel):
     app_id: str
     name: str | None
@@ -388,6 +399,7 @@ register_response_schema_models(
     LogicalNodeListResponse,
     PhysicalNodeView,
     PhysicalNodeListResponse,
+    PhysicalNodeWipeStatus,
     NodeAppItem,
     NodeAppsResponse,
     BackupSnapshotItem,
@@ -466,6 +478,7 @@ _MANAGEMENT_ERRORS: dict[type[Exception], type] = {
     NodeStillBoundError: NodeStillBoundHTTPError,
     NodeNotBoundError: NodeNotBoundHTTPError,
     BindingConflictError: BindingConflictHTTPError,
+    NodeWipingError: NodeWipingHTTPError,
     BackupNotEnabledError: BackupNotEnabledHTTPError,
     BackupInProgressError: BackupInProgressHTTPError,
     BackupTooLargeError: BackupTooLargeHTTPError,
@@ -574,6 +587,65 @@ class AgentNodeMgmtPhysicalApi(Resource):
             if resource.node_id not in known_ids
         ]
         return dump_response(PhysicalNodeListResponse, {"physical_nodes": views}), 200
+
+
+@console_ns.route("/agent-nodes/mgmt/physical/<string:physical_node_id>/wipe")
+class AgentNodeMgmtPhysicalWipeApi(Resource):
+    @console_ns.doc("wipe_unbound_physical_node")
+    @console_ns.doc(
+        description=(
+            "Physical-local resource cleanup for an unbound resource-pool entry (清空节点应用内容): "
+            "the node removes every app dir and container locally via its internal_url. Pure resource "
+            "wipe — the control plane (apps/instances/snapshots/agents) is never touched. Physical "
+            "node must be unbound and heartbeat-alive." + _MANAGEMENT_DOC
+        )
+    )
+    @console_ns.response(200, "Wiped")
+    @console_ns.response(400, "Physical node is currently bound")
+    @console_ns.response(409, "Physical node heartbeat unavailable")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def post(self, current_user: Account, physical_node_id: str):
+        runtime = RedisRuntimeState(redis_client)
+        resource = runtime.get_node_resource_sync(physical_node_id)
+        internal_url = resource.internal_url if resource is not None else None
+        if not internal_url:
+            raise PhysicalNodeUnavailableHTTPError()
+        with session_factory.create_session() as session:
+            bound = session.scalar(select(Node.physical_node_id).where(Node.physical_node_id == physical_node_id))
+        if bound is not None:
+            raise NodeStillBoundHTTPError()
+        from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+        from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+
+        result = NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url).wipe_apps_content()
+        return result, 200
+
+
+@console_ns.route("/agent-nodes/mgmt/physical/<string:physical_node_id>/wipe-status")
+class AgentNodeMgmtPhysicalWipeStatusApi(Resource):
+    @console_ns.doc("physical_node_wipe_status")
+    @console_ns.doc(
+        description=(
+            "Live wipe-progress status of an unbound physical node, read directly from Redis "
+            "(``agent:node:wipe:{physical}``, node-written). ``running=true`` while wiping; "
+            "the marker is deleted by the node when the wipe completes." + _MANAGEMENT_DOC
+        )
+    )
+    @console_ns.response(200, "Wipe status")
+    @setup_required
+    @login_required
+    @workspace_owner_required
+    @account_initialization_required
+    @with_current_user
+    def get(self, current_user: Account, physical_node_id: str):
+        runtime = RedisRuntimeState(redis_client)
+        status = runtime.get_node_wipe_status_sync(physical_node_id)
+        payload = {"running": True, **status} if status is not None else {"running": False}
+        return dump_response(PhysicalNodeWipeStatus, payload), 200
 
 
 @console_ns.route("/agent-nodes/mgmt/<string:node_id>")

@@ -152,6 +152,14 @@ class NodeAgentClient:
         """Push the full self-config snapshot (A 方案下发, 取代周期 config-pull)。"""
         return self._transport.post(f"{self._base}/nodes/self-config", payload)
 
+    def wipe_apps_content(self) -> dict[str, Any]:
+        """Wipe ALL app content on the node (containers + {apps_root}/{role}/* dirs).
+
+        Console-gated node-local resource cleanup for unbound physical nodes; never
+        touches the control-plane DB. Returns the node's removed-counts payload.
+        """
+        return self._transport.post(f"{self._base}/nodes/wipe-apps-content", {})
+
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, "/recreate"),

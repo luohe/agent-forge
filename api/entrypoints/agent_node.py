@@ -148,6 +148,11 @@ def build_node_app(
     from core.agent_sdk.node.workspace_backup.progress import RedisBackupProgressRecorder
 
     progress_redis = redis.from_url(_redis_url(dify_config))
+    # wipe 状态读写共享 aioredis 通道（为节点异步 wipe + 控制面:bound 节点查/停前状态）。
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    import redis.asyncio as aioredis
+
+    wipe_redis_state = RedisRuntimeState(aioredis.from_url(_redis_url(dify_config)))
     backup_service = WorkspaceBackupService(
         apps_root=apps_root,
         self_config=self_config,
@@ -198,6 +203,7 @@ def build_node_app(
             self_config, "workspace_file_max_bytes", dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES
         ),
         container_cleaner=cleaner,
+        redis_state=wipe_redis_state,
         tool_caller=ConsoleToolCallClient(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=control_token,

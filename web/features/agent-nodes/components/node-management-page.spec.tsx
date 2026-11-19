@@ -41,6 +41,23 @@ vi.mock('./migrate-wizard', () => ({
   MigrateWizard: () => null,
 }))
 
+// 物理池「清空应用内容」的 service mutation + 组件里的 useQueryClient（都依赖 provider），统统打桩
+vi.mock('@/service/agent-node-mgmt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/agent-node-mgmt')>()
+  return {
+    ...actual,
+    useWipePhysicalNode: () => ({ mutate: vi.fn(), isPending: false }),
+  }
+})
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-query')>()
+  return {
+    ...actual,
+    useQueryClient: () => ({ invalidateQueries: vi.fn(), clear: vi.fn(), getQueryData: vi.fn(), setQueryData: vi.fn() }),
+  }
+})
+
 // agent-workspace-backup 附加：节点卡「备份全部应用」的 service mutation（react-query），打桩隔离
 vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/agent-workspace-backup')>()

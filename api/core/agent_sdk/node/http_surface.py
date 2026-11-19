@@ -68,6 +68,9 @@ _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
 _SELF_CONFIG_APPLIER_KEY = web.AppKey("self_config_applier", Callable)
+_CLEANER_KEY = web.AppKey("container_cleaner", object)
+_REDIS_STATE_KEY = web.AppKey("redis_state", object)
+_WIPE_RUNNING_KEY = web.AppKey("wipe_running", dict)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 # Stores a callable returning the current limit (agent-node-logical-binding
@@ -226,12 +229,15 @@ def _is_maintenance_allowed_path(path: str) -> bool:
     - ``/health``: liveness probe for the ops plane.
     - workspace-backup: snapshot/restore are the point of taking the node offline.
     - ``/instances/stop``: the offline fan-out's own teardown channel.
+    - ``/nodes/wipe-apps-content``: unbound-node leftover wipe (console-gated).
     """
     if path == "/health":
         return True
     if path.endswith("/instances/stop"):
         return True
     if path.endswith("/self-config"):
+        return True
+    if path == "/nodes/wipe-apps-content":
         return True
     return "/workspace-backup/" in path
 
@@ -480,6 +486,105 @@ async def _destroy(request: web.Request) -> web.Response:
     except Exception:
         logger.warning("Failed to remove local dir for %s/%s", key.app_id, key.role.value, exc_info=True)
     return web.json_response({"destroyed": True})
+
+
+_WIPE_ROLE_DIRS = ("preview", "published")
+
+
+def _list_app_dirs(apps_root: str) -> list[Path]:
+    """Snapshot every removable app directory under {apps_root}/{preview,published}."""
+    dirs: list[Path] = []
+    for role in _WIPE_ROLE_DIRS:
+        role_dir = Path(apps_root) / role
+        if not role_dir.is_dir():
+            continue
+        for child in role_dir.iterdir():
+            if child.is_dir() and not child.name.startswith("."):
+                dirs.append(child)
+    return dirs
+
+
+async def _run_wipe_apps_content(app: web.Application, total_dirs: list[Path]) -> None:
+    """Background wipe: stop labeled containers, rmtree each app dir one by one, and
+    mirror progress into Redis (``agent:node:wipe:{node_id}``) which the console reads
+    to gate bind / report status. Deletes the Redis marker on completion (per user's
+    choice) so bind lifts immediately; a crashed process lets the key's TTL lift it.
+    Never blocks the aiohttp loop — every rmtree runs in a worker thread.
+    """
+    redis_state = app[_REDIS_STATE_KEY]
+    node_id = app[_NODE_ID_KEY]
+    cleaner = app[_CLEANER_KEY]
+    error_code: str | None = None
+
+    async def report(removed_dirs: int, removed_containers: int) -> None:
+        if redis_state is None:
+            return
+        try:
+            await redis_state.set_node_wipe_status(
+                node_id,
+                {"removed_dirs": removed_dirs, "total_dirs": len(total_dirs), "removed_containers": removed_containers},
+            )
+        except Exception:
+            logger.warning("wipe-apps-content: status write failed", exc_info=True)
+
+    try:
+        removed_containers = 0
+        if cleaner is not None:
+            try:
+                removed_containers = len(await cleaner.remove_labelled())
+            except Exception:
+                logger.warning("wipe-apps-content: container cleanup failed", exc_info=True)
+            await report(0, removed_containers)
+        removed_dirs = 0
+        for child in total_dirs:
+            try:
+                await asyncio.to_thread(shutil.rmtree, child, True)
+            except Exception:
+                logger.warning("wipe-apps-content: rmtree failed for %s", child, exc_info=True)
+            removed_dirs += 1
+            await report(removed_dirs, removed_containers)
+    except Exception as error:  # deliberately narrow-to-keep-running semantics are via per-item try
+        error_code = f"{type(error).__name__}"
+        logger.warning("wipe-apps-content: wipe aborted: %s", error, exc_info=True)
+    finally:
+        if error_code is not None:
+            logger.warning("wipe-apps-content: wipe errored node=%s error=%s", node_id, error_code)
+        if redis_state is not None:
+            try:
+                await redis_state.clear_node_wipe_status(node_id)
+            except Exception:
+                logger.warning("wipe-apps-content: status clear failed", exc_info=True)
+        app[_WIPE_RUNNING_KEY]["running"] = False
+        app[_WIPE_RUNNING_KEY]["error"] = error_code
+        logger.info("wipe-apps-content: finished node=%s dirs=%d error=%s", node_id, len(total_dirs), error_code)
+
+
+async def _wipe_apps_content(request: web.Request) -> web.Response:
+    """Start an asynchronous wipe of ALL app content on this node.
+
+    Console-gated node-local resource cleanup for the unbound physical node pool. Cleans
+    containers + {apps_root}/{preview,published}/* in a background task; progress is
+    mirrored into Redis so the console gates bind + reports status. Returns immediately
+    (202) — never blocks on a large rmtree. Idempotent: a wipe already running 409s.
+    """
+    tracking = request.app[_WIPE_RUNNING_KEY]
+    if tracking.get("running"):
+        raise web.HTTPConflict(text=json.dumps({"code": "wipe_in_progress"}), content_type="application/json")
+    total_dirs = _list_app_dirs(request.app[_APPS_ROOT_KEY])
+    tracking["running"] = True
+    tracking["error"] = None
+    # 先把初始状态写进 Redis, 否则控制面首个 poll 会在任务真正写到之前读空竞态漏算 running 状态。
+    redis_state = request.app[_REDIS_STATE_KEY]
+    if redis_state is not None:
+        try:
+            await redis_state.set_node_wipe_status(
+                request.app[_NODE_ID_KEY],
+                {"removed_dirs": 0, "total_dirs": len(total_dirs), "removed_containers": 0},
+            )
+        except Exception:
+            logger.warning("wipe-apps-content: initial status write failed", exc_info=True)
+    tracking["task"] = asyncio.create_task(_run_wipe_apps_content(request.app, total_dirs))
+    return web.json_response({"started": True, "total_dirs": len(total_dirs)}, status=202)
 
 
 async def _recreate(request: web.Request) -> web.Response:
@@ -1855,6 +1960,7 @@ def create_node_app(
     apps_root: str,
     workspace_file_max_bytes: int | Callable[[], int] = 15 * 1024 * 1024,
     container_cleaner: _ContainerCleaner | None = None,
+    redis_state: Any | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
     control_token: str,
@@ -1891,6 +1997,9 @@ def create_node_app(
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
+    app[_CLEANER_KEY] = container_cleaner
+    app[_REDIS_STATE_KEY] = redis_state
+    app[_WIPE_RUNNING_KEY] = {"running": False, "error": None, "task": None}
     app[_SERVICE_STATE_KEY] = service_state
     app[_SELF_CONFIG_APPLIER_KEY] = self_config_applier or (lambda *args: None)
     app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
@@ -1914,6 +2023,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/instances/stop", _instance_stop)
     app.router.add_post(f"{prefix}/destroy", _destroy)
     app.router.add_post("/nodes/self-config", _self_config)
+    app.router.add_post("/nodes/wipe-apps-content", _wipe_apps_content)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)

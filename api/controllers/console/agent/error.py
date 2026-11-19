@@ -268,6 +268,12 @@ class BindingConflictHTTPError(BaseHTTPException):
     code = 409
 
 
+class NodeWipingHTTPError(BaseHTTPException):
+    error_code = "node_wiping"
+    description = "The physical node is wiping its apps content right now; wait until \"清空应用内容\" finishes before binding."
+    code = 409
+
+
 class PhysicalNodeUnavailableHTTPError(BaseHTTPException):
     error_code = "physical_node_unavailable"
     description = "The target physical node's heartbeat is not alive."
