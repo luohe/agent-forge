@@ -1255,6 +1255,14 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Interval in minutes for retrying deleting-state Agent sessions",
         default=60,
     )
+    ENABLE_AGENT_NODE_CONFIG_PUSH_RETRY_TASK: bool = Field(
+        description="Enable scheduled retry of Agent Node self-config pushes still marked config_dirty",
+        default=True,
+    )
+    AGENT_NODE_CONFIG_PUSH_RETRY_INTERVAL_SECONDS: PositiveInt = Field(
+        description="Interval in seconds for re-pushing dirty Agent Node self-config",
+        default=30,
+    )
 
 
 class PositionConfig(BaseSettings):

@@ -174,6 +174,10 @@ def build_node_app(
     from core.agent_sdk.adapters.console_tool_call import ConsoleToolCallClient
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
+    def _apply_self_config(bound: bool, logical_id: str | None, ss: str | None, pc: dict[str, Any] | None) -> None:
+        # A 方案下发: 节点收到控制面推来的完整快照, 原子 fold 进 holder。
+        self_config.apply_pull(bound=bound, logical_node_id=logical_id, service_state=ss, platform_config=pc)
+
     app = create_node_app(
         node_id=self_config.effective_node_id,
         container_manager=manager,
@@ -196,6 +200,7 @@ def build_node_app(
         ),
         workspace_backup_service=backup_service,
         service_state=lambda: self_config.service_state,
+        self_config_applier=_apply_self_config,
     )
     _attach_heartbeat(app, self_config=self_config, apps_root=apps_root, control_token=control_token)
     _attach_workspace_backup(app, backup_service)
@@ -207,13 +212,13 @@ def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps
 
     Registration is inverted (agent-node-logical-binding): the registrar posts
     only ``{physical_node_id, internal_url}`` and folds the response's
-    self-config into the shared holder; the periodic config-pull then refreshes
-    binding + platform config while the beat loop writes the effective identity.
+    self-config into the shared holder — the register response is the only
+    bootstrap channel, since periodic config-pull was removed (A 方案下发):
+    the console pushes self-config on every change via ``POST /nodes/self-config``.
     """
     import redis.asyncio as aioredis
 
     from configs import dify_config
-    from core.agent_sdk.adapters.http_node_config_pull import NodeConfigPuller
     from core.agent_sdk.adapters.http_node_registrar import HttpNodeRegistrar
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     from core.agent_sdk.node.heartbeat import Heartbeat
@@ -238,11 +243,6 @@ def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps
         registrar=HttpNodeRegistrar(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=control_token,
-        ),
-        config_puller=NodeConfigPuller(
-            control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
-            control_token=control_token,
-            physical_node_id=self_config.physical_node_id,
         ),
         key_cleaner=_clean_stale_keys,
         resource_sampler=lambda: sample_resources(apps_root),

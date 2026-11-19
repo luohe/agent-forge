@@ -18,7 +18,6 @@ from controllers.console.agent.agent_nodes import (
     AgentNodeEmbeddingWarmupApi,
     AgentNodeEventReportApi,
     AgentNodeRegisterApi,
-    AgentNodeSelfConfigApi,
     AgentNodeToolCallApi,
     node_control_token_required,
 )
@@ -53,13 +52,6 @@ def register_service(monkeypatch, _session) -> Mock:
     service = Mock(return_value=(False, None))
     monkeypatch.setattr("controllers.console.agent.agent_nodes.register_physical_node", service)
     return service
-
-
-@pytest.fixture
-def binding_resolver(monkeypatch, _session) -> Mock:
-    resolver = Mock(return_value=None)
-    monkeypatch.setattr("controllers.console.agent.agent_nodes.resolve_node_binding", resolver)
-    return resolver
 
 
 @pytest.fixture
@@ -168,7 +160,7 @@ def test_register_unbound_returns_bound_false_and_calls_service(app: Flask, regi
         body, status = unwrap(api.post)(api)
 
     assert status == 200
-    assert body == {"bound": False}
+    assert body == {"bound": False, "logical_node_id": None, "service_state": None, "platform_config": None}
     assert register_service.call_count == 1
     kwargs = register_service.call_args.kwargs
     assert kwargs["physical_node_id"] == "phys-1"
@@ -195,7 +187,7 @@ def test_register_bound_returns_self_config_response(app: Flask, register_servic
     _assert_platform_config_shape(body["platform_config"])
 
 
-# ─────────────── self-config pull endpoint ───────────────
+# ─────────────── self-config response shape (register) ───────────────
 
 
 def _assert_platform_config_shape(config) -> None:
@@ -217,63 +209,6 @@ def _assert_platform_config_shape(config) -> None:
     }
     assert config["model_proxy_logical_model"] == "agentforge-model"
     assert isinstance(config["workspace_file_max_bytes"], int)
-
-
-def _self_config_request(app: Flask, query_string=None, headers: dict | None = None):
-    return app.test_request_context(
-        "/agent-nodes/self-config",
-        method="GET",
-        query_string=query_string or {},
-        headers=headers or {},
-    )
-
-
-@pytest.mark.usefixtures("_token", "binding_resolver")
-@pytest.mark.parametrize("query_string", [{}, {"physical_node_id": ""}, {"physical_node_id": "x" * 256}])
-def test_self_config_rejects_invalid_query(app: Flask, binding_resolver: Mock, query_string) -> None:
-    api = AgentNodeSelfConfigApi()
-    with _self_config_request(app, query_string, headers=_auth_headers()):
-        body, status = unwrap(api.get)(api)
-
-    assert status == 400
-    assert body["error"]["type"] == "invalid_config_pull_request"
-    binding_resolver.assert_not_called()
-
-
-@pytest.mark.usefixtures("_token")
-def test_self_config_requires_auth(app: Flask, binding_resolver: Mock) -> None:
-    api = AgentNodeSelfConfigApi()
-    with _self_config_request(app, {"physical_node_id": "phys-1"}):
-        _, status = api.get()
-
-    assert status == 401
-    binding_resolver.assert_not_called()
-
-
-@pytest.mark.usefixtures("_token")
-def test_self_config_unbound_returns_bound_false(app: Flask, binding_resolver: Mock) -> None:
-    api = AgentNodeSelfConfigApi()
-    with _self_config_request(app, {"physical_node_id": "phys-ghost"}, headers=_auth_headers()):
-        body, status = unwrap(api.get)(api)
-
-    assert status == 200
-    assert body == {"bound": False}
-    binding_resolver.assert_called_once()
-    assert binding_resolver.call_args.kwargs["physical_node_id"] == "phys-ghost"
-
-
-@pytest.mark.usefixtures("_token")
-def test_self_config_bound_returns_full_config(app: Flask, binding_resolver: Mock) -> None:
-    binding_resolver.return_value = Mock(node_id="logical-a", service_state=ServiceState.OFFLINE)
-    api = AgentNodeSelfConfigApi()
-    with _self_config_request(app, {"physical_node_id": "phys-1"}, headers=_auth_headers()):
-        body, status = unwrap(api.get)(api)
-
-    assert status == 200
-    assert body["bound"] is True
-    assert body["logical_node_id"] == "logical-a"
-    assert body["service_state"] == "offline"
-    _assert_platform_config_shape(body["platform_config"])
 
 
 def _binding_request(app: Flask, query_string=None, headers: dict | None = None):

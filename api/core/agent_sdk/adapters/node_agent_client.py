@@ -148,9 +148,9 @@ class NodeAgentClient:
         """Instance-level stop (A 方案): kill the running container, keep the data dirs."""
         return self._transport.post(self._url(key, "/instances/stop"), {})
 
-    def set_service_state(self, state: str) -> dict[str, Any]:
-        """Push the node's service_state synchronously (拦先于停, A 方案)."""
-        return self._transport.post(f"{self._base}/nodes/service-state", {"state": state})
+    def set_self_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Push the full self-config snapshot (A 方案下发, 取代周期 config-pull)。"""
+        return self._transport.post(f"{self._base}/nodes/self-config", payload)
 
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:
         return self._transport.post(

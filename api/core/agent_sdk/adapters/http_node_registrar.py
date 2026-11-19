@@ -4,11 +4,11 @@ agent-node-logical-binding inverts registration: the node now POSTs only its
 bootstrap identity ``{physical_node_id, internal_url}`` — the former placement
 declaration (``allowed_tenants`` / ``max_apps`` / ``display_name``) is gone,
 owned by console-side management CRUD instead. The console binds/exposes the
-business identity and returns the same self-config shape as the config-pull
-endpoint (§4.2); the parsed ``PulledSelfConfig`` is handed back so the caller
+business identity and returns the self-config shape the node folds into its
+holder (§4.2); the parsed ``PulledSelfConfig`` is handed back so the caller
 can seed the ``NodeSelfConfig`` holder on the startup fast path. A successful
-registration with an unparseable body yields ``None`` — the periodic
-config-pull backfills within ~30s.
+registration with an unparseable body yields ``None`` — a subsequent console
+push converges it (A 方案下发).
 
 The Heartbeat runs on the aiohttp loop while ``httpx.Client`` is synchronous,
 so each call is offloaded with ``asyncio.to_thread`` — the same pattern the DB
@@ -76,7 +76,7 @@ class HttpNodeRegistrar:
         Only network errors and 5xx count as transient. A 4xx is a config fault
         (bad token / bad request) — retrying changes nothing, so fail fast.
         On success returns the parsed self-config from the response body, or
-        ``None`` when no parseable config came back (config-pull backfills).
+        ``None`` when no parseable config came back (a console push converges).
         """
         attempt = 0
         while True:
@@ -105,7 +105,7 @@ class HttpNodeRegistrar:
                 return parse_self_config(response.json())
             except ValueError:  # JSONDecodeError ⊂ ValueError；覆盖 parse 校验失败
                 logger.warning(
-                    "console register returned an unparseable body (config-pull will backfill): %r",
+                    "console register returned an unparseable body (console push will converge): %r",
                     response.text,
                 )
                 return None

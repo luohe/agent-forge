@@ -223,7 +223,7 @@ class TestInternalRegister:
         )
 
         assert res.status_code == 200, res.get_data(as_text=True)
-        assert res.get_json() == {"bound": False}
+        assert res.get_json() == {"bound": False, "logical_node_id": None, "service_state": None, "platform_config": None}
         # Registration reversal (AC-1): an unbound physical never gets a nodes row.
         assert _count_nodes_by_physical(flask_app, physical_id) == 0
 
@@ -316,7 +316,7 @@ class TestInternalRegister:
             "error": {"type": "invalid_register_request", "message": "invalid_register_request"},
         }
 
-    def test_register_and_self_config_require_control_token(self, test_client: FlaskClient) -> None:
+    def test_register_requires_control_token(self, test_client: FlaskClient) -> None:
         physical_id = f"ph-it-{uuid4().hex[:8]}"
         payload = {"physical_node_id": physical_id, "internal_url": "http://10.1.2.3:8100"}
 
@@ -332,75 +332,3 @@ class TestInternalRegister:
         assert res.status_code == 401
         assert res.get_json() == {"type": "error", "error": {"type": "unauthorized", "message": "unauthorized"}}
 
-        # self-config is protected the same way.
-        res = test_client.get(f"{_INTERNAL_BASE}/self-config?physical_node_id={physical_id}")
-        assert res.status_code == 401
-        assert res.get_json() == {"type": "error", "error": {"type": "unauthorized", "message": "unauthorized"}}
-
-
-# ---------------------------------------------------------------------------
-# self-config
-# ---------------------------------------------------------------------------
-
-
-class TestInternalSelfConfig:
-    def test_self_config_unbound(
-        self,
-        test_client: FlaskClient,
-        control_headers: dict[str, str],
-    ) -> None:
-        physical_id = f"ph-it-{uuid4().hex[:8]}"
-        res = test_client.get(
-            f"{_INTERNAL_BASE}/self-config?physical_node_id={physical_id}",
-            headers=control_headers,
-        )
-
-        assert res.status_code == 200, res.get_data(as_text=True)
-        assert res.get_json() == {"bound": False}
-
-    def test_self_config_bound_returns_full_payload(
-        self,
-        test_client: FlaskClient,
-        control_headers: dict[str, str],
-        mgmt_headers: dict[str, str],
-        registry: SimpleNamespace,
-    ) -> None:
-        node_id = f"ln-it-{uuid4().hex[:8]}"
-        physical_id = f"ph-it-{uuid4().hex[:8]}"
-        registry.logical_node_ids.append(node_id)
-        registry.physical_node_ids.append(physical_id)
-
-        _create_logical_node(test_client, mgmt_headers, node_id)
-        internal_url = "http://10.20.20.1:8100"
-        _simulate_physical_online(physical_id, internal_url)
-        bind_res = _bind_node(test_client, mgmt_headers, node_id, physical_node_id=physical_id, internal_url=internal_url)
-        assert bind_res.status_code == 200, bind_res.get_data(as_text=True)
-
-        res = test_client.get(
-            f"{_INTERNAL_BASE}/self-config?physical_node_id={physical_id}",
-            headers=control_headers,
-        )
-
-        assert res.status_code == 200, res.get_data(as_text=True)
-        body = res.get_json()
-        assert body["bound"] is True
-        assert body["logical_node_id"] == node_id
-        assert body["service_state"] == "serving"
-        assert "platform_config" in body
-        assert body["platform_config"]["workspace_file_max_bytes"] == dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES
-        assert body["platform_config"]["model_proxy_logical_model"] == dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL
-
-    @pytest.mark.parametrize("query", ["", "?physical_node_id=", f"?physical_node_id={'p' * 256}"])
-    def test_self_config_invalid_request_is_rejected(
-        self,
-        test_client: FlaskClient,
-        control_headers: dict[str, str],
-        query: str,
-    ) -> None:
-        res = test_client.get(f"{_INTERNAL_BASE}/self-config{query}", headers=control_headers)
-
-        assert res.status_code == 400, res.get_data(as_text=True)
-        assert res.get_json() == {
-            "type": "error",
-            "error": {"type": "invalid_config_pull_request", "message": "invalid_config_pull_request"},
-        }

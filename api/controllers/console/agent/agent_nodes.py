@@ -8,8 +8,6 @@ longer connects to the control-plane database:
   (agent-node-logical-binding §2): refreshes the bound logical row and sweeps
   stale live instances; returns the self-config response. Creates nothing when
   the physical node is unbound.
-- ``GET /agent-nodes/self-config`` — physical node config-pull (same response
-  shape as register): binding state + platform config.
 - ``GET /agent-nodes/bindings/{instance_id}`` — runtime binding lazy-pull
   (ADR-2/ADR-4): sequential PK point queries + console-side credential decrypt,
   so the Node's model proxy never queries the DB.
@@ -47,10 +45,10 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
-from models.agent_app_instance import Node
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
-from services.agent_node_registration_service import register_physical_node, resolve_node_binding
+from services.agent_node_registration_service import register_physical_node
+from services.agent_node_self_config import build_self_config
 from services.agent_node_tool_call_service import (
     NodeToolCallError,
     execute_node_tool_call,
@@ -424,7 +422,7 @@ class AgentNodeRegisterApi(Resource):
     @console_ns.doc(
         description=(
             "Physical node registration fast-path (internal, CONTROL_TOKEN Bearer). "
-            "Bound nodes get the same self-config response as GET /agent-nodes/self-config; "
+            "The register response carries the full self-config snapshot (A 方案下发); "
             "unbound registration creates nothing."
         )
     )
@@ -445,67 +443,9 @@ class AgentNodeRegisterApi(Resource):
                 internal_url=internal_url,
                 index=RedisNodeInstanceIndex(redis_client),
             )
-            response = _build_self_config_response(node)
+            response = build_self_config(node)
             session.commit()
         return (response, 200)
-
-
-@console_ns.route("/agent-nodes/self-config")
-class AgentNodeSelfConfigApi(Resource):
-    @console_ns.doc("get_agent_node_self_config")
-    @console_ns.doc(
-        description=(
-            "Physical node binding + platform config pull (internal, CONTROL_TOKEN Bearer). "
-            "The only channel through which a physical node learns its logical binding."
-        )
-    )
-    @console_ns.response(200, "Binding + platform config (bound or bound=false)")
-    @console_ns.response(400, "Invalid config pull request")
-    @console_ns.response(401, "Invalid control token")
-    @node_control_token_required
-    def get(self):
-        """Resolve the physical node's binding and return its config snapshot."""
-        physical_node_id = request.args.get("physical_node_id")
-        if not isinstance(physical_node_id, str) or not physical_node_id or len(physical_node_id) > 255:
-            return _error_response("invalid_config_pull_request", 400)
-        with session_factory.create_session() as session:
-            node = resolve_node_binding(session, physical_node_id=physical_node_id)
-        return (_build_self_config_response(node), 200)
-
-
-def _url_or_none(value: Any) -> str | None:
-    return str(value) if value else None
-
-
-def _build_platform_config() -> dict[str, Any]:
-    """Platform-level config for bound nodes, read from console-side dify_config."""
-    return {
-        "model_proxy_logical_model": dify_config.AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL,
-        "model_proxy_body_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES,
-        "model_proxy_response_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES,
-        "model_proxy_event_limit_bytes": dify_config.AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES,
-        "model_proxy_first_response_timeout_seconds": dify_config.AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS,
-        "model_proxy_stream_timeout_seconds": dify_config.AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS,
-        "ssrf_proxy_all_url": dify_config.SSRF_PROXY_ALL_URL,
-        "ssrf_proxy_http_url": dify_config.SSRF_PROXY_HTTP_URL,
-        "ssrf_proxy_https_url": dify_config.SSRF_PROXY_HTTPS_URL,
-        "plugin_daemon_url": _url_or_none(dify_config.PLUGIN_DAEMON_URL),
-        "plugin_daemon_key": dify_config.PLUGIN_DAEMON_KEY,
-        "plugin_daemon_timeout": dify_config.PLUGIN_DAEMON_TIMEOUT,
-        "workspace_file_max_bytes": dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
-        "app_default_layer_size": dify_config.AGENT_APP_DEFAULT_LAYER_SIZE,
-    }
-
-
-def _build_self_config_response(node: Node | None) -> dict[str, Any]:
-    if node is None:
-        return {"bound": False}
-    return {
-        "bound": True,
-        "logical_node_id": node.node_id,
-        "service_state": node.service_state.value,
-        "platform_config": _build_platform_config(),
-    }
 
 
 class AgentNodePlacementItem(ResponseModel):

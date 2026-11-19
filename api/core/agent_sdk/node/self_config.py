@@ -22,7 +22,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-# ``serving`` = 接收新业务; ``offline`` = 停服务但继续 config-pull（TRD §6）; None = 未绑定。
+# ``serving`` = 接收新业务; ``offline`` = 停服务但继续心跳（TRD §6）; None = 未绑定。
 SERVICE_STATE_SERVING = "serving"
 SERVICE_STATE_OFFLINE = "offline"
 
@@ -82,7 +82,7 @@ class NodeSelfConfig:
             return snapshot.logical_node_id
         return self.physical_node_id
 
-    # --- write side: single writer (config-pull loop / register fast path) ---
+    # --- write side: single writer (push applier / register fast path) ---
 
     def apply_pull(
         self,
@@ -106,18 +106,3 @@ class NodeSelfConfig:
                 platform_config=platform_config,
             )
             return self.effective_node_id != before
-
-    def set_service_state(self, service_state: str) -> None:
-        """Synchronously override only ``service_state`` (拦先于停 push, A 方案).
-
-        Keeps the rest of the binding snapshot intact — unlike ``apply_pull`` which
-        replaces the whole snapshot from a control-plane pull response.
-        """
-        with self._lock:
-            snapshot = self._snapshot
-            self._snapshot = _PullSnapshot(
-                bound=snapshot.bound,
-                logical_node_id=snapshot.logical_node_id,
-                service_state=service_state,
-                platform_config=snapshot.platform_config,
-            )

@@ -250,9 +250,10 @@ def test_bootstrap_holder_carrys_physical_id_and_internal_url(monkeypatch) -> No
 
 
 def test_attach_heartbeat_plumbs_injected_control_token(monkeypatch, tmp_path) -> None:
-    """CR F6: registrar/config-puller must use the same token create_node_app was
-    called with — not an independently-read env value — so an injected token can
-    never leave the node authenticating with A while registering with B."""
+    """CR F6: the registrar must use the same token create_node_app was called
+    with — not an independently-read env value — so an injected token can never
+    leave the node authenticating with A while registering with B. And no config
+    puller is wired (A 方案下发 removed the periodic pull)."""
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_PLANE_URL", "http://console:5001", raising=False)
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_TOKEN", "env-token", raising=False)
     captured: dict[str, dict] = {}
@@ -260,10 +261,6 @@ def test_attach_heartbeat_plumbs_injected_control_token(monkeypatch, tmp_path) -
     class _Registrar:
         def __init__(self, **kwargs):
             captured["registrar"] = kwargs
-
-    class _Puller:
-        def __init__(self, **kwargs):
-            captured["puller"] = kwargs
 
     class _Heartbeat:
         def __init__(self, **kwargs):
@@ -276,7 +273,6 @@ def test_attach_heartbeat_plumbs_injected_control_token(monkeypatch, tmp_path) -
             pass
 
     monkeypatch.setattr("core.agent_sdk.adapters.http_node_registrar.HttpNodeRegistrar", _Registrar)
-    monkeypatch.setattr("core.agent_sdk.adapters.http_node_config_pull.NodeConfigPuller", _Puller)
     monkeypatch.setattr("core.agent_sdk.node.heartbeat.Heartbeat", _Heartbeat)
     from unittest.mock import AsyncMock
 
@@ -288,4 +284,4 @@ def test_attach_heartbeat_plumbs_injected_control_token(monkeypatch, tmp_path) -
     agent_node._attach_heartbeat(app, self_config=_holder(), apps_root=str(tmp_path), control_token="injected-token")
 
     assert captured["registrar"]["control_token"] == "injected-token"
-    assert captured["puller"]["control_token"] == "injected-token"
+    assert "config_puller" not in captured["heartbeat"]

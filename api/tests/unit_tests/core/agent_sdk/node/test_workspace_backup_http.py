@@ -46,6 +46,9 @@ class _FakeManager:
             return RuntimeStatus(runtime_id="cid-1", running=True)
         return None
 
+    async def stop(self, key):
+        self.running = False
+
 
 class _FakeProxy:
     pass

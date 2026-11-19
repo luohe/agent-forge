@@ -233,7 +233,7 @@ def _make_app(
     runner_tokens=None,
     tool_caller=None,
     service_state=None,
-    service_state_setter=None,
+    self_config_applier=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -259,7 +259,7 @@ def _make_app(
         container_cleaner=cleaner,
         tool_caller=tool_caller,
         **({"service_state": service_state} if service_state is not None else {}),
-        **({"service_state_setter": service_state_setter} if service_state_setter is not None else {}),
+        **({"self_config_applier": self_config_applier} if self_config_applier is not None else {}),
     )
     return app, manager, proxy
 
@@ -3227,7 +3227,7 @@ def test_serving_state_allows_runtime_paths(tmp_path) -> None:
     asyncio.run(run())
 
 
-def test_service_state_push_gates_runtime_immediately(tmp_path) -> None:
+def test_self_config_push_gates_runtime_immediately(tmp_path) -> None:
     """A 方案拦先于停: Console 同步推 offline 后, /ensure 立刻被中间件拦死。"""
 
     async def run() -> None:
@@ -3235,7 +3235,7 @@ def test_service_state_push_gates_runtime_immediately(tmp_path) -> None:
         app, manager, _ = _make_app(
             tmp_path,
             service_state=lambda: cell["state"],
-            service_state_setter=lambda state: cell.__setitem__("state", state),
+            self_config_applier=lambda bound, logical_id, ss, pc: cell.__setitem__("state", ss),
         )
         client = TestClient(
             TestServer(app),
@@ -3250,9 +3250,12 @@ def test_service_state_push_gates_runtime_immediately(tmp_path) -> None:
             )
             assert (await ensure.json()).get("code") != "node_maintenance"
 
-            off = await client.post("/nodes/service-state", json={"state": "offline"})
+            off = await client.post(
+                "/nodes/self-config",
+                json={"bound": True, "logical_node_id": "logical-a", "service_state": "offline", "platform_config": {}},
+            )
             assert off.status == 200
-            assert await off.json() == {"service_state": "offline"}
+            assert await off.json() == {"applied": True}
 
             blocked = await client.post(
                 "/nodes/apps/app-1/roles/preview/ensure",
@@ -3261,8 +3264,12 @@ def test_service_state_push_gates_runtime_immediately(tmp_path) -> None:
             assert blocked.status == 409
             assert await blocked.json() == {"code": "node_maintenance"}
 
-            on = await client.post("/nodes/service-state", json={"state": "serving"})
+            on = await client.post(
+                "/nodes/self-config",
+                json={"bound": True, "logical_node_id": "logical-a", "service_state": "serving", "platform_config": {}},
+            )
             assert on.status == 200
+            assert await on.json() == {"applied": True}
         finally:
             await client.close()
 

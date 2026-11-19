@@ -3,9 +3,9 @@
 agent-node-logical-binding: the Heartbeat no longer owns a fixed
 ``NodeIdentity``; it reads its effective identity from the ``NodeSelfConfig``
 holder (physical id while unbound, logical id once bound), follows the
-register fast-path config, runs config-pull every N beats (~30s at the 10s
-interval), deletes stale keys on identity switches, and stops beating while
-``service_state == "offline"`` without ever stopping config-pull.
+register fast-path config, deletes stale keys on identity switches, and stops
+beating while ``service_state == "offline"``. There is no config-pull loop —
+self-config arrives via register / push.
 """
 
 from __future__ import annotations
@@ -57,18 +57,6 @@ class _FakeRegistrar:
         return self.config
 
 
-class _FakePuller:
-    """Always returns ``config`` from pull() (None = pull failure placeholder)."""
-
-    def __init__(self, config: PulledSelfConfig | None) -> None:
-        self.config = config
-        self.calls = 0
-
-    async def pull(self) -> PulledSelfConfig | None:
-        self.calls += 1
-        return self.config
-
-
 class _FakeCleaner:
     """Records which stale node ids the heartbeat asked to delete."""
 
@@ -88,7 +76,6 @@ def _build_heartbeat(
     *,
     holder: NodeSelfConfig | None = None,
     registrar: _FakeRegistrar | None = None,
-    config_puller: _FakePuller | None = None,
     key_cleaner: Callable[[str], Awaitable[None]] | None = None,
     interval_seconds: int = 0,
     register_retry_initial_seconds: float = 0.0,
@@ -99,10 +86,8 @@ def _build_heartbeat(
         redis_state=redis_state,
         registrar=registrar or _FakeRegistrar(),
         resource_sampler=resource_sampler,
-        config_puller=config_puller,
         key_cleaner=key_cleaner,
         interval_seconds=interval_seconds,
-        config_pull_every_ticks=3,
         register_retry_initial_seconds=register_retry_initial_seconds,
         register_retry_max_seconds=1.0,
     )
@@ -275,133 +260,42 @@ def test_unbound_register_response_keeps_physical_identity_without_extra_writes(
     asyncio.run(run())
 
 
-def test_config_pull_identity_switch_deletes_old_keys_and_beats_new_identity() -> None:
-    """绑定到达后：旧物理 key 被删除，心跳切换到逻辑 id 并持续。"""
-
-    async def run() -> None:
-        redis = _FakeRedis()
-        cleaner = _FakeCleaner()
-        puller = _FakePuller(
-            PulledSelfConfig(bound=True, logical_node_id="prod-a", service_state="serving", platform_config=None)
-        )
-        heartbeat = _build_heartbeat(redis, config_puller=puller, key_cleaner=cleaner)
-
-        await heartbeat.start()
-        assert await _wait_for(lambda: redis.node_ids and redis.node_ids[-1] == "prod-a")
-
-        await heartbeat.stop()
-
-        # 先以物理 id 心跳，拉到绑定后一次性切换；清理只发生一次（重复 pull 不重复切）。
-        assert PHYSICAL in redis.node_ids
-        assert cleaner.deleted == [PHYSICAL]
-        assert puller.calls >= 1
-
-    asyncio.run(run())
-
-
-def test_config_pull_failure_keeps_beating_on_cached_config() -> None:
-    """ADR-2：console 不可达时 pull 返回 None，沿用内存缓存，心跳不中断。"""
-
-    async def run() -> None:
-        redis = _FakeRedis()
-        puller = _FakePuller(None)  # None = pull failed
-        heartbeat = _build_heartbeat(redis, config_puller=puller)
-
-        await heartbeat.start()
-        assert await _wait_for(lambda: puller.calls >= 2)
-
-        await heartbeat.stop()
-
-        assert redis.calls >= 6  # pull 失败不阻塞心跳
-        assert heartbeat._holder.effective_node_id == PHYSICAL
-
-    asyncio.run(run())
-
-
-def test_config_pull_runs_every_third_tick() -> None:
-    """~10s 心跳 × 每 3 tick 一次 pull ≈ 30s cadence。"""
-
-    async def run() -> None:
-        redis = _FakeRedis()
-        puller = _FakePuller(PulledSelfConfig(bound=False))
-        heartbeat = _build_heartbeat(redis, config_puller=puller)
-
-        await heartbeat.start()
-        assert await _wait_for(lambda: puller.calls >= 2)
-
-        # 第 3、6 个 tick 触发 pull；当第 2 次 pull 完成时至少已打 6 拍。
-        assert redis.calls >= 6
-
-        await heartbeat.stop()
-
-    asyncio.run(run())
-
-
-def test_offline_stops_beating_but_keeps_pulling() -> None:
-    """service_state=offline：停写 Redis 心跳（等待~30s 自然过期），config-pull 继续。"""
+def test_offline_stops_beating() -> None:
+    """service_state=offline：停写 Redis 心跳（等待 ~30s 自然过期）。"""
 
     async def run() -> None:
         redis = _FakeRedis()
         holder = _holder()
         holder.apply_pull(bound=True, logical_node_id="prod-a", service_state="offline", platform_config=None)
-        puller = _FakePuller(
-            PulledSelfConfig(bound=True, logical_node_id="prod-a", service_state="offline", platform_config=None)
-        )
-        heartbeat = _build_heartbeat(redis, holder=holder, config_puller=puller)
+        heartbeat = _build_heartbeat(redis, holder=holder)
 
         await heartbeat.start()
-        assert await _wait_for(lambda: puller.calls >= 2)
-        await asyncio.sleep(0.05)  # 再放几拍，确认始终未写心跳
+        await asyncio.sleep(0.05)  # 放几拍，确认始终未写心跳
 
         await heartbeat.stop()
 
         assert redis.calls == 0
-        assert puller.calls >= 2
 
     asyncio.run(run())
 
 
 def test_offline_identity_switch_does_not_write_new_key() -> None:
-    """切换身份但新状态为 offline：删旧 key 收敛，不再为新身份写心跳。"""
+    """register 返回 offline 配置：删旧 key 收敛，不再为新身份写心跳。"""
 
     async def run() -> None:
         redis = _FakeRedis()
         cleaner = _FakeCleaner()
         holder = _holder()
-        puller = _FakePuller(
-            PulledSelfConfig(bound=True, logical_node_id="prod-a", service_state="offline", platform_config=None)
+        registrar = _FakeRegistrar(
+            config=PulledSelfConfig(bound=True, logical_node_id="prod-a", service_state="offline", platform_config=None)
         )
-        heartbeat = _build_heartbeat(redis, holder=holder, config_puller=puller, key_cleaner=cleaner)
+        heartbeat = _build_heartbeat(redis, holder=holder, registrar=registrar, key_cleaner=cleaner)
 
-        await heartbeat.start()
-        assert await _wait_for(lambda: puller.calls >= 1)
-        assert await _wait_for(lambda: cleaner.deleted == [PHYSICAL])
-        await asyncio.sleep(0.05)
-
-        await heartbeat.stop()
+        await heartbeat.register()
 
         assert cleaner.deleted == [PHYSICAL]
-        # 切换前可能有少量物理 id 心跳；切换后绝不再写新 id。
+        # 切换后绝不再写新 id（offline）。
         assert "prod-a" not in redis.node_ids
 
     asyncio.run(run())
 
-
-def test_repeated_identical_pull_does_not_retrigger_cleanup() -> None:
-    """同样的 config 重复拉到，不得反复清理/重写（幂等）。"""
-
-    async def run() -> None:
-        redis = _FakeRedis()
-        cleaner = _FakeCleaner()
-        holder = _holder()
-        config = PulledSelfConfig(bound=True, logical_node_id="prod-a", service_state="serving", platform_config=None)
-        heartbeat = _build_heartbeat(redis, holder=holder, config_puller=_FakePuller(config), key_cleaner=cleaner)
-
-        await heartbeat.start()
-        assert await _wait_for(lambda: len(redis.node_ids) >= 10)
-
-        await heartbeat.stop()
-
-        assert cleaner.deleted == [PHYSICAL]  # 只切一次
-
-    asyncio.run(run())

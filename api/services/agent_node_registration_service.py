@@ -73,6 +73,8 @@ def register_physical_node(
         return (False, None)
     node.internal_url = internal_url
     node.last_seen = naive_utc_now()
+    # register 响应带全量 self-config, 节点已同步 —— 清掉待重推标记 (A 方案下发)。
+    node.config_dirty = False
     _invalidate_stale_instances(session, node_id=node.node_id, index=index)
     return (True, node)
 

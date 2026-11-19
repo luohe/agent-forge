@@ -67,7 +67,7 @@ _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
-_SERVICE_STATE_SETTER_KEY = web.AppKey("service_state_setter", Callable)
+_SELF_CONFIG_APPLIER_KEY = web.AppKey("self_config_applier", Callable)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 # Stores a callable returning the current limit (agent-node-logical-binding
@@ -109,6 +109,7 @@ class _ContainerManagerLike(Protocol):
     ) -> str | None: ...
     async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
     async def self_check(self, key: RuntimeInstanceKey) -> Any: ...
+    async def stop(self, key: RuntimeInstanceKey) -> None: ...
 
 
 class _RunnerProxyLike(Protocol):
@@ -230,7 +231,7 @@ def _is_maintenance_allowed_path(path: str) -> bool:
         return True
     if path.endswith("/instances/stop"):
         return True
-    if path.endswith("/service-state"):
+    if path.endswith("/self-config"):
         return True
     return "/workspace-backup/" in path
 
@@ -420,17 +421,25 @@ async def _ensure(request: web.Request) -> web.Response:
     return web.json_response({"ensured": True})
 
 
-async def _service_state(request: web.Request) -> web.Response:
-    """Synchronous service-state push (A 方案拦先于停): Console 翻转前先推给节点。"""
+async def _self_config(request: web.Request) -> web.Response:
+    """Full self-config push (A 方案下发, 取代周期 config-pull)。
+
+    Console 在每次 self-config 变更后推完整快照; 节点原子 apply 到 holder。body:
+    ``{bound, logical_node_id, service_state, platform_config}``。
+    """
     try:
         body = await request.json()
     except (ValueError, json.JSONDecodeError):
         body = None
-    state = body.get("state") if isinstance(body, dict) else None
-    if state not in {"serving", "offline"}:
-        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_service_state"}), content_type="application/json")
-    request.app[_SERVICE_STATE_SETTER_KEY](state)
-    return web.json_response({"service_state": state})
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_self_config"}), content_type="application/json")
+    request.app[_SELF_CONFIG_APPLIER_KEY](
+        bool(body.get("bound", False)),
+        body.get("logical_node_id") or None,
+        body.get("service_state") or None,
+        body.get("platform_config") or None,
+    )
+    return web.json_response({"applied": True})
 
 
 async def _instance_stop(request: web.Request) -> web.Response:
@@ -1849,7 +1858,7 @@ def create_node_app(
     tool_caller: _ToolCallerLike | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
-    service_state_setter: Callable[[str], None] | None = None,
+    self_config_applier: Callable[[bool, str | None, str | None, dict | None], None] | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1879,7 +1888,7 @@ def create_node_app(
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
     app[_SERVICE_STATE_KEY] = service_state
-    app[_SERVICE_STATE_SETTER_KEY] = service_state_setter or (lambda state: None)
+    app[_SELF_CONFIG_APPLIER_KEY] = self_config_applier or (lambda *args: None)
     app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
@@ -1900,7 +1909,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/ensure", _ensure)
     app.router.add_post(f"{prefix}/instances/stop", _instance_stop)
     app.router.add_post(f"{prefix}/destroy", _destroy)
-    app.router.add_post("/nodes/service-state", _service_state)
+    app.router.add_post("/nodes/self-config", _self_config)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)

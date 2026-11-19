@@ -126,6 +126,14 @@ class Node(Base):
         default=ServiceState.SERVING,
         server_default=sa.text("'serving'"),
     )
+    # self-config push pending (A 方案下发): set on every self-config-affecting change
+    # (offline/online/bind/unbind/global config), cleared on node ack or register.
+    config_dirty: Mapped[bool] = mapped_column(
+        sa.Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa.text("0"),
+    )
     # Admin placement switch (FR-4): false = leave the placement pool; existing
     # apps keep running.
     deployment_enabled: Mapped[bool] = mapped_column(

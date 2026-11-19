@@ -689,9 +689,9 @@ class TestNodeBindActions:
             def __init__(self, **kwargs):
                 pass
 
-            def set_service_state(self, state):
-                order.append(f"state:{state}")
-                return {"service_state": state}
+            def set_self_config(self, payload):
+                order.append(f"state:{payload['service_state']}")
+                return {"applied": True}
 
             def stop_instance(self, key):
                 stops.append((key.app_id, key.role.value))
