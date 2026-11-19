@@ -198,7 +198,9 @@ class DockerAppRuntime:
         self.client.containers.get(runtime_id).start()
 
     async def stop(self, runtime_id: str) -> None:
-        self.client.containers.get(runtime_id).stop()
+        # 快速停: 直接 SIGKILL, 不等 docker stop 的 10s grace —— 下线/维护目标是让节点立刻冷下来,
+        # 本机停容器已经是冷停, 不需要 docker stop 那几次额外优雅多空格。
+        self.client.containers.get(runtime_id).kill()
 
     async def destroy(self, runtime_id: str) -> None:
         container = self.client.containers.get(runtime_id)

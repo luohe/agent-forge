@@ -59,7 +59,20 @@ class BindingConflictError(NodeManagementError):
     """1:1 rule violated: logical node already bound, or physical bound elsewhere."""
 
 
+class NodeWipingError(NodeManagementError):
+    """The physical node is currently wiping its app content; binding must wait."""
+
+
 _UNSET: object = object()
+
+
+def _check_node_not_wiping(physical_node_id: str) -> None:
+    """Reject a bind while the physical node is wiping its apps（清空中禁止绑定）."""
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from extensions.ext_redis import redis_client
+
+    if RedisRuntimeState(redis_client).get_node_wipe_status_sync(physical_node_id) is not None:
+        raise NodeWipingError(f"physical node {physical_node_id} is wiping its app content")
 
 
 def _get_node_or_raise(session: Session, node_id: str) -> Node:
@@ -103,6 +116,10 @@ def bind_node(
     )
     if other is not None:
         raise BindingConflictError(f"physical node {physical_node_id} is already bound to {other.node_id}")
+
+    # 关闸： 该物理节点正在清空应用内容时禁止绑定 —— 业务 app 的 ws 目录可能正被删,
+    # 绑进来会把逻辑节点放到一个正被清底的物理机上 (409 node_wiping), 给控/前端明确的错误。
+    _check_node_not_wiping(physical_node_id)
 
     node.physical_node_id = physical_node_id
     node.internal_url = internal_url
@@ -171,7 +188,12 @@ def _stop_live_containers_best_effort(node: Node, session: Session) -> None:
         select(AgentAppInstance).where(
             AgentAppInstance.node_id == node.node_id,
             AgentAppInstance.status.in_(
-                [AppInstanceStatus.READY, AppInstanceStatus.RUNNING, AppInstanceStatus.INITIALIZING]
+                [
+                    AppInstanceStatus.READY,
+                    AppInstanceStatus.RUNNING,
+                    AppInstanceStatus.INITIALIZING,
+                    AppInstanceStatus.UNAVAILABLE,  # 漂移：标过旧却被重新 provision 出跑容器的叠加状态
+                ]
             ),
         )
     ).all()
@@ -206,10 +228,12 @@ def set_node_offline(
     """
     node = _get_bound_node_or_raise(session, logical_node_id)
     node.service_state = ServiceState.OFFLINE
-    _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
-    # 拦先于停: 先把 offline 同步推给节点(中间件立刻拦新流量), 再停容器
+    # 拦先于停: 先推 offline 同步给节点(中间件立刻拦新流量), 再停容器。
     _push_self_config_best_effort(node)
+    # 停先于扫: _invalidate_stale_instances 会把 READY/RUNNING 标成 UNAVAILABLE，
+    # 先扫再停就停不到这些在跑容器(原顺序的 bug)，先停再扫才正确。
     _stop_live_containers_best_effort(node=node, session=session)
+    _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
     return node
 
 

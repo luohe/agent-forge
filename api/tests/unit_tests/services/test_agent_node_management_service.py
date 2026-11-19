@@ -227,6 +227,21 @@ def test_bind_node_conflicts_when_physical_used_by_other_logical() -> None:
             bind_node(session, logical_node_id="node-b", physical_node_id="p-1", internal_url="http://2:2")
 
 
+def test_bind_node_rejects_when_physical_is_wiping(monkeypatch) -> None:
+    """物理节点正在清空应用内容时禁止绑定到逻辑节点（409 node_wiping 语义）。"""
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
+    from services.agent_node_management_service import NodeWipingError
+
+    monkeypatch.setattr(
+        RedisRuntimeState, "get_node_wipe_status_sync", lambda self, node_id: {"removed_dirs": 0, "total_dirs": 2}
+    )
+    sf = _session_factory()
+    with sf() as session:
+        create_node(session, node_id="node-a")
+        with pytest.raises(NodeWipingError):
+            bind_node(session, logical_node_id="node-a", physical_node_id="p-1", internal_url="http://1:1")
+
+
 def test_unbind_node_clears_attachment_and_sweeps_but_keeps_switches() -> None:
     sf = _session_factory()
     _add_instance(sf, instance_id="inst-1", node_id="node-a", status=AppInstanceStatus.STOPPED)
@@ -322,6 +337,30 @@ def test_offline_sweeps_instances() -> None:
         swept = session.get(AgentAppInstance, "inst-1")
     assert swept is not None
     assert swept.status == AppInstanceStatus.UNAVAILABLE
+
+
+def test_offline_stop_runs_before_sweep_uses_index(monkeypatch) -> None:
+    """停容器先于标 UNAVAILABLE, 否则标完就查不到 RUNNING/READY 来停了 （停序原顺序的 bug)."""
+    import services.agent_node_management_service as mgmt
+
+    order: list[str] = []
+    monkeypatch.setattr(mgmt, "_push_self_config_best_effort", lambda node: None)
+    monkeypatch.setattr(
+        mgmt, "_invalidate_stale_instances", lambda session, *, node_id, index=None: order.append("sweep") or 0
+    )
+    monkeypatch.setattr(
+        mgmt, "_stop_live_containers_best_effort", lambda *, node, session: order.append("stop")
+    )
+    sf = _session_factory()
+    with sf() as session:
+        create_node(session, node_id="node-a")
+        bind_node(session, logical_node_id="node-a", physical_node_id="p-1", internal_url="http://1:1")
+        session.commit()
+    # bind 自己也走这两个 mocked 调用, 清掉后只测 offline 后的顺序。
+    order.clear()
+    with sf() as session:
+        set_node_offline(session, logical_node_id="node-a")
+    assert order == ["stop", "sweep"]
 
 
 def test_offline_online_require_bound_node() -> None:
