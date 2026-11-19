@@ -9,15 +9,14 @@ id while unbound, the logical node id once bound. Two cooperating flows:
    sends the bootstrap physical identity and, on success, folds the response's
    self-config into the holder (the startup fast path).
 2. **Beat loop** (~10s): writes the TTL-bounded heartbeat + resource snapshot
-   under ``holder.effective_node_id``. ``service_state == "offline"`` stops the
-   writes (the key ages out on its 30s TTL → control plane sees the node
-   offline).
+   under ``holder.effective_node_id``. 心跳只反映**进程活性** —
+   ``service_state`` (上线/下线) 不停写, 节点进程活着就一直写, 上线不需要"等回血"。
 
 There is no config-pull loop — the console pushes self-config on every change
 (``POST /nodes/self-config``) and the register response carries it at startup,
 so binding / platform-config / service-state changes land without a periodic
 pull. An identity switch deletes the stale keys via ``key_cleaner`` and
-immediately writes the new identity (unless offline), converging in one tick.
+immediately writes the new identity, converging in one tick.
 
 Both startup registration and the beat loop tolerate transient outages so a
 control-plane/Redis restart window does not leave the node stuck offline.
@@ -37,7 +36,7 @@ from redis.exceptions import RedisError
 
 from core.agent_sdk.adapters.http_node_config_pull import PulledSelfConfig
 from core.agent_sdk.adapters.redis_runtime_state import NodeResource
-from core.agent_sdk.node.self_config import SERVICE_STATE_OFFLINE, NodeSelfConfig
+from core.agent_sdk.node.self_config import NodeSelfConfig
 
 logger = logging.getLogger(__name__)
 
@@ -133,16 +132,16 @@ class Heartbeat:
         # programming/config error (e.g. a bad resource sample) propagates and stops
         # the loop loudly instead of being retried forever as a fake transient fault.
         while True:
-            if self._holder.service_state != SERVICE_STATE_OFFLINE:
-                try:
-                    await self.beat_once()
-                except RedisError:
-                    logger.warning(
-                        "heartbeat beat failed for node %s (Redis); will retry in %ds",
-                        self._holder.effective_node_id,
-                        self._interval,
-                        exc_info=True,
-                    )
+            # 心跳只反映节点进程活性: service_state(上线/下线)不停心跳, 进程活着就一直写。
+            try:
+                await self.beat_once()
+            except RedisError:
+                logger.warning(
+                    "heartbeat beat failed for node %s (Redis); will retry in %ds",
+                    self._holder.effective_node_id,
+                    self._interval,
+                    exc_info=True,
+                )
             await asyncio.sleep(self._interval)
 
     async def _apply_pulled_config(self, pulled: PulledSelfConfig) -> None:
@@ -168,8 +167,7 @@ class Heartbeat:
                 await self._key_cleaner(old_node_id)
             except Exception:
                 logger.warning("failed to delete stale keys for node %s", old_node_id, exc_info=True)
-        if self._holder.service_state != SERVICE_STATE_OFFLINE:
-            await self.beat_once()
+        await self.beat_once()
 
     async def stop(self) -> None:
         tasks = [t for t in (self._task, self._register_task) if t is not None]

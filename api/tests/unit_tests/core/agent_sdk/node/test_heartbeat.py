@@ -3,9 +3,9 @@
 agent-node-logical-binding: the Heartbeat no longer owns a fixed
 ``NodeIdentity``; it reads its effective identity from the ``NodeSelfConfig``
 holder (physical id while unbound, logical id once bound), follows the
-register fast-path config, deletes stale keys on identity switches, and stops
-beating while ``service_state == "offline"``. There is no config-pull loop —
-self-config arrives via register / push.
+register fast-path config, deletes stale keys on identity switches, and keeps
+beating regardless of ``service_state`` (心跳只反映进程活性). There is no
+config-pull loop — self-config arrives via register / push.
 """
 
 from __future__ import annotations
@@ -260,8 +260,8 @@ def test_unbound_register_response_keeps_physical_identity_without_extra_writes(
     asyncio.run(run())
 
 
-def test_offline_stops_beating() -> None:
-    """service_state=offline：停写 Redis 心跳（等待 ~30s 自然过期）。"""
+def test_offline_still_beats_during_offline_service_state() -> None:
+    """service_state=offline 不停写心跳（心跳=进程活性，与上线/下线无关）。"""
 
     async def run() -> None:
         redis = _FakeRedis()
@@ -270,17 +270,17 @@ def test_offline_stops_beating() -> None:
         heartbeat = _build_heartbeat(redis, holder=holder)
 
         await heartbeat.start()
-        await asyncio.sleep(0.05)  # 放几拍，确认始终未写心跳
-
+        assert await _wait_for(lambda: redis.calls >= 3)
         await heartbeat.stop()
 
-        assert redis.calls == 0
+        assert redis.calls >= 3
+        assert redis.node_ids.count("prod-a") >= 1
 
     asyncio.run(run())
 
 
-def test_offline_identity_switch_does_not_write_new_key() -> None:
-    """register 返回 offline 配置：删旧 key 收敛，不再为新身份写心跳。"""
+def test_register_offline_config_still_beats_new_identity() -> None:
+    """register 返回 offline 配置：删旧 key 后仍写新身份心跳（下线不停写）。"""
 
     async def run() -> None:
         redis = _FakeRedis()
@@ -294,8 +294,7 @@ def test_offline_identity_switch_does_not_write_new_key() -> None:
         await heartbeat.register()
 
         assert cleaner.deleted == [PHYSICAL]
-        # 切换后绝不再写新 id（offline）。
-        assert "prod-a" not in redis.node_ids
+        assert "prod-a" in redis.node_ids
 
     asyncio.run(run())
 
