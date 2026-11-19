@@ -108,6 +108,99 @@ def test_identity_cache_revalidates_endpoint_and_rejects_ip_reuse() -> None:
     asyncio.run(run())
 
 
+class _SelfConfigStub:
+    """Duck-typed NodeSelfConfig stand-in (logical-binding infra TRD §2 seam)."""
+
+    def __init__(self, physical_node_id: str = "phys-1") -> None:
+        self.physical_node_id = physical_node_id
+        self.internal_url = "http://phys:8100"
+        self.bound = False
+        self.logical_node_id: str | None = None
+        self.service_state: str | None = None
+        self.platform_config: dict | None = None
+
+    @property
+    def effective_node_id(self) -> str:
+        return self.logical_node_id if self.bound and self.logical_node_id else self.physical_node_id
+
+    def bind(self, logical_node_id: str, platform_config: dict | None = None) -> None:
+        self.bound = True
+        self.logical_node_id = logical_node_id
+        self.service_state = "serving"
+        self.platform_config = platform_config
+
+
+def test_identity_resolver_stamps_current_effective_node_id() -> None:
+    # 绑定切换（物理 → 逻辑）后：缓存按旧身份的条目被重校验淘汰，
+    # 新 resolve 重建的身份用当前 effective id（infra TRD §4）。
+    async def run():
+        holder = _SelfConfigStub()
+        containers = FakeContainers([_container()])
+        resolver = DockerContainerIdentityResolver(
+            client=SimpleNamespace(containers=containers),
+            network="agent-model",
+            node_id=lambda: holder.effective_node_id,
+        )
+        resolved = await resolver.resolve("172.22.0.3")
+        assert resolved.node_id == "phys-1"
+        holder.bind("logical-a")
+        switched = await resolver.resolve("172.22.0.3")
+        assert switched.node_id == "logical-a"
+        assert containers.calls >= 2
+
+    asyncio.run(run())
+
+
+def test_ssrf_litellm_handler_reads_proxy_urls_from_platform_config_provider(monkeypatch) -> None:
+    captured: list[dict] = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            captured.append(kwargs)
+
+        async def aclose(self):
+            pass
+
+    monkeypatch.setattr("core.agent_sdk.node.model_proxy.adapters.ssrf_litellm.httpx.AsyncClient", Client)
+    monkeypatch.setenv("SSRF_PROXY_ALL_URL", "")
+    monkeypatch.setenv("SSRF_PROXY_HTTP_URL", "")
+    monkeypatch.setenv("SSRF_PROXY_HTTPS_URL", "")
+    holder = _SelfConfigStub()
+    holder.bind("logical-a", {"ssrf_proxy_all_url": "http://proxy-a:3128"})
+
+    handler = SSRFLiteLLMAsyncHTTPHandler(ssl_verify=False, platform_config_provider=lambda: holder.platform_config)
+    assert captured
+    assert captured[-1]["proxy"] == "http://proxy-a:3128"
+    assert handler.proxy_configured is True
+
+    # config-pull 刷新后下一条请求走新代理地址（AC-3：请求路径读取）。
+    holder.platform_config = {"ssrf_proxy_all_url": "http://proxy-b:3128"}
+    captured.clear()
+    handler = SSRFLiteLLMAsyncHTTPHandler(ssl_verify=False, platform_config_provider=lambda: holder.platform_config)
+    assert captured[-1]["proxy"] == "http://proxy-b:3128"
+    asyncio.run(handler.close())
+
+
+def test_ssrf_litellm_handler_falls_back_to_env_when_unbound(monkeypatch) -> None:
+    captured: list[dict] = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            captured.append(kwargs)
+
+        async def aclose(self):
+            pass
+
+    monkeypatch.setattr("core.agent_sdk.node.model_proxy.adapters.ssrf_litellm.httpx.AsyncClient", Client)
+    monkeypatch.setattr(
+        "core.agent_sdk.node.model_proxy.adapters.ssrf_litellm.dify_config.SSRF_PROXY_ALL_URL", "http://env-proxy:3128"
+    )
+    holder = _SelfConfigStub()  # unbound: platform_config is None
+    handler = SSRFLiteLLMAsyncHTTPHandler(ssl_verify=False, platform_config_provider=lambda: holder.platform_config)
+    assert captured[-1]["proxy"] == "http://env-proxy:3128"
+    asyncio.run(handler.close())
+
+
 def test_ssrf_litellm_handler_builds_forced_proxy_client(monkeypatch) -> None:
     captured = {}
 
@@ -499,6 +592,55 @@ def test_litellm_adapter_times_out_first_response_and_accepts_the_next_call() ->
             runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
         )
         assert await response.json_body() == {"id": "msg", "type": "message"}
+        await response.close()
+
+    asyncio.run(run())
+
+
+def test_litellm_adapter_resolves_callable_timeout_per_request() -> None:
+    # AC-3: a provider callable (platform config refresh via config-pull) is
+    # re-read on every messages() call — no adapter rebuild needed.
+    timeout = 0.01
+
+    async def call(**_kwargs):
+        await asyncio.sleep(0.05)
+        return {"id": "msg", "type": "message"}
+
+    async def run():
+        nonlocal timeout
+        adapter = LiteLLMMessagesAdapter(first_response_timeout_seconds=lambda: timeout, call=call)
+        with pytest.raises(ProviderTimeoutError):
+            await adapter.messages(
+                runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
+            )
+        timeout = 30.0  # config-pull updated the platform value
+        response = await adapter.messages(
+            runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
+        )
+        assert await response.json_body() == {"id": "msg", "type": "message"}
+        await response.close()
+
+    asyncio.run(run())
+
+
+def test_litellm_adapter_does_not_evaluate_callable_timeout_at_build_time() -> None:
+    resolutions = 0
+
+    def provider() -> float:
+        nonlocal resolutions
+        resolutions += 1
+        return 30.0
+
+    async def call(**_kwargs):
+        return {"id": "msg", "type": "message"}
+
+    async def run():
+        adapter = LiteLLMMessagesAdapter(first_response_timeout_seconds=provider, call=call)
+        assert resolutions == 0
+        response = await adapter.messages(
+            runtime=_runtime(), credential=ProviderCredential("secret"), payload={"max_tokens": 1, "messages": []}
+        )
+        assert resolutions == 1
         await response.close()
 
     asyncio.run(run())

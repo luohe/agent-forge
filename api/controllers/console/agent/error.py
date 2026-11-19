@@ -227,3 +227,110 @@ class WorkspaceRevisionConflictHTTPError(BaseHTTPException):
     error_code = "workspace_revision_conflict"
     description = "The workspace file changed after it was read."
     code = 409
+
+
+# ───── agent-node-logical-binding: management surface errors ─────
+
+
+class InvalidNodeRequestHTTPError(BaseHTTPException):
+    error_code = "invalid_node_request"
+    description = "The node management request payload is invalid."
+    code = 400
+
+
+class NodeIdConflictHTTPError(BaseHTTPException):
+    error_code = "node_id_conflict"
+    description = "A logical node with this node_id already exists."
+    code = 409
+
+
+class NodeMgmtNotFoundHTTPError(BaseHTTPException):
+    error_code = "node_not_found"
+    description = "The logical node does not exist."
+    code = 404
+
+
+class NodeNotBoundHTTPError(BaseHTTPException):
+    error_code = "node_not_bound"
+    description = "The logical node is not bound to a physical node."
+    code = 400
+
+
+class NodeStillBoundHTTPError(BaseHTTPException):
+    error_code = "node_still_bound"
+    description = "The logical node is still bound or owns app bindings; unbind first."
+    code = 409
+
+
+class BindingConflictHTTPError(BaseHTTPException):
+    error_code = "binding_conflict"
+    description = "The logical node is already bound, or the physical node is bound elsewhere."
+    code = 409
+
+
+class NodeWipingHTTPError(BaseHTTPException):
+    error_code = "node_wiping"
+    description = "The physical node is wiping its apps content right now; wait until \"清空应用内容\" finishes before binding."
+    code = 409
+
+
+class PhysicalNodeUnavailableHTTPError(BaseHTTPException):
+    error_code = "physical_node_unavailable"
+    description = "The target physical node's heartbeat is not alive."
+    code = 409
+
+
+# ───── agent-workspace-backup: Console 备份/恢复错误 ─────
+
+
+class BackupNotEnabledHTTPError(BaseHTTPException):
+    error_code = "backup_not_enabled"
+    description = "Workspace backup is disabled or the OSS credentials are missing."
+    code = 503
+
+
+class BackupInProgressHTTPError(BaseHTTPException):
+    error_code = "backup_in_progress"
+    description = "A snapshot is already in progress for this app and role."
+    code = 409
+
+class BackupTooLargeHTTPError(BaseHTTPException):
+    error_code = "backup_too_large"
+    description = "The workspace exceeds the configured backup size cap."
+    code = 409
+
+
+class RestoreInProgressHTTPError(BaseHTTPException):
+    error_code = "restore_in_progress"
+    description = "A restore is already in progress for this app and role."
+    code = 409
+
+
+class ContainerRunningHTTPError(BaseHTTPException):
+    error_code = "container_running"
+    description = "The app container must be stopped before restoring; stop it first."
+    code = 409
+
+
+class InvalidSnapshotKeyHTTPError(BaseHTTPException):
+    error_code = "invalid_snapshot_key"
+    description = "The snapshot key does not belong to this node, app, and role."
+    code = 400
+
+
+class SnapshotNotFoundHTTPError(BaseHTTPException):
+    error_code = "snapshot_not_found"
+    description = "The snapshot object does not exist in the backup bucket."
+    code = 404
+
+
+class InvalidAppBindingHTTPError(BaseHTTPException):
+    error_code = "invalid_app_binding"
+    description = "The app is not bound to this node."
+    code = 400
+
+
+class NodeBackupFailedHTTPError(BaseHTTPException):
+    error_code = "node_backup_failed"
+    description = "The node failed to complete the backup or restore request."
+    code = 502

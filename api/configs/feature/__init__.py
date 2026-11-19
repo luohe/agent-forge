@@ -1255,6 +1255,26 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Interval in minutes for retrying deleting-state Agent sessions",
         default=60,
     )
+    ENABLE_AGENT_NODE_CONFIG_PUSH_RETRY_TASK: bool = Field(
+        description="Enable scheduled retry of Agent Node self-config pushes still marked config_dirty",
+        default=True,
+    )
+    AGENT_NODE_CONFIG_PUSH_RETRY_INTERVAL_SECONDS: PositiveInt = Field(
+        description="Interval in seconds for re-pushing dirty Agent Node self-config",
+        default=30,
+    )
+    ENABLE_AGENT_APP_DELETION_RECONCILE_TASK: bool = Field(
+        description="Enable the bounded sweep that drains DELETING app runtime instances (guaranteed app-delete cleanup)",
+        default=True,
+    )
+    AGENT_APP_DELETION_RECONCILE_INTERVAL_SECONDS: PositiveInt = Field(
+        description="Interval in seconds for draining DELETING app runtime instances",
+        default=60,
+    )
+    AGENT_APP_DELETION_RECONCILE_MAX_AGE_SECONDS: PositiveInt = Field(
+        description="Max age (seconds) a DELETING instance retries node destroy before being finalized as de-facto-gone",
+        default=72 * 3600,
+    )
 
 
 class PositionConfig(BaseSettings):
@@ -1425,8 +1445,12 @@ class AgentNodeConfig(BaseSettings):
     are per-deployment and have no default.
     """
 
-    AGENT_NODE_ID: str | None = Field(
-        description="This App node's deployment-fixed id (nodes table PK); set per host",
+    AGENT_NODE_PHYSICAL_ID: str | None = Field(
+        description=(
+            "This App node host's physical (resource) identity; bootstrap-only, hostname fallback allowed. "
+            "It is NOT a business identity — the business logical node id arrives via self-config pull "
+            "after an admin binds this physical node (agent-node-logical-binding)"
+        ),
         default=None,
     )
     AGENT_NODE_INTERNAL_URL: str | None = Field(

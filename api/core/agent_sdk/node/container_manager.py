@@ -158,6 +158,12 @@ class ContainerManager:
             cached = self._refs.get(key)
             if cached is not None:
                 await self._runtime.stop(cached.ref.runtime_id)
+                return
+            # A 方案兜底: 内存 refs 漂移(重启/索引错位)时, 仍按 (app, role) label
+            # 找到并停掉真实容器——否则下线 fan-out 漏停, 恢复会被权威检查拦下。
+            indexed = await self._index.find(key, None, None)
+            if indexed is not None:
+                await self._runtime.stop(indexed.runtime_id)
 
     async def destroy(
         self,

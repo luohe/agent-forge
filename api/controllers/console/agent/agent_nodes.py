@@ -4,8 +4,10 @@ These endpoints are authenticated by the shared ``AGENT_NODE_CONTROL_TOKEN``
 Bearer token, not by console login state. They exist so the Agent Node no
 longer connects to the control-plane database:
 
-- ``POST /agent-nodes/register`` — node startup registration (ADR-1), upserts
-  the ``nodes`` row ONLINE and sweeps stale live instances in one transaction.
+- ``POST /agent-nodes/register`` — physical node startup registration
+  (agent-node-logical-binding §2): refreshes the bound logical row and sweeps
+  stale live instances; returns the self-config response. Creates nothing when
+  the physical node is unbound.
 - ``GET /agent-nodes/bindings/{instance_id}`` — runtime binding lazy-pull
   (ADR-2/ADR-4): sequential PK point queries + console-side credential decrypt,
   so the Node's model proxy never queries the DB.
@@ -29,6 +31,7 @@ from typing import Any
 
 from flask import request
 from flask_restx import Resource
+from sqlalchemy import select
 
 from configs import dify_config
 from controllers.common.schema import register_response_schema_models
@@ -43,9 +46,11 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
+from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
-from services.agent_node_registration_service import register_node
+from services.agent_node_registration_service import register_physical_node, resolve_node_binding
+from services.agent_node_self_config import build_self_config
 from services.agent_node_tool_call_service import (
     NodeToolCallError,
     execute_node_tool_call,
@@ -80,61 +85,22 @@ def node_control_token_required(view):
 class NodeRegisterPayloadValidator:
     """Minimal payload guard for the register endpoint; kept dependency-free.
 
-    Placement fields (agent-node-placement FR-2) are optional; absent means the
-    current behavior (all tenants / unlimited / no display name).
+    Registration only carries the physical identity and address
+    (agent-node-logical-binding §2); per-node business config is control-plane
+    CRUD, never node-reported.
     """
 
     @staticmethod
-    def parse(body: Any) -> tuple[str, str, str, int | None, str | None]:
+    def parse(body: Any) -> tuple[str, str]:
         if not isinstance(body, dict):
             raise ValueError("invalid_register_request")
-        node_id = body.get("node_id")
+        physical_node_id = body.get("physical_node_id")
         internal_url = body.get("internal_url")
-        if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 255:
+        if not isinstance(physical_node_id, str) or not physical_node_id.strip() or len(physical_node_id) > 255:
             raise ValueError("invalid_register_request")
         if not isinstance(internal_url, str) or not internal_url.strip() or len(internal_url) > 255:
             raise ValueError("invalid_register_request")
-        return (
-            node_id.strip(),
-            internal_url.strip(),
-            NodeRegisterPayloadValidator._parse_allowed_tenants(body.get("allowed_tenants")),
-            NodeRegisterPayloadValidator._parse_max_apps(body.get("max_apps")),
-            NodeRegisterPayloadValidator._parse_display_name(body.get("display_name")),
-        )
-
-    @staticmethod
-    def _parse_allowed_tenants(value: Any) -> str:
-        """Accept a comma-separated string or a list of tenant ids; '' = all tenants."""
-        if value is None:
-            return ""
-        if isinstance(value, str):
-            tenants = [item.strip() for item in value.split(",")]
-        elif isinstance(value, list):
-            if any(not isinstance(item, str) for item in value):
-                raise ValueError("invalid_register_request")
-            tenants = [item.strip() for item in value]
-        else:
-            raise ValueError("invalid_register_request")
-        if any(not item for item in tenants) or len(",".join(tenants)) > 1024:
-            raise ValueError("invalid_register_request")
-        return ",".join(dict.fromkeys(tenants))
-
-    @staticmethod
-    def _parse_max_apps(value: Any) -> int | None:
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise ValueError("invalid_register_request")
-        return value
-
-    @staticmethod
-    def _parse_display_name(value: Any) -> str | None:
-        if value is None:
-            return None
-        if not isinstance(value, str) or len(value) > 255:
-            raise ValueError("invalid_register_request")
-        stripped = value.strip()
-        return stripped or None
+        return (physical_node_id.strip(), internal_url.strip())
 
 
 def _generation_arg(value: Any) -> int:
@@ -455,31 +421,69 @@ class AgentNodeEmbeddingWarmupApi(Resource):
 @console_ns.route("/agent-nodes/register")
 class AgentNodeRegisterApi(Resource):
     @console_ns.doc("register_agent_node")
-    @console_ns.doc(description="Agent Node startup registration (internal, CONTROL_TOKEN Bearer)")
-    @console_ns.response(204, "Registered; stale live instances invalidated")
+    @console_ns.doc(
+        description=(
+            "Physical node registration fast-path (internal, CONTROL_TOKEN Bearer). "
+            "The register response carries the full self-config snapshot (A 方案下发); "
+            "unbound registration creates nothing."
+        )
+    )
+    @console_ns.response(200, "Binding + platform config (self-config response shape)")
     @console_ns.response(400, "Invalid register request")
     @console_ns.response(401, "Invalid control token")
     @node_control_token_required
     def post(self):
-        """Upsert the node ONLINE and mark its stale live instances UNAVAILABLE."""
+        """Register the physical node and return its binding + platform config."""
         try:
-            node_id, internal_url, allowed_tenants, max_apps, display_name = NodeRegisterPayloadValidator.parse(
-                request.get_json(silent=True)
-            )
+            physical_node_id, internal_url = NodeRegisterPayloadValidator.parse(request.get_json(silent=True))
         except ValueError as error:
             return _error_response(str(error), 400)
         with session_factory.create_session() as session:
-            register_node(
+            _, node = register_physical_node(
                 session,
-                node_id=node_id,
+                physical_node_id=physical_node_id,
                 internal_url=internal_url,
-                allowed_tenants=allowed_tenants,
-                max_apps=max_apps,
-                display_name=display_name,
                 index=RedisNodeInstanceIndex(redis_client),
             )
+            response = build_self_config(node)
             session.commit()
-        return ("", 204)
+        return (response, 200)
+
+
+@console_ns.route("/agent-nodes/backup-targets")
+class AgentNodeBackupTargetsApi(Resource):
+    @console_ns.doc("get_agent_node_backup_targets")
+    @console_ns.doc(
+        description=(
+            "Live workspace-backup targets for a physical node (internal, CONTROL_TOKEN Bearer). "
+            "The node's periodic sweep queries this once per sweep and only snapshots dirs whose "
+            "(app_id, role) is returned — deleted apps (hard-deleted, no instance row) are excluded, "
+            "so the备份 never re-snapshots orphaned leftovers."
+        )
+    )
+    @console_ns.response(200, "Live (app_id, role) backup targets")
+    @console_ns.response(400, "Invalid request")
+    @console_ns.response(401, "Invalid control token")
+    @node_control_token_required
+    def get(self):
+        """Return the live (app_id, role) set provisioned on the resolved logical node."""
+        physical_node_id = request.args.get("physical_node_id")
+        if not isinstance(physical_node_id, str) or not physical_node_id or len(physical_node_id) > 255:
+            return _error_response("invalid_backup_targets_request", 400)
+        with session_factory.create_session() as session:
+            node = resolve_node_binding(session, physical_node_id=physical_node_id)
+            if node is None:
+                return ({"items": []}, 200)
+            rows = session.scalars(
+                select(AgentAppInstance.app_id, AgentAppInstance.runtime_role).where(
+                    AgentAppInstance.node_id == node.node_id,
+                    AgentAppInstance.status != AppInstanceStatus.DELETING,
+                )
+            ).all()
+        return (
+            {"items": [{"app_id": row.app_id, "role": row.runtime_role.value} for row in rows]},
+            200,
+        )
 
 
 class AgentNodePlacementItem(ResponseModel):

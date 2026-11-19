@@ -47,6 +47,15 @@ from core.agent_sdk.application.workspace.errors import (
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError, RunnerStartingError
+from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError
+from core.agent_sdk.node.workspace_backup.restore import InvalidSnapshotKeyError, RestoreIOError
+from core.agent_sdk.node.workspace_backup.scheduler import (
+    BackupInProgressError,
+    BackupNotAvailableError,
+    RestoreInProgressError,
+    WorkspaceBackupService,
+)
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, BackupTooLargeError
 
 logger = logging.getLogger(__name__)
 
@@ -57,18 +66,30 @@ _FILE_STORE_FACTORY_KEY = web.AppKey("file_store_factory", object)
 _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
+_SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
+_SELF_CONFIG_APPLIER_KEY = web.AppKey("self_config_applier", Callable)
+_CLEANER_KEY = web.AppKey("container_cleaner", object)
+_REDIS_STATE_KEY = web.AppKey("redis_state", object)
+_WIPE_RUNNING_KEY = web.AppKey("wipe_running", dict)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
-_WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", int)
+# Stores a callable returning the current limit (agent-node-logical-binding
+# AC-3): handlers resolve it per request so config-pull updates apply without
+# rebuilding the app.
+_WORKSPACE_FILE_MAX_BYTES_KEY = web.AppKey("workspace_file_max_bytes", Callable)
 _SESSION_ACTOR_KEY = web.AppKey("session_actor", object)
 _SESSION_EVENT_RELAYS_KEY = web.AppKey("session_event_relays", object)
 _ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
 _ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
 _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 _TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
+_WORKSPACE_BACKUP_SERVICE_KEY = web.AppKey("workspace_backup_service", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
-_JSON_BODY_SIZE_MULTIPLIER = 6
-_REQUEST_BODY_MARGIN_BYTES = 64 * 1024
+# CR F3: static transport ceiling. The dynamic workspace limit lives in per-request
+# handler checks (callable getter, refreshed by config-pull) — client_max_size must
+# NOT be derived from the startup value of that limit, or increasing it later would
+# silently 413 until node restart. This ceiling only bounds raw body bytes.
+_REQUEST_BODY_HARD_LIMIT_BYTES = 256 * 1024 * 1024
 _UPLOAD_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 
 
@@ -90,6 +111,8 @@ class _ContainerManagerLike(Protocol):
         generation: int | None = None,
     ) -> str | None: ...
     async def data_path(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> str | None: ...
+    async def self_check(self, key: RuntimeInstanceKey) -> Any: ...
+    async def stop(self, key: RuntimeInstanceKey) -> None: ...
 
 
 class _RunnerProxyLike(Protocol):
@@ -198,6 +221,63 @@ def _runner_token_path(path: str) -> bool:
         or path.endswith("/internal/tool-call")
         or path.endswith("/internal/event-report")
     )
+
+
+def _is_maintenance_allowed_path(path: str) -> bool:
+    """Paths that must stay reachable while the node is offline (maintenance mode).
+
+    - ``/health``: liveness probe for the ops plane.
+    - workspace-backup: snapshot/restore are the point of taking the node offline.
+    - ``/instances/stop``: the offline fan-out's own teardown channel.
+    - ``/nodes/wipe-apps-content``: unbound-node leftover wipe (console-gated).
+    """
+    if path == "/health":
+        return True
+    if path.endswith("/instances/stop"):
+        return True
+    if path.endswith("/self-config"):
+        return True
+    if path == "/nodes/wipe-apps-content":
+        return True
+    return "/workspace-backup/" in path
+
+
+@web.middleware
+async def _require_serving_state(request: web.Request, handler):
+    """Offline-side AOP 拦截 (A 方案): the node only serves while service_state is serving.
+
+    Config-pull keeps ``self_config.service_state`` current, so a node flipped
+    offline starts refusing every user/runtime path here — with one stable code
+    (``node_maintenance``) so chat/file surfaces all show the same banner.
+    """
+    get_service_state = request.app[_SERVICE_STATE_KEY]
+    if get_service_state() != "serving" and not _is_maintenance_allowed_path(request.path):
+        raise web.HTTPConflict(text=json.dumps({"code": "node_maintenance"}), content_type="application/json")
+    return await handler(request)
+
+
+@web.middleware
+async def _normalize_oversize_body(request: web.Request, handler):
+    """Normalize transport-level 413s to the JSON error contract (CR F3).
+
+    Handlers raise ``HTTPRequestEntityTooLarge`` themselves with a JSON body
+    (``{"code": "workspace_file_too_large"}``); aiohttp's own ``client_max_size``
+    check raises the same class with a plain default body before any handler runs.
+    Normalize only the non-JSON case so the handler contract always holds.
+    """
+    try:
+        return await handler(request)
+    except web.HTTPRequestEntityTooLarge as error:
+        text = error.text or ""
+        is_json_contract = text.lstrip().startswith("{")
+        if is_json_contract:
+            raise
+        raise web.HTTPRequestEntityTooLarge(
+            max_size=_REQUEST_BODY_HARD_LIMIT_BYTES,
+            actual_size=None,
+            text=json.dumps({"code": "request_body_too_large"}),
+            content_type="application/json",
+        ) from error
 
 
 @web.middleware
@@ -318,15 +398,11 @@ def _derived_data_path(request: web.Request, key: RuntimeInstanceKey) -> str:
     ``_trusted_data_path`` containment).
     """
     if key.app_id in {"", ".", ".."} or "/" in key.app_id or "\\" in key.app_id:
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
     root = Path(os.path.realpath(request.app[_APPS_ROOT_KEY]))
     candidate = Path(os.path.realpath(root / key.role.value / key.app_id))
     if candidate != root and root not in candidate.parents:
-        raise web.HTTPBadRequest(
-            text=json.dumps({"code": "invalid_data_path"}), content_type="application/json"
-        )
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_data_path"}), content_type="application/json")
     return str(candidate)
 
 
@@ -351,6 +427,40 @@ async def _ensure(request: web.Request) -> web.Response:
     return web.json_response({"ensured": True})
 
 
+async def _self_config(request: web.Request) -> web.Response:
+    """Full self-config push (A 方案下发, 取代周期 config-pull)。
+
+    Console 在每次 self-config 变更后推完整快照; 节点原子 apply 到 holder。body:
+    ``{bound, logical_node_id, service_state, platform_config}``。
+    """
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_self_config"}), content_type="application/json")
+    request.app[_SELF_CONFIG_APPLIER_KEY](
+        bool(body.get("bound", False)),
+        body.get("logical_node_id") or None,
+        body.get("service_state") or None,
+        body.get("platform_config") or None,
+    )
+    return web.json_response({"applied": True})
+
+
+async def _instance_stop(request: web.Request) -> web.Response:
+    """Instance-level stop (A 方案下线真停): tear down the container, keep the data dirs.
+
+    Unlike ``/destroy`` (which also rmtrees ``local_data_path``), ``stop`` only
+    removes the running container so the node can flip to a truly-cold maintenance
+    state while its workspaces stay restorable/rebuildable on next ensure. Idempotent.
+    """
+    key = _key(request)
+    manager = _manager(request.app)
+    await manager.stop(key)
+    return web.json_response({"stopped": True})
+
+
 async def _destroy(request: web.Request) -> web.Response:
     key = _key(request)
     instance_id, generation, _ = await _lifecycle_body(request)
@@ -366,12 +476,115 @@ async def _destroy(request: web.Request) -> web.Response:
             text=json.dumps({"code": "runtime_identity_conflict"}), content_type="application/json"
         ) from error
     if trusted_data_path is None:
-        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+        # 容器已不在(闲置已停 / 节点重启后索引漂移), 但本节点数据目录布局是确定性的
+        # ({apps_root}/{role}/{app_id})。删除方(控制面)是权威, 兜底按推导路径 rmtree,
+        # 而不是返回 stale_runtime_instance——否则控制面会当成"已不在节点"跳过清理,
+        # 目录变成孤儿并被周期备份当成存活应用反复快照。
+        trusted_data_path = _derived_data_path(request, key)
     try:
         shutil.rmtree(trusted_data_path, ignore_errors=True)
     except Exception:
         logger.warning("Failed to remove local dir for %s/%s", key.app_id, key.role.value, exc_info=True)
     return web.json_response({"destroyed": True})
+
+
+_WIPE_ROLE_DIRS = ("preview", "published")
+
+
+def _list_app_dirs(apps_root: str) -> list[Path]:
+    """Snapshot every removable app directory under {apps_root}/{preview,published}."""
+    dirs: list[Path] = []
+    for role in _WIPE_ROLE_DIRS:
+        role_dir = Path(apps_root) / role
+        if not role_dir.is_dir():
+            continue
+        for child in role_dir.iterdir():
+            if child.is_dir() and not child.name.startswith("."):
+                dirs.append(child)
+    return dirs
+
+
+async def _run_wipe_apps_content(app: web.Application, total_dirs: list[Path]) -> None:
+    """Background wipe: stop labeled containers, rmtree each app dir one by one, and
+    mirror progress into Redis (``agent:node:wipe:{node_id}``) which the console reads
+    to gate bind / report status. Deletes the Redis marker on completion (per user's
+    choice) so bind lifts immediately; a crashed process lets the key's TTL lift it.
+    Never blocks the aiohttp loop — every rmtree runs in a worker thread.
+    """
+    redis_state = app[_REDIS_STATE_KEY]
+    node_id = app[_NODE_ID_KEY]
+    cleaner = app[_CLEANER_KEY]
+    error_code: str | None = None
+
+    async def report(removed_dirs: int, removed_containers: int) -> None:
+        if redis_state is None:
+            return
+        try:
+            await redis_state.set_node_wipe_status(
+                node_id,
+                {"removed_dirs": removed_dirs, "total_dirs": len(total_dirs), "removed_containers": removed_containers},
+            )
+        except Exception:
+            logger.warning("wipe-apps-content: status write failed", exc_info=True)
+
+    try:
+        removed_containers = 0
+        if cleaner is not None:
+            try:
+                removed_containers = len(await cleaner.remove_labelled())
+            except Exception:
+                logger.warning("wipe-apps-content: container cleanup failed", exc_info=True)
+            await report(0, removed_containers)
+        removed_dirs = 0
+        for child in total_dirs:
+            try:
+                await asyncio.to_thread(shutil.rmtree, child, True)
+            except Exception:
+                logger.warning("wipe-apps-content: rmtree failed for %s", child, exc_info=True)
+            removed_dirs += 1
+            await report(removed_dirs, removed_containers)
+    except Exception as error:  # deliberately narrow-to-keep-running semantics are via per-item try
+        error_code = f"{type(error).__name__}"
+        logger.warning("wipe-apps-content: wipe aborted: %s", error, exc_info=True)
+    finally:
+        if error_code is not None:
+            logger.warning("wipe-apps-content: wipe errored node=%s error=%s", node_id, error_code)
+        if redis_state is not None:
+            try:
+                await redis_state.clear_node_wipe_status(node_id)
+            except Exception:
+                logger.warning("wipe-apps-content: status clear failed", exc_info=True)
+        app[_WIPE_RUNNING_KEY]["running"] = False
+        app[_WIPE_RUNNING_KEY]["error"] = error_code
+        logger.info("wipe-apps-content: finished node=%s dirs=%d error=%s", node_id, len(total_dirs), error_code)
+
+
+async def _wipe_apps_content(request: web.Request) -> web.Response:
+    """Start an asynchronous wipe of ALL app content on this node.
+
+    Console-gated node-local resource cleanup for the unbound physical node pool. Cleans
+    containers + {apps_root}/{preview,published}/* in a background task; progress is
+    mirrored into Redis so the console gates bind + reports status. Returns immediately
+    (202) — never blocks on a large rmtree. Idempotent: a wipe already running 409s.
+    """
+    tracking = request.app[_WIPE_RUNNING_KEY]
+    if tracking.get("running"):
+        raise web.HTTPConflict(text=json.dumps({"code": "wipe_in_progress"}), content_type="application/json")
+    total_dirs = _list_app_dirs(request.app[_APPS_ROOT_KEY])
+    tracking["running"] = True
+    tracking["error"] = None
+    # 先把初始状态写进 Redis, 否则控制面首个 poll 会在任务真正写到之前读空竞态漏算 running 状态。
+    redis_state = request.app[_REDIS_STATE_KEY]
+    if redis_state is not None:
+        try:
+            await redis_state.set_node_wipe_status(
+                request.app[_NODE_ID_KEY],
+                {"removed_dirs": 0, "total_dirs": len(total_dirs), "removed_containers": 0},
+            )
+        except Exception:
+            logger.warning("wipe-apps-content: initial status write failed", exc_info=True)
+    tracking["task"] = asyncio.create_task(_run_wipe_apps_content(request.app, total_dirs))
+    return web.json_response({"started": True, "total_dirs": len(total_dirs)}, status=202)
 
 
 async def _recreate(request: web.Request) -> web.Response:
@@ -1307,14 +1520,14 @@ async def _workspace_entries(request: web.Request) -> web.Response:
 
 async def _workspace_file_read(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     return web.json_response(_file_json(file))
 
 
 async def _workspace_file_raw(request: web.Request) -> web.Response:
     path = _workspace_path(request.query.get("path"))
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     file = await _workspace_call(request, lambda store: store.read_file(path, max_bytes=max_bytes))
     if file.truncated:
         raise web.HTTPRequestEntityTooLarge(
@@ -1346,7 +1559,7 @@ async def _workspace_file_write(request: web.Request) -> web.Response:
     if not isinstance(content, str):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
     encoded = content.encode("utf-8")
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     if len(encoded) > max_bytes:
         raise web.HTTPRequestEntityTooLarge(
             max_size=max_bytes,
@@ -1382,7 +1595,7 @@ async def _workspace_file_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_request"}), content_type="application/json")
 
     content = bytearray()
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     while chunk := await field.read_chunk():
         content.extend(chunk)
         if len(content) > max_bytes:
@@ -1468,7 +1681,7 @@ async def _files_upload(request: web.Request) -> web.Response:
         raise web.HTTPBadRequest(text=json.dumps({"code": "no_file"}), content_type="application/json")
     filename = os.path.basename(field.filename or "file") or "file"
     content = bytearray()
-    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]
+    max_bytes = request.app[_WORKSPACE_FILE_MAX_BYTES_KEY]()
     while chunk := await field.read_chunk():
         content.extend(chunk)
         if len(content) > max_bytes:
@@ -1636,6 +1849,100 @@ async def _attachment_upload(request: web.Request) -> web.Response:
     )
 
 
+def _backup_service(request: web.Request) -> WorkspaceBackupService | None:
+    return cast(WorkspaceBackupService | None, request.app.get(_WORKSPACE_BACKUP_SERVICE_KEY))
+
+
+def _backup_unavailable_response() -> web.HTTPServiceUnavailable:
+    return web.HTTPServiceUnavailable(text=json.dumps({"code": "backup_not_enabled"}), content_type="application/json")
+
+
+async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
+    """Manual snapshot trigger (contract §2.1) — packs claude/ + workspace/ and uploads.
+
+    Shares the periodic scheduler's packing function and per-(app, role)
+    in-flight registry; retention cleanup runs after the upload and never fails
+    the response.
+    """
+    key = _key(request)
+    service = _backup_service(request)
+    if service is None or not service.is_available():
+        raise _backup_unavailable_response()
+    data_path = _derived_data_path(request, key)
+    try:
+        result = await service.snapshot(app_id=key.app_id, role=key.role.value, app_root=data_path)
+    except BackupNotAvailableError:
+        raise _backup_unavailable_response() from None
+    except BackupInProgressError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "backup_in_progress"}), content_type="application/json"
+        ) from error
+    except BackupTooLargeError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "backup_too_large"}), content_type="application/json"
+        ) from error
+    except BackupIOError as error:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
+        ) from error
+    return web.json_response(
+        {"snapshot_key": result.snapshot_key, "size_bytes": result.size_bytes, "time": result.time}
+    )
+
+
+async def _workspace_backup_restore(request: web.Request) -> web.Response:
+    """Restore one snapshot (contract §2.2) — download, extract, atomic swap.
+
+    The node is the authoritative container-state check: a non-stopped
+    container is refused before any download starts. Check order follows the
+    contract preconditions: availability, body shape, container stopped, then
+    the service's key-prefix validation and in-flight lock.
+    """
+    key = _key(request)
+    service = _backup_service(request)
+    if service is None or not service.is_available():
+        raise _backup_unavailable_response()
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    snapshot_key = body.get("snapshot_key") if isinstance(body, dict) else None
+    if not isinstance(snapshot_key, str) or not snapshot_key:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json")
+    manager = _manager(request.app)
+    status = await manager.self_check(key)
+    if status is not None and getattr(status, "running", False):
+        raise web.HTTPConflict(text=json.dumps({"code": "container_running"}), content_type="application/json")
+    data_path = _derived_data_path(request, key)
+    try:
+        await service.restore(app_id=key.app_id, role=key.role.value, app_root=data_path, snapshot_key=snapshot_key)
+    except BackupNotAvailableError:
+        raise _backup_unavailable_response() from None
+    except InvalidSnapshotKeyError as error:
+        raise web.HTTPBadRequest(
+            text=json.dumps({"code": "invalid_snapshot_key"}), content_type="application/json"
+        ) from error
+    except RestoreInProgressError as error:
+        raise web.HTTPConflict(
+            text=json.dumps({"code": "restore_in_progress"}), content_type="application/json"
+        ) from error
+    except SnapshotNotFoundError as error:
+        raise web.HTTPNotFound(
+            text=json.dumps({"code": "snapshot_not_found"}), content_type="application/json"
+        ) from error
+    except RestoreIOError as error:
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "restore_io_error"}), content_type="application/json"
+        ) from error
+    except BackupIOError as error:
+        # _require_available raises this when OSS storage construction fails; mirror
+        # the snapshot route's mapping so the client gets a JSON error, not a bare 500.
+        raise web.HTTPInternalServerError(
+            text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
+        ) from error
+    return web.json_response({"restored": True})
+
+
 def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Application], Awaitable[None]]:
     async def _on_startup(_app: web.Application) -> None:
         if cleaner is not None:
@@ -1651,28 +1958,51 @@ def create_node_app(
     runner_proxy: _RunnerProxyLike,
     file_store_factory: Callable[[RuntimeInstanceKey, str | None], Any],
     apps_root: str,
-    workspace_file_max_bytes: int = 15 * 1024 * 1024,
+    workspace_file_max_bytes: int | Callable[[], int] = 15 * 1024 * 1024,
     container_cleaner: _ContainerCleaner | None = None,
+    redis_state: Any | None = None,
     attachment_store_factory: Callable[[RuntimeInstanceKey, str, AttachmentScope], _AttachmentStoreLike] | None = None,
     attachment_state_store: object | None = None,
     control_token: str,
     runner_tokens: object,
     tool_caller: _ToolCallerLike | None = None,
+    workspace_backup_service: WorkspaceBackupService | None = None,
+    service_state: Callable[[], str | None] = lambda: "serving",
+    self_config_applier: Callable[[bool, str | None, str | None, dict | None], None] | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
-    if workspace_file_max_bytes < 1:
-        raise ValueError("workspace_file_max_bytes must be positive")
-    client_max_size = workspace_file_max_bytes * _JSON_BODY_SIZE_MULTIPLIER + _REQUEST_BODY_MARGIN_BYTES
+    # A callable is resolved per request (config-pull refreshes land without an
+    # app rebuild); a static int is wrapped into a constant getter so handlers
+    # share one read shape. Either way the AppKey always holds a callable.
+    if callable(workspace_file_max_bytes):
+        workspace_file_max_bytes_getter: Callable[[], int] = workspace_file_max_bytes
+    else:
+        if workspace_file_max_bytes < 1:
+            raise ValueError("workspace_file_max_bytes must be positive")
+        workspace_file_max_bytes_getter = lambda: workspace_file_max_bytes  # noqa: E731
+    # CR F3: static ceiling only — workspace limits are enforced per request by the
+    # handlers via the getter above (config-pull live); oversize transport bodies fall
+    # through to _normalize_oversize_body for the JSON contract.
     app = web.Application(
-        client_max_size=client_max_size,
-        middlewares=[_authenticate_control_plane, _authenticate_runner_outbound],
+        client_max_size=_REQUEST_BODY_HARD_LIMIT_BYTES,
+        middlewares=[
+            _normalize_oversize_body,
+            _authenticate_control_plane,
+            _authenticate_runner_outbound,
+            _require_serving_state,
+        ],
     )
     app[_NODE_ID_KEY] = node_id
     app[_MANAGER_KEY] = container_manager
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
-    app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes
+    app[_CLEANER_KEY] = container_cleaner
+    app[_REDIS_STATE_KEY] = redis_state
+    app[_WIPE_RUNNING_KEY] = {"running": False, "error": None, "task": None}
+    app[_SERVICE_STATE_KEY] = service_state
+    app[_SELF_CONFIG_APPLIER_KEY] = self_config_applier or (lambda *args: None)
+    app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
     if attachment_state_store is not None:
@@ -1684,11 +2014,16 @@ def create_node_app(
     app[_SESSION_EVENT_RELAYS_KEY] = {}
     if tool_caller is not None:
         app[_TOOL_CALLER_KEY] = tool_caller
+    if workspace_backup_service is not None:
+        app[_WORKSPACE_BACKUP_SERVICE_KEY] = workspace_backup_service
 
     app.router.add_get("/health", _health)
     prefix = "/nodes/apps/{app_id}/roles/{runtime_role}"
     app.router.add_post(f"{prefix}/ensure", _ensure)
+    app.router.add_post(f"{prefix}/instances/stop", _instance_stop)
     app.router.add_post(f"{prefix}/destroy", _destroy)
+    app.router.add_post("/nodes/self-config", _self_config)
+    app.router.add_post("/nodes/wipe-apps-content", _wipe_apps_content)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)
@@ -1724,6 +2059,8 @@ def create_node_app(
     app.router.add_delete(f"{prefix}/workspace/directory", _workspace_directory_delete)
     app.router.add_post(f"{prefix}/workspace/rename", _workspace_rename)
     app.router.add_post(f"{prefix}/workspace/move", _workspace_move)
+    app.router.add_post(f"{prefix}/workspace-backup/snapshot", _workspace_backup_snapshot)
+    app.router.add_post(f"{prefix}/workspace-backup/restore", _workspace_backup_restore)
 
     app.on_startup.append(_make_startup_cleanup(container_cleaner))
     return app

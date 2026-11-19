@@ -158,13 +158,21 @@ class LiteLLMMessagesAdapter:
     def __init__(
         self,
         *,
-        first_response_timeout_seconds: float = 30.0,
+        first_response_timeout_seconds: float | Callable[[], float] = 30.0,
         call: Callable[..., Awaitable[Any]] | None = None,
         http_handler: LiteLLMHTTPHandler | None = None,
     ) -> None:
+        # ``first_response_timeout_seconds`` also accepts a provider callable
+        # (agent-node-logical-binding AC-3): it is resolved per request so a
+        # config-pull refresh of the platform config applies without rebuilding
+        # the adapter.
         self._first_response_timeout_seconds = first_response_timeout_seconds
         self._call = call
         self._http_handler = http_handler
+
+    def _first_response_timeout(self) -> float:
+        timeout = self._first_response_timeout_seconds
+        return timeout() if callable(timeout) else timeout
 
     def _bind_outbound_client(self, kwargs: dict[str, Any], *, provider: str) -> None:
         """Give LiteLLM the SSRF client in the shape each provider accepts.
@@ -214,7 +222,7 @@ class LiteLLMMessagesAdapter:
             litellm.use_chat_completions_url_for_anthropic_messages = True
             call = litellm.anthropic_messages
         try:
-            value = await asyncio.wait_for(call(**kwargs), timeout=self._first_response_timeout_seconds)
+            value = await asyncio.wait_for(call(**kwargs), timeout=self._first_response_timeout())
         except asyncio.CancelledError:
             raise
         except Exception as error:

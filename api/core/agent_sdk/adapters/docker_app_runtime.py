@@ -28,6 +28,7 @@ Container spec (Global Constraints, hardening):
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Mapping
 from secrets import token_urlsafe
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -113,15 +114,20 @@ class DockerAppRuntime:
         node_callback_url: str | None = None,
         runner_network: str | None = None,
         model_proxy_placeholder_auth: str = "agentforge-node-proxy",
-        node_id: str | None = None,
+        node_id: str | Callable[[], str | None] | None = None,
         identity_forget: Any | None = None,
         runner_tokens: RunnerTokenStore | None = None,
+        platform_config_provider: Callable[[], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self.client = client
         self._image = image
         self._legacy_runner_token = runner_token
         self._runner_tokens = runner_tokens or RunnerTokenStore()
         self._default_layer_size = default_layer_size
+        # node_id / platform_config 支持「使用时读」注入（agent-node-logical-binding
+        # infra TRD §4/§5）：callable 取自持有器 effective_node_id / platform_config，
+        # 绑定切换与 config-pull 刷新无需重建 runtime 即生效。静态 str / None 行为不变。
+        self._platform_config_provider = platform_config_provider
         # storage-opt size 是否可用:None = 未探测。首次组 spec 时按 docker info
         # 判定(Driver/Backing Filesystem,vfs 与 overlay 底直接排除),create 盲重试
         # 兜底剩余组合(overlay2+xfs 未挂 pquota 等 info 看不出的场景)。
@@ -136,6 +142,27 @@ class DockerAppRuntime:
         self._model_proxy_default_model = model_proxy_default_model
         self._node_id = node_id
         self._identity_forget = identity_forget
+
+    def _current_node_id(self) -> str | None:
+        node_id = self._node_id
+        return node_id() if callable(node_id) else node_id
+
+    def _platform_value(self, key: str) -> Any:
+        """Read one platform-level config value; ``None`` = fall back to env defaults."""
+        if self._platform_config_provider is None:
+            return None
+        config = self._platform_config_provider()
+        if not config:
+            return None
+        return config.get(key)
+
+    def _current_layer_size(self) -> str:
+        layer_size = self._platform_value("app_default_layer_size")
+        # 显式空串保留「显式关闭 storage-opt」语义；只有缺值才回退 env 默认。
+        return self._default_layer_size if layer_size is None else layer_size
+
+    def _current_logical_model(self) -> str:
+        return self._platform_value("model_proxy_logical_model") or self._model_proxy_default_model
 
     async def ensure_instance(
         self,
@@ -171,11 +198,13 @@ class DockerAppRuntime:
         self.client.containers.get(runtime_id).start()
 
     async def stop(self, runtime_id: str) -> None:
-        self.client.containers.get(runtime_id).stop()
+        # 快速停: 直接 SIGKILL, 不等 docker stop 的 10s grace —— 下线/维护目标是让节点立刻冷下来,
+        # 本机停容器已经是冷停, 不需要 docker stop 那几次额外优雅多空格。
+        self.client.containers.get(runtime_id).kill()
 
     async def destroy(self, runtime_id: str) -> None:
         container = self.client.containers.get(runtime_id)
-        identity = _container_identity(container, self._node_id)
+        identity = _container_identity(container, self._current_node_id())
         container.remove(force=True)
         if identity is not None:
             self._runner_tokens.revoke(identity)
@@ -257,8 +286,9 @@ class DockerAppRuntime:
             spec["network"] = self._runner_network
         # storage_opt.size 只有部分 driver 支持;空值 = 显式关闭;探测到不支持的
         # driver(vfs / overlay 底)后进程内不再携带
-        if self._default_layer_size and self._storage_opt_supported():
-            spec["storage_opt"] = {"size": self._default_layer_size}
+        layer_size = self._current_layer_size()
+        if layer_size and self._storage_opt_supported():
+            spec["storage_opt"] = {"size": layer_size}
         return spec
 
     # -- capability probe -----------------------------------------------------
@@ -367,7 +397,7 @@ class DockerAppRuntime:
             {
                 "ANTHROPIC_BASE_URL": self._model_proxy_url,
                 "ANTHROPIC_AUTH_TOKEN": self._model_proxy_placeholder_auth,
-                "ANTHROPIC_MODEL": self._model_proxy_default_model,
+                "ANTHROPIC_MODEL": self._current_logical_model(),
             }
         )
         forbidden = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"}
@@ -562,7 +592,9 @@ class DockerContainerCleaner:
     containers are, so a restart rebuilds cleanly without orphaned containers.
     """
 
-    def __init__(self, client: Any, identity_forget: Any | None = None, node_id: str | None = None) -> None:
+    def __init__(
+        self, client: Any, identity_forget: Any | None = None, node_id: str | Callable[[], str | None] | None = None
+    ) -> None:
         self._client = client
         self._identity_forget = identity_forget
         self._node_id = node_id
@@ -574,9 +606,10 @@ class DockerContainerCleaner:
 
     def _remove_labelled_blocking(self) -> list[str]:
         removed: list[str] = []
+        node_id = self._node_id() if callable(self._node_id) else self._node_id
         for container in self._client.containers.list(all=True, filters={"label": _APP_LABEL}):
             raw_app_id = (container.labels or {}).get(_APP_LABEL, container.id)
-            identity = _container_identity(container, self._node_id)
+            identity = _container_identity(container, node_id)
             container.remove(force=True)
             if identity is not None and self._identity_forget is not None:
                 self._identity_forget(identity)

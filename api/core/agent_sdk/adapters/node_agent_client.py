@@ -144,6 +144,22 @@ class NodeAgentClient:
             {"instance_id": instance_id, "generation": generation},
         )
 
+    def stop_instance(self, key: RuntimeInstanceKey) -> dict[str, Any]:
+        """Instance-level stop (A 方案): kill the running container, keep the data dirs."""
+        return self._transport.post(self._url(key, "/instances/stop"), {})
+
+    def set_self_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Push the full self-config snapshot (A 方案下发, 取代周期 config-pull)。"""
+        return self._transport.post(f"{self._base}/nodes/self-config", payload)
+
+    def wipe_apps_content(self) -> dict[str, Any]:
+        """Wipe ALL app content on the node (containers + {apps_root}/{role}/* dirs).
+
+        Console-gated node-local resource cleanup for unbound physical nodes; never
+        touches the control-plane DB. Returns the node's removed-counts payload.
+        """
+        return self._transport.post(f"{self._base}/nodes/wipe-apps-content", {})
+
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, "/recreate"),

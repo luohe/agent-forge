@@ -980,6 +980,8 @@ class AppService:
         Delete app
         :param app: App instance
         """
+        from services.agent_app_deletion_cleanup import mark_app_instances_deleting
+
         app_was_deleted.send(app)
 
         backing_agent = self._get_backing_agent_for_update(app, session=session)
@@ -991,6 +993,11 @@ class AppService:
             backing_agent.archived_at = now
             backing_agent.updated_by = account_id
             backing_agent.updated_at = now
+
+        # 方案甲「保障删除完成」: 在此事务内把该 app 的运行时实例标 DELETING(持久意图)。
+        # 纯 DB 操作, 不阻塞网络/大目录 rmtree; 节点侧 destroy + 备份清理由有界兜底
+        # sweep (reconcile_deleting_app_instances) 保证排空, 而非现在这种重试几轮就放弃。
+        mark_app_instances_deleting(app.id, session=session)
 
         session.delete(app)
         session.commit()

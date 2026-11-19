@@ -42,6 +42,8 @@ from . import (
 
 # Import agent preview session controllers
 from .agent import agent_nodes as agent_nodes_internal
+from .agent import app_availability as agent_app_availability
+from .agent import node_management as agent_node_management
 from .agent import preview_session_management as agent_preview_session_management
 from .agent import preview_sessions as agent_preview_sessions
 from .agent import preview_workspace as agent_preview_workspace
@@ -113,6 +115,8 @@ api.add_namespace(console_ns)
 __all__ = [
     "account",
     "activate",
+    "agent_app_availability",
+    "agent_node_management",
     "agent_nodes_internal",
     "agent_preview_session_management",
     "agent_preview_sessions",

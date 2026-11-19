@@ -29,6 +29,7 @@ class FakeContainerManager:
         self.ensured_env: list[dict | None] = []
         self.destroyed: list[tuple[RuntimeInstanceKey, str | None, int | None]] = []
         self.bindings: dict[RuntimeInstanceKey, tuple[str, int, str]] = {}
+        self.stopped_keys: list[RuntimeInstanceKey] = []
         self._order_log = order_log
 
     async def ensure(self, key, instance_id, node_id, data_path, generation, runtime_env=None):
@@ -47,7 +48,6 @@ class FakeContainerManager:
         return _Ref()
 
     async def destroy(self, key, *, instance_id=None, generation=None):
-        from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 
         binding = self.bindings.get(key)
         if binding is None or binding[:2] != (instance_id, generation):
@@ -63,6 +63,9 @@ class FakeContainerManager:
         if binding is None or binding[:2] != (instance_id, generation):
             return None
         return binding[2]
+
+    async def stop(self, key):
+        self.stopped_keys.append(key)
 
 
 class _FakeEventStream:
@@ -229,6 +232,8 @@ def _make_app(
     workspace_file_max_bytes=15 * 1024 * 1024,
     runner_tokens=None,
     tool_caller=None,
+    service_state=None,
+    self_config_applier=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -253,6 +258,8 @@ def _make_app(
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
         tool_caller=tool_caller,
+        **({"service_state": service_state} if service_state is not None else {}),
+        **({"self_config_applier": self_config_applier} if self_config_applier is not None else {}),
     )
     return app, manager, proxy
 
@@ -965,7 +972,133 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
     asyncio.run(run())
 
 
-# --- sessions SSE pass-through -----------------------------------------------
+def test_destroy_rmtrees_derived_dir_when_container_absent(tmp_path) -> None:
+    # 容器已不在(闲置已停/节点重启索引漂移, manager.destroy 返回 None)但盘上留有
+    # 目录时: /destroy 兜底按 {apps_root}/{role}/{app_id} 推导路径 rmtree, 不留孤儿。
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        # 不 _bind: 容器层无 ref/index, manager.destroy 返回 None(旧行为是 409 且不删目录)。
+        app_dir = tmp_path / "preview" / "orphan-app"
+        (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
+        (app_dir / "workspace" / "f.txt").write_text("data")
+
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/orphan-app/roles/preview/destroy",
+                json={"instance_id": "instance-1", "generation": 3},
+            )
+            assert r.status == 200
+            assert await r.json() == {"destroyed": True}
+            assert not app_dir.exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_wipe_apps_content_async_removes_all_app_dirs(tmp_path) -> None:
+    """异步清空(202 + 后台任务): 完成时目录全部删除, 隐藏/文件保留, running 清空。"""
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    cleaner = FakeContainerCleaner(labelled=["a", "b"])
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=cleaner)
+        (tmp_path / "preview" / "app-1").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "app-2").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "published" / "app-3").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / ".hidden").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "note.txt").write_text("skip")
+
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/wipe-apps-content")
+            assert r.status == 202
+            body = await r.json()
+            assert body == {"started": True, "total_dirs": 3}
+            await app[_WIPE_RUNNING_KEY]["task"]
+            assert app[_WIPE_RUNNING_KEY]["running"] is False
+            assert app[_WIPE_RUNNING_KEY]["error"] is None
+            assert cleaner.removed == ["a", "b"]
+            assert not (tmp_path / "preview" / "app-1").exists()
+            assert not (tmp_path / "preview" / "app-2").exists()
+            assert not (tmp_path / "published" / "app-3").exists()
+            assert (tmp_path / "preview" / ".hidden").exists()
+            assert (tmp_path / "preview" / "note.txt").exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_wipe_apps_content_duplicate_returns_409(tmp_path) -> None:
+    """重复触发已在清空时返回 409 wipe_in_progress。"""
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    class SlowCleaner:
+        async def remove_labelled(self):
+            await asyncio.sleep(0.2)
+            return []
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=SlowCleaner())
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r1 = await client.post("/nodes/wipe-apps-content")
+            assert r1.status == 202
+            r2 = await client.post("/nodes/wipe-apps-content")
+            assert r2.status == 409
+            assert (await r2.json())["code"] == "wipe_in_progress"
+            await app[_WIPE_RUNNING_KEY]["task"]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_wipe_apps_content_allowed_when_offline_service_state(tmp_path) -> None:
+    """未绑定/下线节点(service_state=None/offline)也能走 wipe 路径(allowlist 已放行)。"""
+
+    async def run() -> None:
+        app, _manager, _ = _make_app(tmp_path, cleaner=FakeContainerCleaner(labelled=[]), service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post("/nodes/wipe-apps-content")
+            assert r.status == 202
+            await _wait_task(app)
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+async def _wait_task(app) -> None:
+    from core.agent_sdk.node.http_surface import _WIPE_RUNNING_KEY
+
+    task = app[_WIPE_RUNNING_KEY]["task"]
+    if task is not None:
+        await task
 
 
 def test_messages_rejects_missing_runtime_identity(tmp_path) -> None:
@@ -1722,6 +1855,147 @@ def test_workspace_upload_enforces_size_and_runtime_fence(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_workspace_max_bytes_callable_limit_resolves_per_request(tmp_path) -> None:
+    """Callable max-bytes: every read point resolves at request time (AC-3).
+
+    A platform-config refresh (config-pull) updates the callable's value and all
+    five limit read points — file metadata, raw download, JSON write, workspace
+    upload, /files upload — enforce the new limit without rebuilding the app.
+    """
+    limit = 8
+
+    async def run() -> None:
+        nonlocal limit
+        (tmp_path / "preview" / "app-1" / "workspace").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "preview" / "app-1" / "workspace" / "big.txt").write_bytes(b"x" * 10)
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=lambda: limit)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            # 低限额（8 字节）：五个读点全部拒绝/降级
+            write = await client.put(f"{base}/file?{identity}", json={"path": "small.txt", "content": "a" * 10})
+            assert write.status == 413
+
+            metadata = await client.get(f"{base}/file?{identity}&path=big.txt")
+            assert (await metadata.json())["editable"] is False
+
+            raw = await client.get(f"{base}/raw?{identity}&path=big.txt")
+            assert raw.status == 413
+
+            form = FormData()
+            form.add_field("file", b"x" * 10, filename="up.txt", content_type="text/plain")
+            upload = await client.post(f"{base}/upload?{identity}&path=up.txt", data=form)
+            assert upload.status == 413
+
+            files_form = FormData()
+            files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
+            files_upload = await client.post(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form)
+            assert files_upload.status == 413
+
+            limit = 32  # config-pull 更新平台配置：不重建 app，provider 即返回新值
+
+            write = await client.put(f"{base}/file?{identity}", json={"path": "small.txt", "content": "a" * 10})
+            assert write.status == 200
+
+            metadata = await client.get(f"{base}/file?{identity}&path=big.txt")
+            assert (await metadata.json())["editable"] is True
+
+            raw = await client.get(f"{base}/raw?{identity}&path=big.txt")
+            assert raw.status == 200
+            assert len(await raw.read()) == 10
+
+            form = FormData()
+            form.add_field("file", b"x" * 10, filename="up.txt", content_type="text/plain")
+            upload = await client.post(f"{base}/upload?{identity}&path=up.txt", data=form)
+            assert upload.status == 200
+
+            files_form = FormData()
+            files_form.add_field("file", b"x" * 10, filename="f.txt", content_type="text/plain")
+            files_upload = await client.post(f"/nodes/apps/app-1/roles/preview/files?{_file_query()}", data=files_form)
+            assert files_upload.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_workspace_limit_increase_not_413_at_transport(tmp_path) -> None:
+    """CR F3: a config-pull increase must not be 413'd by the transport layer.
+
+    The dynamic workspace limit starts low (16 bytes), then a platform-config
+    refresh raises it to 128KB without rebuilding the app; a 100KB body must be
+    accepted by the handler. (Under the old code the app was built with
+    client_max_size = 16*6+64KB ≈ 65KB, so the raised limit could never apply —
+    the transport 413'd first with a non-JSON body.)
+    """
+    limit = 16
+
+    async def run() -> None:
+        nonlocal limit
+        app, manager, _ = _make_app(tmp_path, workspace_file_max_bytes=lambda: limit)
+        _bind(manager, tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        base = "/nodes/apps/app-1/roles/preview/workspace"
+        identity = "instance_id=instance-1&generation=3"
+        try:
+            form = FormData()
+            form.add_field("file", b"x" * 20, filename="small.bin", content_type="application/octet-stream")
+            rejected = await client.post(f"{base}/upload?{identity}&path=small.bin", data=form)
+            assert rejected.status == 413
+            assert await rejected.json() == {"code": "workspace_file_too_large"}
+
+            limit = 128 * 1024  # config-pull raises the workspace limit (no app rebuild)
+
+            big = FormData()
+            big.add_field("file", b"x" * (100 * 1024), filename="large.bin", content_type="application/octet-stream")
+            accepted = await client.post(f"{base}/upload?{identity}&path=large.bin", data=big)
+            assert accepted.status == 200
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_transport_oversize_returns_json_contract(tmp_path) -> None:
+    """CR F3: a body above the transport ceiling must still answer the JSON error
+    contract, not aiohttp's default plain 413."""
+
+    async def run() -> None:
+        # Posting a real >256MB body is infeasible in a unit test; exercise the
+        # normalization middleware directly with a non-JSON 413.
+        from aiohttp import web
+
+        async def _boom(_request: web.Request) -> web.Response:
+            raise web.HTTPRequestEntityTooLarge(max_size=256, actual_size=512)
+
+        normalize_app = web.Application(
+            middlewares=[http_surface._normalize_oversize_body],
+        )
+        normalize_app.router.add_post("/x", _boom)
+        client = TestClient(TestServer(normalize_app), loop=asyncio.get_running_loop())
+        await client.start_server()
+        try:
+            response = await client.post("/x", data=b"y" * 1024)
+            assert response.status == 413
+            assert await response.json() == {"code": "request_body_too_large"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_workspace_routes_require_runtime_identity(tmp_path) -> None:
     async def run() -> None:
         app, manager, _ = _make_app(tmp_path)
@@ -2073,9 +2347,7 @@ def test_run_status_returns_empty_when_runner_starting(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
-            )
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]})
             assert r.status == 200
             assert await r.json() == {}
         finally:
@@ -2106,9 +2378,7 @@ def test_run_status_returns_empty_when_runner_lacks_endpoint(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]}
-            )
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/run-status", json={"session_ids": ["s1"]})
             assert r.status == 200
             assert await r.json() == {}
         finally:
@@ -2414,14 +2684,14 @@ def test_entrypoint_requires_independent_node_control_token(monkeypatch) -> None
         agent_node.build_node_app(runner_token="runner-secret")
 
 
-def test_entrypoint_requires_node_id(monkeypatch) -> None:
+def test_entrypoint_requires_physical_node_id(monkeypatch) -> None:
     import pytest
 
     from entrypoints import agent_node
 
-    monkeypatch.delenv("AGENT_NODE_ID", raising=False)
-    monkeypatch.setattr("configs.dify_config.AGENT_NODE_ID", None, raising=False)
-    with pytest.raises(SystemExit):
+    monkeypatch.delenv("AGENT_NODE_PHYSICAL_ID", raising=False)
+    monkeypatch.setattr("configs.dify_config.AGENT_NODE_PHYSICAL_ID", None, raising=False)
+    with pytest.raises(SystemExit, match="AGENT_NODE_PHYSICAL_ID"):
         agent_node.build_node_app(runner_token="tok", control_token="control-secret")
 
 
@@ -2432,7 +2702,7 @@ def test_entrypoint_requires_internal_url(monkeypatch) -> None:
 
     from entrypoints import agent_node
 
-    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.setenv("AGENT_NODE_PHYSICAL_ID", "node-a")
     monkeypatch.delenv("AGENT_NODE_INTERNAL_URL", raising=False)
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_INTERNAL_URL", None, raising=False)
     with pytest.raises(SystemExit):
@@ -2446,7 +2716,7 @@ def test_entrypoint_requires_control_plane_url(monkeypatch) -> None:
 
     from entrypoints import agent_node
 
-    monkeypatch.setenv("AGENT_NODE_ID", "node-a")
+    monkeypatch.setenv("AGENT_NODE_PHYSICAL_ID", "node-a")
     monkeypatch.setenv("AGENT_NODE_INTERNAL_URL", "http://10.0.0.1:8100")
     monkeypatch.setattr("configs.dify_config.AGENT_NODE_CONTROL_PLANE_URL", "", raising=False)
     with pytest.raises(SystemExit):
@@ -2810,9 +3080,7 @@ def test_event_report_relays_envelope_and_strips_runner_identity(tmp_path) -> No
 def test_event_report_coerces_empty_string_tenant_to_none(tmp_path) -> None:
     caller = FakeToolCaller(body={"completed": True})
 
-    status, body = _event_report_scenario(
-        tmp_path, caller, {**_EVENT_REPORT_BODY, "tenant_id": ""}
-    )
+    status, body = _event_report_scenario(tmp_path, caller, {**_EVENT_REPORT_BODY, "tenant_id": ""})
 
     assert status == 200
     (payload,) = caller.event_reports
@@ -2972,3 +3240,163 @@ def test_event_report_relays_without_title_when_title_read_fails(tmp_path) -> No
     assert body == {"completed": True}
     (payload,) = caller.event_reports
     assert "auto_title" not in payload
+
+
+# ─────────────── A 方案: service_state 横切中间件 + 实例级 stop ───────────────
+
+
+def test_offline_middleware_blocks_user_and_runtime_paths(tmp_path) -> None:
+    """Offline 时: 用户/运行面路径一律 409 node_maintenance; allowlist 全部放行。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            # 横切一: 用户数据面(文件)
+            upload = FormData()
+            upload.add_field("file", b"x", filename="a.txt")
+            resp_file = await client.post(
+                "/nodes/apps/app-1/roles/preview/files?instance_id=instance-1&generation=3", data=upload
+            )
+            assert resp_file.status == 409
+            assert (await resp_file.json()) == {"code": "node_maintenance"}
+
+            # ensure 不重建
+            resp_ensure = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 1},
+            )
+            assert resp_ensure.status == 409
+            assert (await resp_ensure.json()) == {"code": "node_maintenance"}
+
+            # allowlist: health 放行
+            assert (await client.get("/health")).status == 200
+            # allowlist: workspace-backup 管理面放行(无备份 service → 503, 但绝不是 node_maintenance)
+            resp_backup = await client.post("/nodes/apps/app-1/roles/preview/workspace-backup/snapshot", json={})
+            assert resp_backup.status != 409 or (await resp_backup.json())["code"] != "node_maintenance"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_offline_middleware_allows_instances_stop(tmp_path) -> None:
+    """下线自己的 fan-out 通道 /instances/stop 必须放行。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "offline")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post("/nodes/apps/app-1/roles/preview/instances/stop", json={})
+            assert response.status == 200
+            assert await response.json() == {"stopped": True}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_instance_stop_endpoint_calls_manager_stop(tmp_path) -> None:
+    """实例级 stop 直通 ContainerManager.stop(幂等, 不删目录)。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            key = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
+            response = await client.post("/nodes/apps/app-1/roles/preview/instances/stop", json={})
+            assert response.status == 200
+            assert manager.stopped_keys == [key]
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_serving_state_allows_runtime_paths(tmp_path) -> None:
+    """serving 时横切不拦截(发文 lifecycle 业务校验)。"""
+
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path, service_state=lambda: "serving")
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "instance-1", "generation": 1},
+            )
+            # ensure 应 200(manager 记录)或 409(身份), 绝不是 409 node_maintenance
+            assert (await response.json()).get("code") != "node_maintenance"
+            assert manager.ensured
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_self_config_push_gates_runtime_immediately(tmp_path) -> None:
+    """A 方案拦先于停: Console 同步推 offline 后, /ensure 立刻被中间件拦死。"""
+
+    async def run() -> None:
+        cell = {"state": "serving"}
+        app, manager, _ = _make_app(
+            tmp_path,
+            service_state=lambda: cell["state"],
+            self_config_applier=lambda bound, logical_id, ss, pc: cell.__setitem__("state", ss),
+        )
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            ensure = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "i", "generation": 1},
+            )
+            assert (await ensure.json()).get("code") != "node_maintenance"
+
+            off = await client.post(
+                "/nodes/self-config",
+                json={"bound": True, "logical_node_id": "logical-a", "service_state": "offline", "platform_config": {}},
+            )
+            assert off.status == 200
+            assert await off.json() == {"applied": True}
+
+            blocked = await client.post(
+                "/nodes/apps/app-1/roles/preview/ensure",
+                json={"instance_id": "i", "generation": 1},
+            )
+            assert blocked.status == 409
+            assert await blocked.json() == {"code": "node_maintenance"}
+
+            on = await client.post(
+                "/nodes/self-config",
+                json={"bound": True, "logical_node_id": "logical-a", "service_state": "serving", "platform_config": {}},
+            )
+            assert on.status == 200
+            assert await on.json() == {"applied": True}
+        finally:
+            await client.close()
+
+    asyncio.run(run())

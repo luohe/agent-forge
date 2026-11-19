@@ -136,6 +136,124 @@ def _runtime(**overrides) -> DockerAppRuntime:
     return rt
 
 
+class _SelfConfigStub:
+    """Duck-typed NodeSelfConfig stand-in (logical-binding infra TRD §2 seam).
+
+    The runtime adapters never import the holder type; agent_node.py injects
+    lambdas over it, so the contract under test is ``effective_node_id`` /
+    ``platform_config`` attribute reads at use time.
+    """
+
+    def __init__(self, physical_node_id: str = "phys-1") -> None:
+        self.physical_node_id = physical_node_id
+        self.internal_url = "http://phys:8100"
+        self.bound = False
+        self.logical_node_id: str | None = None
+        self.service_state: str | None = None
+        self.platform_config: dict | None = None
+
+    @property
+    def effective_node_id(self) -> str:
+        return self.logical_node_id if self.bound and self.logical_node_id else self.physical_node_id
+
+    def bind(self, logical_node_id: str, platform_config: dict | None = None) -> None:
+        self.bound = True
+        self.logical_node_id = logical_node_id
+        self.service_state = "serving"
+        self.platform_config = platform_config
+
+
+def test_destroy_stamps_identity_with_current_effective_node_id(tmp_path) -> None:
+    # 绑定切换后 destroy 的 identity_forget 必须用当前 effective id（逻辑 id），
+    # 否则模型代理缓存残留旧物理 id（infra TRD §4 有效身份贯穿）。
+    async def run() -> None:
+        holder = _SelfConfigStub()
+        forgotten = []
+        rt = _runtime(node_id=lambda: holder.effective_node_id, identity_forget=forgotten.append)
+        ref = await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 3)
+        holder.bind("logical-a")
+        await rt.destroy(ref.runtime_id)
+        assert [identity.node_id for identity in forgotten] == ["logical-a"]
+
+    asyncio.run(run())
+
+
+def test_container_cleaner_stamps_identity_with_current_effective_node_id() -> None:
+    async def run() -> None:
+        from core.agent_sdk.adapters.docker_app_runtime import DockerContainerCleaner
+
+        holder = _SelfConfigStub()
+        holder.bind("logical-a")
+        forgotten = []
+        containers = [_LabelledContainer("cid-1", "app-1")]
+        cleaner = DockerContainerCleaner(
+            _ClientWithContainers(containers),
+            identity_forget=forgotten.append,
+            node_id=lambda: holder.effective_node_id,
+        )
+        await cleaner.remove_labelled()
+        assert [identity.node_id for identity in forgotten] == ["logical-a"]
+
+    asyncio.run(run())
+
+
+def test_container_spec_reads_layer_size_and_logical_model_from_platform_config(tmp_path) -> None:
+    # 平台级 ② 项（可写层上限 / 逻辑模型名）从持有器 platform_config 请求时读：
+    # config-pull 刷新后新容器直接用新值（AC-3，infra TRD §5）。
+    async def run() -> None:
+        holder = _SelfConfigStub()
+        holder.bind(
+            "logical-a",
+            {"app_default_layer_size": "4G", "model_proxy_logical_model": "logical-model-v2"},
+        )
+        rt = _runtime(
+            model_proxy_default_model="env-fallback-model",
+            platform_config_provider=lambda: holder.platform_config,
+        )
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        spec = rt.client.containers.created_spec
+        assert spec["storage_opt"]["size"] == "4G"
+        assert spec["environment"]["ANTHROPIC_MODEL"] == "logical-model-v2"
+
+        holder.platform_config = {
+            "app_default_layer_size": "8G",
+            "model_proxy_logical_model": "logical-model-v3",
+        }
+        await rt.ensure_instance(_key(), "instance-2", "node-a", str(tmp_path / "app-2"), 2)
+        spec = rt.client.containers.created_spec
+        assert spec["storage_opt"]["size"] == "8G"
+        assert spec["environment"]["ANTHROPIC_MODEL"] == "logical-model-v3"
+
+    asyncio.run(run())
+
+
+def test_container_spec_falls_back_to_env_defaults_without_platform_config(tmp_path) -> None:
+    async def run() -> None:
+        holder = _SelfConfigStub()  # unbound: platform_config is None
+        rt = _runtime(
+            model_proxy_default_model="env-model",
+            default_layer_size="3G",
+            platform_config_provider=lambda: holder.platform_config,
+        )
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        spec = rt.client.containers.created_spec
+        assert spec["storage_opt"]["size"] == "3G"
+        assert spec["environment"]["ANTHROPIC_MODEL"] == "env-model"
+
+    asyncio.run(run())
+
+
+def test_platform_config_empty_layer_size_is_explicit_off(tmp_path) -> None:
+    async def run() -> None:
+        holder = _SelfConfigStub()
+        holder.bind("logical-a", {"app_default_layer_size": ""})
+        rt = _runtime(default_layer_size="3G", platform_config_provider=lambda: holder.platform_config)
+        await rt.ensure_instance(_key(), "instance-1", "node-a", str(tmp_path / "app-1"), 1)
+        assert "storage_opt" not in rt.client.containers.created_spec
+
+    asyncio.run(run())
+
+
 def test_runner_tokens_are_scoped_to_role_instance_and_generation_and_revocable() -> None:
     store = RunnerTokenStore()
     preview = _key(RuntimeRole.PREVIEW)

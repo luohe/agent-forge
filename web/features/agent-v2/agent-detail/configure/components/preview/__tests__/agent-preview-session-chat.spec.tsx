@@ -42,6 +42,11 @@ vi.mock('../hooks/use-agent-session', () => ({
   useAgentSession: () => sessionState.current,
 }))
 
+// availability 探测走真实 fetch + react-query; 本文件关注面板装配, 一律返回可用。
+vi.mock('../use-runtime-availability', () => ({
+  useRuntimeAvailability: () => ({ data: { available: true, reason: null } }),
+}))
+
 // The session sidebar is exercised in its own concerns; here we only assert the
 // panel mounts it and forwards selection to onSessionIdChange (plus the catalog
 // revision it is given).

@@ -19,6 +19,7 @@ export type MainNavRouteConfig = {
 export type MainNavRouteVisibilityOptions = {
   canUseAppDeploy: boolean
   isCurrentWorkspaceDatasetOperator: boolean
+  isCurrentWorkspaceOwner: boolean
   marketplaceEnabled: boolean
 }
 
@@ -29,6 +30,8 @@ export type DetailSidebarVisibilityOptions = Pick<
 
 const VISIBLE_TO_ALL: MainNavRouteVisibility = () => true
 const CAN_USE_APP_DEPLOY: MainNavRouteVisibility = (options) => options.canUseAppDeploy
+// 节点管理面仅系统管理员可见（后端 workspace_owner_required，交互 §6）
+const WORKSPACE_OWNER_ONLY: MainNavRouteVisibility = (options) => options.isCurrentWorkspaceOwner
 
 function isPathUnderRoute(pathname: string, route: string) {
   return pathname === route || pathname.startsWith(`${route}/`)
@@ -90,6 +93,15 @@ export const MAIN_NAV_ROUTES = [
     icon: 'i-ri-rocket-line',
     activeIcon: 'i-ri-rocket-fill',
     visibility: CAN_USE_APP_DEPLOY,
+  },
+  {
+    key: 'agentNodes',
+    href: '/agent-nodes',
+    labelKey: 'mainNav.agentNodes',
+    active: (path: string) => isPathUnderRoute(path, '/agent-nodes'),
+    icon: 'i-ri-server-line',
+    activeIcon: 'i-ri-server-fill',
+    visibility: WORKSPACE_OWNER_ONLY,
   },
 ] as const satisfies readonly MainNavRouteConfig[]
 

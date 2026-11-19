@@ -264,6 +264,20 @@ def init_app(app: DifyApp) -> Celery:
             "schedule": timedelta(minutes=dify_config.AGENT_SESSION_DELETING_RETRY_INTERVAL_MINUTES),
         }
 
+    if dify_config.ENABLE_AGENT_NODE_CONFIG_PUSH_RETRY_TASK:
+        imports.append("schedule.agent_node_config_push_task")
+        beat_schedule["agent_node_config_push_retry"] = {
+            "task": "schedule.agent_node_config_push_task.retry_dirty_node_configs_schedule",
+            "schedule": timedelta(seconds=dify_config.AGENT_NODE_CONFIG_PUSH_RETRY_INTERVAL_SECONDS),
+        }
+
+    if dify_config.ENABLE_AGENT_APP_DELETION_RECONCILE_TASK:
+        imports.append("schedule.agent_app_deletion_cleanup_task")
+        beat_schedule["agent_app_deletion_reconcile"] = {
+            "task": "schedule.agent_app_deletion_cleanup_task.reconcile_deleting_app_instances_schedule",
+            "schedule": timedelta(seconds=dify_config.AGENT_APP_DELETION_RECONCILE_INTERVAL_SECONDS),
+        }
+
     if (
         dify_config.EDITION == "SELF_HOSTED"
         and not dify_config.ENTERPRISE_ENABLED

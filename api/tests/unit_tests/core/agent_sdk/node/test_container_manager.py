@@ -15,7 +15,8 @@ import pytest
 from core.agent_sdk.application.contracts import RuntimeRef, RuntimeStatus
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey, RuntimeRole
 from core.agent_sdk.node.container_manager import ContainerManager, IndexedContainer, RuntimeIdentityConflictError
-from core.agent_sdk.node.heartbeat import Heartbeat, NodeIdentity
+from core.agent_sdk.node.heartbeat import Heartbeat
+from core.agent_sdk.node.self_config import NodeSelfConfig
 
 
 class FakeRuntime:
@@ -200,6 +201,21 @@ def test_stop_and_destroy_delegate() -> None:
         assert runtime.stopped == [ref.runtime_id]
         await manager.destroy(_key(), generation=3)
         assert runtime.destroyed == [ref.runtime_id]
+
+    asyncio.run(run())
+
+
+def test_stop_falls_back_to_label_lookup_when_refs_drifted() -> None:
+    """A 方案兜底: 内存 refs 漂移(重启/索引错位)时仍按 (app, role) label 停容器。"""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        # 容器物理存在(索引里有), 但 manager._refs 已漂移丢失
+        index.existing[_key()] = ("cid-app-1-preview", "instance-1", 3, "/data/app-1")
+        await manager.stop(_key())
+        assert runtime.stopped == ["cid-app-1-preview"]
 
     asyncio.run(run())
 
@@ -467,9 +483,9 @@ def test_heartbeat_registers_node_and_reports_once() -> None:
     async def run() -> None:
         redis_state = FakeRedisState()
         registrar = FakeNodeRegistrar()
-        identity = NodeIdentity(node_id="node-a", internal_url="http://10.0.0.1:8100")
+        holder = NodeSelfConfig(physical_node_id="node-a", internal_url="http://10.0.0.1:8100")
         heartbeat = Heartbeat(
-            identity=identity,
+            holder=holder,
             redis_state=redis_state,
             registrar=registrar,
             resource_sampler=lambda: {"disk_free_pct": 40.0, "disk_free_gb": 100.0},

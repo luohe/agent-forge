@@ -23,9 +23,11 @@ Boundary rules (brief hard constraints):
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import time
 from collections.abc import Awaitable
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
@@ -57,6 +59,11 @@ NODE_RESOURCE_TTL_SECONDS = 30
 # idle gaps yet still expires once the node stops republishing, so a dead node's
 # App instances do not appear runnable forever.
 APP_RUNTIME_TTL_SECONDS = 300
+
+# Node wipe-in-progress status: the write is refreshed as dirs are removed, so a
+# 120s TTL is the crash breakdown; if the node dies mid-wipe, the bind gate lifts
+# once the key ages out instead of sticking forever.
+_NODE_WIPE_TTL_SECONDS = 120
 
 # Logical name of the set tracking known node ids, so ``get_online_nodes`` can
 # enumerate candidates and then filter by heartbeat liveness.
@@ -121,6 +128,45 @@ class RedisRuntimeState:
 
     def _node_membership_key(self) -> str:
         return serialize_redis_name(_NODE_MEMBERSHIP_NAME)
+
+    def node_wipe_key(self, node_id: str) -> str:
+        return serialize_redis_name(f"agent:node:wipe:{node_id}")
+
+    async def set_node_wipe_status(self, node_id: str, status: dict[str, Any]) -> None:
+        """Write the node's wipe-in-progress status (TTL-bounded, refreshed per progress).
+
+        The wipe-in-progress fact gates console bind (`running=true` ⇒ bind is refused);
+        the key is deleted when the wipe completes (user's choice), TTL only backs up a
+        crashed process so the gate lifts eventually.
+        """
+        try:
+            await self._redis.setex(self.node_wipe_key(node_id), _NODE_WIPE_TTL_SECONDS, json.dumps(status))
+        except RedisError:
+            logger.warning("set_node_wipe_status degraded for node %s", node_id, exc_info=True)
+
+    async def clear_node_wipe_status(self, node_id: str) -> None:
+        """Delete the node's wipe-in-progress marker on completion."""
+        try:
+            await self._redis.delete(self.node_wipe_key(node_id))
+        except RedisError:
+            logger.warning("clear_node_wipe_status degraded for node %s", node_id, exc_info=True)
+
+    def get_node_wipe_status_sync(self, node_id: str) -> dict[str, Any] | None:
+        """Sync read of the node's wipe status for the console (gevent)."""
+        try:
+            raw = self._redis.get(self.node_wipe_key(node_id))
+            if inspect.isawaitable(raw):
+                if inspect.iscoroutine(raw):
+                    raw.close()
+                raise TypeError("get_node_wipe_status_sync requires a synchronous Redis client")
+            if raw is None:
+                return None
+            if isinstance(raw, bytes):
+                raw = raw.decode()
+            return json.loads(raw)
+        except (RedisError, ValueError):
+            logger.warning("get_node_wipe_status_sync degraded for node %s", node_id, exc_info=True)
+            return None
 
     async def record_node_heartbeat(self, node_id: str, resource: NodeResource) -> None:
         """Refresh a node's heartbeat and resource snapshot, both TTL-bounded.
@@ -234,6 +280,35 @@ class RedisRuntimeState:
         except RedisError:
             logger.warning("heartbeat_alive_sync degraded to False due to Redis error", exc_info=True)
             return False
+
+    def get_online_nodes_sync(self) -> list[NodeResource]:
+        """Sync variant of ``get_online_nodes`` for the console (gevent) stack.
+
+        Same liveness rule as the async version: membership-set candidates whose
+        heartbeat key has not expired (expired members are pruned from the set).
+        Requires a synchronous Redis client (``ext_redis.redis_client``); any
+        Redis error degrades to an empty list. Async interface unchanged.
+        """
+        try:
+            members = self._redis.smembers(self._node_membership_key())
+            if inspect.isawaitable(members):
+                if inspect.iscoroutine(members):
+                    members.close()
+                raise TypeError("get_online_nodes_sync requires a synchronous Redis client")
+            online: list[NodeResource] = []
+            for raw_member in members:
+                node_id = raw_member.decode() if isinstance(raw_member, bytes) else raw_member
+                if not self._redis.exists(self.node_heartbeat_key(node_id)):
+                    self._redis.srem(self._node_membership_key(), node_id)
+                    continue
+                raw_resource = self._redis.get(self.node_resource_key(node_id))
+                if raw_resource is None:
+                    continue
+                online.append(NodeResource.model_validate_json(raw_resource))
+            return online
+        except RedisError:
+            logger.warning("get_online_nodes_sync degraded to empty list due to Redis error", exc_info=True)
+            return []
 
     def get_node_resource_sync(self, node_id: str) -> NodeResource | None:
         """Return the node's resource snapshot via the sync client, or ``None``.

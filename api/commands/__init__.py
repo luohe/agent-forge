@@ -3,6 +3,7 @@ CLI command modules extracted from `commands.py`.
 """
 
 from .account import create_tenant, reset_email, reset_password
+from .agent_node import reconcile_agent_app_orphans
 from .data_migrate import data_migrate, legacy_model_types
 from .plugin import (
     backfill_plugin_auto_upgrade,
@@ -49,6 +50,7 @@ __all__ = [
     "migrate_member_roles_to_rbac",
     "migrate_oss",
     "old_metadata_migration",
+    "reconcile_agent_app_orphans",
     "remove_orphaned_files_on_storage",
     "reset_email",
     "reset_encrypt_key_pair",
