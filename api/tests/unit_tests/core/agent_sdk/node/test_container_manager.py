@@ -205,6 +205,21 @@ def test_stop_and_destroy_delegate() -> None:
     asyncio.run(run())
 
 
+def test_stop_falls_back_to_label_lookup_when_refs_drifted() -> None:
+    """A 方案兜底: 内存 refs 漂移(重启/索引错位)时仍按 (app, role) label 停容器。"""
+
+    async def run() -> None:
+        runtime = FakeRuntime()
+        index = FakeContainerIndex()
+        manager = ContainerManager(runtime=runtime, index=index)
+        # 容器物理存在(索引里有), 但 manager._refs 已漂移丢失
+        index.existing[_key()] = ("cid-app-1-preview", "instance-1", 3, "/data/app-1")
+        await manager.stop(_key())
+        assert runtime.stopped == ["cid-app-1-preview"]
+
+    asyncio.run(run())
+
+
 def test_self_check_reports_runtime_status() -> None:
     async def run() -> None:
         runtime = FakeRuntime()
