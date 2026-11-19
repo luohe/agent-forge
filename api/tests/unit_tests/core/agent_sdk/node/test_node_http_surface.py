@@ -972,6 +972,36 @@ def test_destroy_is_ok_when_local_dir_absent(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_destroy_rmtrees_derived_dir_when_container_absent(tmp_path) -> None:
+    # 容器已不在(闲置已停/节点重启索引漂移, manager.destroy 返回 None)但盘上留有
+    # 目录时: /destroy 兜底按 {apps_root}/{role}/{app_id} 推导路径 rmtree, 不留孤儿。
+    async def run() -> None:
+        app, manager, _ = _make_app(tmp_path)
+        # 不 _bind: 容器层无 ref/index, manager.destroy 返回 None(旧行为是 409 且不删目录)。
+        app_dir = tmp_path / "preview" / "orphan-app"
+        (app_dir / "workspace").mkdir(parents=True, exist_ok=True)
+        (app_dir / "workspace" / "f.txt").write_text("data")
+
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/orphan-app/roles/preview/destroy",
+                json={"instance_id": "instance-1", "generation": 3},
+            )
+            assert r.status == 200
+            assert await r.json() == {"destroyed": True}
+            assert not app_dir.exists()
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 # --- sessions SSE pass-through -----------------------------------------------
 
 

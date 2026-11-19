@@ -37,10 +37,13 @@ def enabled_env(monkeypatch):
     return monkeypatch
 
 
-def _service(tmp_path, logical="node-1", oss=None) -> tuple[WorkspaceBackupService, FakeSnapshotOSS]:
+def _service(tmp_path, logical="node-1", oss=None, live=None) -> tuple[WorkspaceBackupService, FakeSnapshotOSS]:
     fake = oss or FakeSnapshotOSS()
     service = WorkspaceBackupService(
-        apps_root=str(tmp_path), self_config=_self_config(logical), oss_factory=lambda: fake
+        apps_root=str(tmp_path),
+        self_config=_self_config(logical),
+        oss_factory=lambda: fake,
+        live_targets_fetcher=None if live is None else (lambda: live),
     )
     return service, fake
 
@@ -199,10 +202,12 @@ def test_sweep_skips_when_credentials_missing(tmp_path, monkeypatch, enabled_env
 
 
 def test_sweep_snapshots_each_app_and_continues_after_one_failure(tmp_path, enabled_env) -> None:
-    service, fake = _service(tmp_path)
+    live = {("app-1", "preview"), ("app-1", "published")}
+    service, fake = _service(tmp_path, live=live)
     write_app_tree(tmp_path / "preview" / "app-1", {"workspace/a.txt": b"1"})
     write_app_tree(tmp_path / "published" / "app-1", {"claude/s.jsonl": b'{"ok":1}\n'})
-    (tmp_path / "preview" / "empty-app").mkdir(parents=True)  # exists but no data -> failure
+    (tmp_path / "preview" / "empty-app").mkdir(parents=True)  # 存活但无数据 -> snapshot 失败,不阻断其余
+    live.add(("empty-app", "preview"))
     (tmp_path / "preview" / ".restore-stray").mkdir(parents=True)  # ignored hidden dir
 
     asyncio.run(service.run_all_once())
@@ -213,8 +218,23 @@ def test_sweep_snapshots_each_app_and_continues_after_one_failure(tmp_path, enab
     assert any(key.startswith("agent-workspace-backup/node-1/app-1/published/") for key in keys)
 
 
+def test_sweep_skips_non_live_dirs(tmp_path, enabled_env) -> None:
+    """fix #2: sweep 只备份控制面认定存活的目录, 孤儿/已删目录直接被过滤, 不再重叠备份。"""
+    live = {("live-app", "preview")}
+    service, fake = _service(tmp_path, live=live)
+    write_app_tree(tmp_path / "preview" / "live-app", {"workspace/a.txt": b"1"})
+    write_app_tree(tmp_path / "preview" / "orphan-app", {"workspace/a.txt": b"dead"})
+
+    asyncio.run(service.run_all_once())
+
+    keys = sorted(fake.store)
+    assert len(keys) == 1
+    assert keys[0].startswith("agent-workspace-backup/node-1/live-app/preview/")
+    assert not any("orphan-app" in k for k in keys)
+
+
 def test_scheduler_starts_when_enabled_and_stops_cleanly(tmp_path, enabled_env) -> None:
-    service, fake = _service(tmp_path)
+    service, fake = _service(tmp_path, live={("app-1", "preview")})
     write_app_tree(tmp_path / "preview" / "app-1", {"workspace/a.txt": b"1"})
 
     async def run():
@@ -229,6 +249,18 @@ def test_scheduler_starts_when_enabled_and_stops_cleanly(tmp_path, enabled_env) 
         assert service._scheduler_task is None
 
     asyncio.run(run())
+
+
+def test_sweep_skips_when_live_targets_fetch_fails(tmp_path, enabled_env) -> None:
+    """存活清单拉不到(closed 姿态)时, 本轮 sweep 完全不备份, 而不是退化成扫全部。"""
+    def _fetch_raises():
+        raise RuntimeError("console unreachable")
+
+    service, fake = _service(tmp_path)
+    service._live_targets_fetcher = _fetch_raises
+    write_app_tree(tmp_path / "preview" / "app-1", {"workspace/a.txt": b"1"})
+    asyncio.run(service.run_all_once())
+    assert fake.store == {}
 
 
 def test_scheduler_disabled_is_a_noop(tmp_path, monkeypatch) -> None:

@@ -14,6 +14,7 @@ import pytest
 from flask import Flask
 
 from controllers.console.agent.agent_nodes import (
+    AgentNodeBackupTargetsApi,
     AgentNodeBindingApi,
     AgentNodeEmbeddingWarmupApi,
     AgentNodeEventReportApi,
@@ -222,6 +223,79 @@ def _binding_request(app: Flask, query_string=None, headers: dict | None = None)
 
 def _auth_headers() -> dict:
     return {"Authorization": f"Bearer {TOKEN}"}
+
+
+# ─────────────── backup-targets (fix #2 只备份存活) ───────────────
+
+
+def _backup_targets_request(app: Flask, query_string=None, headers: dict | None = None):
+    return app.test_request_context(
+        "/agent-nodes/backup-targets",
+        method="GET",
+        query_string=query_string or {},
+        headers=headers or {},
+    )
+
+
+@pytest.mark.usefixtures("_token")
+def test_backup_targets_requires_auth(app: Flask) -> None:
+    api = AgentNodeBackupTargetsApi()
+    with _backup_targets_request(app, {"physical_node_id": "phys-1"}):
+        _, status = api.get()
+    assert status == 401
+
+
+@pytest.mark.usefixtures("_token")
+def test_backup_targets_unbound_returns_empty(app: Flask, monkeypatch) -> None:
+    @contextmanager
+    def fake_session():
+        yield Mock()
+
+    monkeypatch.setattr(
+        "controllers.console.agent.agent_nodes.session_factory.create_session", Mock(side_effect=fake_session)
+    )
+    resolver = Mock(return_value=None)
+    monkeypatch.setattr("controllers.console.agent.agent_nodes.resolve_node_binding", resolver)
+    api = AgentNodeBackupTargetsApi()
+    with _backup_targets_request(app, {"physical_node_id": "phys-1"}, headers=_auth_headers()):
+        body, status = unwrap(api.get)(api)
+
+    assert status == 200
+    assert body == {"items": []}
+    resolver.assert_called_once()
+
+
+@pytest.mark.usefixtures("_token")
+def test_backup_targets_returns_live_app_roles(app: Flask, monkeypatch) -> None:
+    session = Mock()
+
+    @contextmanager
+    def fake_session():
+        yield session
+
+    monkeypatch.setattr(
+        "controllers.console.agent.agent_nodes.session_factory.create_session", Mock(side_effect=fake_session)
+    )
+    monkeypatch.setattr(
+        "controllers.console.agent.agent_nodes.resolve_node_binding", Mock(return_value=Mock(node_id="logical-a"))
+    )
+    session.scalars.return_value.all.return_value = [
+        Mock(app_id="app-1", runtime_role=RuntimeRole.PREVIEW),
+        Mock(app_id="app-1", runtime_role=RuntimeRole.PUBLISHED),
+        Mock(app_id="app-2", runtime_role=RuntimeRole.PREVIEW),
+    ]
+    api = AgentNodeBackupTargetsApi()
+    with _backup_targets_request(app, {"physical_node_id": "phys-1"}, headers=_auth_headers()):
+        body, status = unwrap(api.get)(api)
+
+    assert status == 200
+    assert body == {
+        "items": [
+            {"app_id": "app-1", "role": "preview"},
+            {"app_id": "app-1", "role": "published"},
+            {"app_id": "app-2", "role": "preview"},
+        ]
+    }
 
 
 @pytest.mark.usefixtures("_token", "binding_service")

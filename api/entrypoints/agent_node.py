@@ -27,11 +27,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import logging
 import shutil
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
+
+logger = logging.getLogger(__name__)
 
 from core.agent_sdk.adapters.docker_app_runtime import (
     DockerAppRuntime,
@@ -151,6 +154,7 @@ def build_node_app(
         progress_factory=lambda node_id, app_id, role: RedisBackupProgressRecorder(
             progress_redis, node_id=node_id, app_id=app_id, role=role
         ),
+        live_targets_fetcher=_build_live_targets_fetcher(control_token=control_token, self_config=self_config),
     )
     manager = ContainerManager(runtime=runtime, index=DockerContainerIndex(docker_client))
     cleaner = DockerContainerCleaner(
@@ -205,6 +209,45 @@ def build_node_app(
     _attach_heartbeat(app, self_config=self_config, apps_root=apps_root, control_token=control_token)
     _attach_workspace_backup(app, backup_service)
     return app
+
+
+def _build_live_targets_fetcher(*, control_token: str, self_config: NodeSelfConfig):
+    """Fetch the live (app_id, role) backup targets from the console (fix #2).
+
+    The node is DB-decoupled, so liveness is console-authoritative: the sweep
+    queries this once per sweep and only snapshots dirs the console says are live.
+    Returns ``None`` on any failure — the sweep then skips (closed stance) rather
+    than re-snapshotting orphaned dirs.
+    """
+    import urllib.parse
+
+    import httpx
+
+    from configs import dify_config
+
+    # build_node_app 在调用此前已 SystemExit 校验过 control-plane URL 非空。
+    base = (dify_config.AGENT_NODE_CONTROL_PLANE_URL or "").rstrip("/")
+
+    def fetch() -> set[tuple[str, str]] | None:
+        url = f"{base}/console/api/agent-nodes/backup-targets?" + urllib.parse.urlencode(
+            {"physical_node_id": self_config.physical_node_id}
+        )
+        with httpx.Client(trust_env=False, timeout=httpx.Timeout(15.0, connect=5.0)) as client:
+            response = client.get(url, headers={"Authorization": f"Bearer {control_token}"})
+            if response.status_code != 200:
+                logger.warning("backup-targets fetch rejected: status=%s body=%r", response.status_code, response.text)
+                return None
+            try:
+                body = response.json()
+            except ValueError:
+                logger.warning("backup-targets fetch unparseable: %r", response.text)
+                return None
+        items = body.get("items") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            return None
+        return {(item["app_id"], item["role"]) for item in items if isinstance(item, dict)}
+
+    return fetch
 
 
 def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps_root: str, control_token: str) -> None:

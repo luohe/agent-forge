@@ -116,11 +116,16 @@ class WorkspaceBackupService:
         self_config: NodeSelfConfig,
         oss_factory: Callable[[], SnapshotOSS | None] = build_snapshot_oss,
         progress_factory: Callable[[str, str, str], ProgressReporter | None] | None = None,
+        live_targets_fetcher: Callable[[], set[tuple[str, str]] | None] | None = None,
     ) -> None:
         self._apps_root = Path(apps_root)
         self._self_config = self_config
         self._oss_factory = oss_factory
         self._progress_factory = progress_factory
+        # 存活(可用于备份的)清单提供者: 返回 {(app_id, role)}; None = 未配置(退化为
+        # 扫全部磁盘, 兼容未接线场景)。返回 None 时 sweep 跳过(closed 失败姿态)。
+        # 注入的 fetcher 每次 sweep 调一次, 让 sweep 只备份控制面认定的存活 app。
+        self._live_targets_fetcher = live_targets_fetcher
         self._oss: SnapshotOSS | None = None
         # CR F2: failure timestamp instead of a permanent latch — fast-fail for a short
         # cooldown after a construction failure (avoids a head_bucket hot-loop), then
@@ -133,6 +138,22 @@ class WorkspaceBackupService:
         if self._progress_factory is None:
             return None
         return self._progress_factory(node_id, app_id, role)
+
+    def _fetch_live_targets(self) -> set[tuple[str, str]] | None:
+        """Fetch the live (app_id, role) set from the control plane (fix #2).
+
+        Returns ``None`` when the fetcher is unwired or the console is unreachable —
+        the caller then skips the sweep instead of re-snapshotting orphaned dirs. When a
+        fetcher is wired, an empty set means "no live apps on this node" (sweep is a
+        no-op), which is distinct from ``None`` (can't verify → skip).
+        """
+        if self._live_targets_fetcher is None:
+            return None
+        try:
+            return self._live_targets_fetcher()
+        except Exception:
+            logger.warning("live targets fetch failed; sweep will skip this round", exc_info=True)
+            return None
 
     # --- availability -------------------------------------------------------
 
@@ -285,12 +306,21 @@ class WorkspaceBackupService:
         if not oss_credentials_present():
             logger.warning("workspace backup sweep skipped: JDCLOUD_OSS_* credentials missing")
             return
+        # 只备份存活应用(fix #2): 向控面拉存活清单; 拉不到(closed 姿态)跳过本轮,
+        # 绝不再把孤儿目录当存活应用快照。
+        live = await asyncio.to_thread(self._fetch_live_targets)
+        if live is None:
+            logger.warning("workspace backup sweep skipped: live targets unavailable")
+            return
         for role in _ROLES:
             role_dir = self._apps_root / role
             if not role_dir.is_dir():
                 continue
             for child in sorted(role_dir.iterdir()):
                 if not child.is_dir() or child.name.startswith("."):
+                    continue
+                if (child.name, role) not in live:
+                    logger.info("workspace backup sweep skips non-live dir %s/%s", role, child.name)
                     continue
                 try:
                     result = await self.snapshot(app_id=child.name, role=role, app_root=str(child))

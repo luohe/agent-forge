@@ -31,6 +31,7 @@ from typing import Any
 
 from flask import request
 from flask_restx import Resource
+from sqlalchemy import select
 
 from configs import dify_config
 from controllers.common.schema import register_response_schema_models
@@ -45,9 +46,10 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
+from models.agent_app_instance import AgentAppInstance, AppInstanceStatus
 from services.agent_app_node_binding_service import AgentAppNodeBindingService
 from services.agent_node_binding_service import BindingUnavailableError, resolve_binding
-from services.agent_node_registration_service import register_physical_node
+from services.agent_node_registration_service import register_physical_node, resolve_node_binding
 from services.agent_node_self_config import build_self_config
 from services.agent_node_tool_call_service import (
     NodeToolCallError,
@@ -446,6 +448,42 @@ class AgentNodeRegisterApi(Resource):
             response = build_self_config(node)
             session.commit()
         return (response, 200)
+
+
+@console_ns.route("/agent-nodes/backup-targets")
+class AgentNodeBackupTargetsApi(Resource):
+    @console_ns.doc("get_agent_node_backup_targets")
+    @console_ns.doc(
+        description=(
+            "Live workspace-backup targets for a physical node (internal, CONTROL_TOKEN Bearer). "
+            "The node's periodic sweep queries this once per sweep and only snapshots dirs whose "
+            "(app_id, role) is returned — deleted apps (hard-deleted, no instance row) are excluded, "
+            "so the备份 never re-snapshots orphaned leftovers."
+        )
+    )
+    @console_ns.response(200, "Live (app_id, role) backup targets")
+    @console_ns.response(400, "Invalid request")
+    @console_ns.response(401, "Invalid control token")
+    @node_control_token_required
+    def get(self):
+        """Return the live (app_id, role) set provisioned on the resolved logical node."""
+        physical_node_id = request.args.get("physical_node_id")
+        if not isinstance(physical_node_id, str) or not physical_node_id or len(physical_node_id) > 255:
+            return _error_response("invalid_backup_targets_request", 400)
+        with session_factory.create_session() as session:
+            node = resolve_node_binding(session, physical_node_id=physical_node_id)
+            if node is None:
+                return ({"items": []}, 200)
+            rows = session.scalars(
+                select(AgentAppInstance.app_id, AgentAppInstance.runtime_role).where(
+                    AgentAppInstance.node_id == node.node_id,
+                    AgentAppInstance.status != AppInstanceStatus.DELETING,
+                )
+            ).all()
+        return (
+            {"items": [{"app_id": row.app_id, "role": row.runtime_role.value} for row in rows]},
+            200,
+        )
 
 
 class AgentNodePlacementItem(ResponseModel):

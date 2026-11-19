@@ -470,7 +470,11 @@ async def _destroy(request: web.Request) -> web.Response:
             text=json.dumps({"code": "runtime_identity_conflict"}), content_type="application/json"
         ) from error
     if trusted_data_path is None:
-        raise web.HTTPConflict(text=json.dumps({"code": "stale_runtime_instance"}), content_type="application/json")
+        # 容器已不在(闲置已停 / 节点重启后索引漂移), 但本节点数据目录布局是确定性的
+        # ({apps_root}/{role}/{app_id})。删除方(控制面)是权威, 兜底按推导路径 rmtree,
+        # 而不是返回 stale_runtime_instance——否则控制面会当成"已不在节点"跳过清理,
+        # 目录变成孤儿并被周期备份当成存活应用反复快照。
+        trusted_data_path = _derived_data_path(request, key)
     try:
         shutil.rmtree(trusted_data_path, ignore_errors=True)
     except Exception:

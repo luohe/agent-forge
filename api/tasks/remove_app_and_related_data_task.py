@@ -29,10 +29,10 @@ from models import (
 )
 from models.trigger import WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import ConversationVariable
+from services.agent_app_deletion_cleanup import reconcile_deleting_app_instances
 from services.api_token_service import ApiTokenCache
 
 logger = logging.getLogger(__name__)
-_MAX_RUNTIME_CLEANUP_PASSES = 10
 
 
 @shared_task(queue="app_deletion", bind=True, max_retries=3)
@@ -41,7 +41,10 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
     start_at = time.perf_counter()
     try:
         _cleanup_active_agent_runtime_sessions_for_app(tenant_id, app_id)
-        _delete_agent_app_instance(tenant_id, app_id)
+        # 方案甲: 节点运行时 + 备份工件的同步兜底由 agent_app_deletion_cleanup 统一负责
+        # (单一定责方), 不再走旧的 best-effort destroy + 3-retry 放弃。未排空的留在
+        # DELETING 由兜底 sweep 继续。
+        reconcile_deleting_app_instances(app_id=app_id)
         # Delete related data
         _delete_app_model_configs(tenant_id, app_id)
         _delete_app_site(tenant_id, app_id)
@@ -130,97 +133,6 @@ def _cleanup_active_agent_runtime_sessions_for_app(tenant_id: str, app_id: str, 
                 app_id,
             )
             return
-
-
-def _notify_node_destroy(
-    node_id: str,
-    app_id: str,
-    runtime_role,
-    instance_id: str,
-    generation: int,
-) -> None:
-    """Tell the bound node to tear down the App's container + local dir.
-
-    Resolves the node's ``internal_url`` from the trusted ``nodes`` row (falling
-    back to the configured default) and drives the sync ``NodeAgentClient`` — the
-    same worker→node pattern as provisioning's ``node_ensure``. The node derives
-    its own data layout, so no path is sent. Failures propagate so the durable
-    binding remains available to the Celery retry.
-    """
-    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
-    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
-    from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
-    from models import Node
-
-    with session_factory.create_session() as session:
-        node = session.get(Node, node_id)
-        internal_url = node.internal_url if node is not None else None
-    if not internal_url:
-        internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
-    if not internal_url:
-        raise RuntimeError(f"node {node_id} has no reachable internal_url")
-    NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url).destroy(
-        RuntimeInstanceKey(app_id=app_id, role=runtime_role),
-        instance_id=instance_id,
-        generation=generation,
-    )
-
-
-def _cleanup_agent_app_instances(service, *, tenant_id: str, app_id: str) -> None:
-    """Synchronously converge cleanup over all current role bindings."""
-    for _ in range(_MAX_RUNTIME_CLEANUP_PASSES):
-        instances = service.list_instances_for_app(app_id=app_id, tenant_id=tenant_id)
-        if not instances:
-            return
-        for instance in instances:
-            try:
-                service.cleanup_instance(instance)
-            except Exception:
-                logger.warning(
-                    "Failed to clean agent app runtime for app %s role %s",
-                    app_id,
-                    instance.runtime_role.value,
-                    exc_info=True,
-                )
-        # Back off between passes: a transient node outage must not turn cleanup
-        # into a tight retry storm (the pre-fix failure mode was ~6ms between
-        # destroy attempts). Only the next pass benefits, so a trailing sleep on
-        # the non-converged path is harmless.
-        time.sleep(1)
-
-    remaining = service.list_instances_for_app(app_id=app_id, tenant_id=tenant_id)
-    if remaining:
-        raise RuntimeError(
-            f"agent app runtime cleanup did not converge for app {app_id}; {len(remaining)} role binding(s) remain"
-        )
-
-
-def _delete_agent_app_instance(tenant_id: str, app_id: str) -> None:
-    """Run the shared fenced cleanup primitive for every persisted runtime role."""
-    from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
-    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
-    from extensions.ext_redis import redis_client
-    from services.agent_app_instance_service import AgentAppInstanceService
-
-    def cleanup_node(operation) -> None:
-        if not operation.is_current():
-            return
-        _notify_node_destroy(
-            operation.node_id,
-            operation.key.app_id,
-            operation.key.role,
-            operation.instance_id,
-            operation.generation,
-        )
-
-    service = AgentAppInstanceService(
-        session_factory=session_factory.create_session,
-        redis_state=RedisRuntimeState(redis_client),
-        runtime=None,
-        node_cleanup=cleanup_node,
-        node_index=RedisNodeInstanceIndex(redis_client),
-    )
-    _cleanup_agent_app_instances(service, tenant_id=tenant_id, app_id=app_id)
 
 
 def _delete_app_model_configs(tenant_id: str, app_id: str):
