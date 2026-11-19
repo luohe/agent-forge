@@ -148,6 +148,10 @@ class NodeAgentClient:
         """Instance-level stop (A 方案): kill the running container, keep the data dirs."""
         return self._transport.post(self._url(key, "/instances/stop"), {})
 
+    def set_service_state(self, state: str) -> dict[str, Any]:
+        """Push the node's service_state synchronously (拦先于停, A 方案)."""
+        return self._transport.post(f"{self._base}/nodes/service-state", {"state": state})
+
     def recreate(self, key: RuntimeInstanceKey, *, instance_id: str, generation: int) -> dict[str, Any]:
         return self._transport.post(
             self._url(key, "/recreate"),

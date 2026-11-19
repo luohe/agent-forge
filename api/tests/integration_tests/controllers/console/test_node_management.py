@@ -683,13 +683,19 @@ class TestNodeBindActions:
                 session.commit()
 
         stops: list[tuple[str, str]] = []
+        order: list[str] = []
 
         class _RecordingClient:
             def __init__(self, **kwargs):
                 pass
 
+            def set_service_state(self, state):
+                order.append(f"state:{state}")
+                return {"service_state": state}
+
             def stop_instance(self, key):
                 stops.append((key.app_id, key.role.value))
+                order.append("stop")
                 return {"stopped": True}
 
         monkeypatch.setattr("core.agent_sdk.adapters.node_agent_client.NodeAgentClient", _RecordingClient)
@@ -699,6 +705,8 @@ class TestNodeBindActions:
 
         # 只对 RUNNING/READY 两个 live 实例发停止; STOPPED 不重复停
         assert sorted(stops) == sorted([(app_a, "preview"), (app_b, "published")])
+        # 拦先于停: 先推 offline, 之后才停容器
+        assert order[:2] == ["state:offline", "stop"]
 
         # 清理 instance 行(resource_pool 只管 nodes/apps, instance 行需手清)
         with session_factory.create_session() as session:

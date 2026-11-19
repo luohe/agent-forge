@@ -106,3 +106,18 @@ class NodeSelfConfig:
                 platform_config=platform_config,
             )
             return self.effective_node_id != before
+
+    def set_service_state(self, service_state: str) -> None:
+        """Synchronously override only ``service_state`` (拦先于停 push, A 方案).
+
+        Keeps the rest of the binding snapshot intact — unlike ``apply_pull`` which
+        replaces the whole snapshot from a control-plane pull response.
+        """
+        with self._lock:
+            snapshot = self._snapshot
+            self._snapshot = _PullSnapshot(
+                bound=snapshot.bound,
+                logical_node_id=snapshot.logical_node_id,
+                service_state=service_state,
+                platform_config=snapshot.platform_config,
+            )

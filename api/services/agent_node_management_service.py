@@ -133,6 +133,24 @@ def unbind_node(
     return node
 
 
+def _push_service_state_best_effort(node: Node, state: str) -> None:
+    """A 方案拦先于停: 同步把 service_state 推给节点(不等 config-pull 周期)。"""
+    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+
+    if not node.internal_url:
+        return
+    try:
+        NodeAgentClient(transport=NodeHttpTransport(), node_url=node.internal_url).set_service_state(state)
+    except Exception:
+        logger.warning(
+            "failed to push service_state=%s to node %s; config-pull will converge later",
+            state,
+            node.node_id,
+            exc_info=True,
+        )
+
+
 def _stop_live_containers_best_effort(node: Node, session: Session) -> None:
     """A 方案下线真停: tear down every live container on this node (dirs kept).
 
@@ -189,6 +207,8 @@ def set_node_offline(
     node = _get_bound_node_or_raise(session, logical_node_id)
     node.service_state = ServiceState.OFFLINE
     _invalidate_stale_instances(session, node_id=logical_node_id, index=index)
+    # 拦先于停: 先把 offline 同步推给节点(中间件立刻拦新流量), 再停容器
+    _push_service_state_best_effort(node, ServiceState.OFFLINE.value)
     _stop_live_containers_best_effort(node=node, session=session)
     return node
 
@@ -197,6 +217,7 @@ def set_node_online(session: Session, *, logical_node_id: str) -> Node:
     """Return a bound node to service (FR-5). No sweep, no other changes."""
     node = _get_bound_node_or_raise(session, logical_node_id)
     node.service_state = ServiceState.SERVING
+    _push_service_state_best_effort(node, ServiceState.SERVING.value)
     return node
 
 

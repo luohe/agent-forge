@@ -67,6 +67,7 @@ _ATTACHMENT_STORE_FACTORY_KEY = web.AppKey("attachment_store_factory", object)
 _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
+_SERVICE_STATE_SETTER_KEY = web.AppKey("service_state_setter", Callable)
 _RUNNER_TOKENS_KEY = web.AppKey("runner_tokens", object)
 _APPS_ROOT_KEY = web.AppKey("apps_root", str)
 # Stores a callable returning the current limit (agent-node-logical-binding
@@ -228,6 +229,8 @@ def _is_maintenance_allowed_path(path: str) -> bool:
     if path == "/health":
         return True
     if path.endswith("/instances/stop"):
+        return True
+    if path.endswith("/service-state"):
         return True
     return "/workspace-backup/" in path
 
@@ -417,12 +420,25 @@ async def _ensure(request: web.Request) -> web.Response:
     return web.json_response({"ensured": True})
 
 
+async def _service_state(request: web.Request) -> web.Response:
+    """Synchronous service-state push (A 方案拦先于停): Console 翻转前先推给节点。"""
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    state = body.get("state") if isinstance(body, dict) else None
+    if state not in {"serving", "offline"}:
+        raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_service_state"}), content_type="application/json")
+    request.app[_SERVICE_STATE_SETTER_KEY](state)
+    return web.json_response({"service_state": state})
+
+
 async def _instance_stop(request: web.Request) -> web.Response:
     """Instance-level stop (A 方案下线真停): tear down the container, keep the data dirs.
 
     Unlike ``/destroy`` (which also rmtrees ``local_data_path``), ``stop`` only
     removes the running container so the node can flip to a truly-cold maintenance
-    state while its workspaces stay restorable/rebuildable on next ensure. Idempotent."
+    state while its workspaces stay restorable/rebuildable on next ensure. Idempotent.
     """
     key = _key(request)
     manager = _manager(request.app)
@@ -1833,6 +1849,7 @@ def create_node_app(
     tool_caller: _ToolCallerLike | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
+    service_state_setter: Callable[[str], None] | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -1862,6 +1879,7 @@ def create_node_app(
     app[_PROXY_KEY] = runner_proxy
     app[_FILE_STORE_FACTORY_KEY] = file_store_factory
     app[_SERVICE_STATE_KEY] = service_state
+    app[_SERVICE_STATE_SETTER_KEY] = service_state_setter or (lambda state: None)
     app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory
@@ -1882,6 +1900,7 @@ def create_node_app(
     app.router.add_post(f"{prefix}/ensure", _ensure)
     app.router.add_post(f"{prefix}/instances/stop", _instance_stop)
     app.router.add_post(f"{prefix}/destroy", _destroy)
+    app.router.add_post("/nodes/service-state", _service_state)
     app.router.add_post(f"{prefix}/recreate", _recreate)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/messages", _messages)
     app.router.add_post(f"{prefix}/sessions/{{session_id}}/runs", _runs)
