@@ -96,7 +96,7 @@
   "migrate.appsTitle": "Apps on this node",
   "migrate.attachmentsNote": "Uploaded attachment files are not part of snapshots and won't be carried over.",
   "migrate.backupHint": "Take a fresh snapshot of every app and runtime role before migration, as the restorable baseline.",
-  "migrate.bindRestoreHint": "Pick a new physical node in the pool (Bind to…), then use Restore on the node card to restore each app's workspace.",
+  "migrate.bindRestoreHint": "Pick a new machine in the pool (Bind to…), take it offline, then use Restore on the node card to restore each app's workspace; bring it online afterwards.",
   "migrate.finish": "Done",
   "migrate.guideBackup": "Entry: node card “Backup all apps”",
   "migrate.guideBindRestore": "Entry: pool “Bind to…” → node card “Restore”",

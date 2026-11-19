@@ -123,14 +123,20 @@ describe('LogicalNodeCard 动作矩阵', () => {
 
   it('解绑按钮：在线时置灰（附先下线提示），下线后可点', () => {
     const unbindName = 'agentNodes.actions.unbind'
+    const restoreName = 'agentNodes.actions.restore'
 
     renderCard(createNode({ service_state: 'serving' }))
     const onlineUnbind = screen.getByRole('button', { name: unbindName })
     expect(onlineUnbind).toBeDisabled()
     expect(onlineUnbind).toHaveAttribute('title', 'agentNodes.actions.needsOffline')
+    // 恢复同样下线前置
+    const onlineRestore = screen.getByRole('button', { name: restoreName })
+    expect(onlineRestore).toBeDisabled()
+    expect(onlineRestore).toHaveAttribute('title', 'agentNodes.actions.needsOffline')
 
     renderCard(createNode({ service_state: 'offline' }))
     expect(screen.getAllByRole('button', { name: unbindName })[1]).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: restoreName })[1]).toBeEnabled()
   })
 
   it('点击动作按钮调用对应回调并透传节点', async () => {
