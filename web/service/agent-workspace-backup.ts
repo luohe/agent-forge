@@ -115,8 +115,13 @@ export const useBackupProgress = (nodeId: string | undefined) => {
     queryFn: () =>
       get<BackupProgressResponse>(`/agent-nodes/mgmt/${encodeURIComponent(node)}/backup/progress`),
     enabled: !!nodeId,
-    // 备份/恢复是长任务, 1.5s 轮询刷新进度; 无在途任务时 run=null 自然停靠
-    refetchInterval: 1500,
+    // 备份/恢复是长任务: 仅在存在在途任务(run 非空或 items 非空)时按 1.5s 轮询,
+    // 否则停靠(返回 false)——固定数字会永久轮询, 白白刷 /backup/progress。
+    refetchInterval: (query) => {
+      const data = query.state.data
+      const active = !!data && (!!data.run || (data.items?.length ?? 0) > 0)
+      return active ? 1500 : false
+    },
     staleTime: 0,
   })
 }
@@ -158,6 +163,7 @@ export const useBackupSnapshots = (
 // ───────────────────── mutations ─────────────────────
 
 export const useRestoreWorkspaceBackup = () => {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationKey: [NAME_SPACE, 'restore'],
     mutationFn: ({ nodeId, appId, role, snapshotKey }: RestoreWorkspaceBackupArgs) =>
@@ -165,6 +171,20 @@ export const useRestoreWorkspaceBackup = () => {
         `/agent-nodes/mgmt/${encodeURIComponent(nodeId)}/apps/${encodeURIComponent(appId)}/${role}/backup/restore`,
         { body: { snapshot_key: snapshotKey } },
       ),
+    // 乐观置 items 非空以启动轮询; 真实 (app, role) 字节进度随后覆盖。
+    onMutate: ({ nodeId, appId, role }) => {
+      queryClient.setQueryData<BackupProgressResponse>(workspaceBackupProgressKey(nodeId), {
+        run: null,
+        items: [{ app_id: appId, role, phase: 'restore', done_bytes: 0, total_bytes: 1 }],
+      })
+    },
+    // 失败立即回滚乐观数据, 停靠轮询。
+    onError: (_error, { nodeId }) => {
+      queryClient.setQueryData<BackupProgressResponse>(workspaceBackupProgressKey(nodeId), {
+        run: null,
+        items: [],
+      })
+    },
   })
 }
 
@@ -176,6 +196,20 @@ export const useBackupNode = () => {
       post<NodeBackupResponse>(`/agent-nodes/mgmt/${encodeURIComponent(nodeId)}/backup`, {
         body: {},
       }),
+    // 乐观置"运行中"以启动 useBackupProgress 的函数式轮询; 真实 run 计数随后覆盖。
+    onMutate: (nodeId) => {
+      queryClient.setQueryData<BackupProgressResponse>(workspaceBackupProgressKey(nodeId), {
+        run: { done_count: 0, total_count: 1, phase: 'backup' },
+        items: [],
+      })
+    },
+    // 失败立即回滚乐观数据, 避免"备份中 0/1"闪一下后仍在 1.5s 内空轮询。
+    onError: (_error, nodeId) => {
+      queryClient.setQueryData<BackupProgressResponse>(workspaceBackupProgressKey(nodeId), {
+        run: null,
+        items: [],
+      })
+    },
     // 新快照落 OSS 后，该节点名下所有 (app, role) 快照列表 + 最近备份摘要均需重拉。
     onSettled: (_data, _error, nodeId) => {
       queryClient.invalidateQueries({ queryKey: [NAME_SPACE, 'snapshots', nodeId] })
