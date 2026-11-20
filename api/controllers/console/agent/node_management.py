@@ -16,6 +16,7 @@ raise the agent domain ``BaseHTTPException`` subclasses registered in
 - ``NodeIdConflictError``      → ``node_id_conflict`` (409)
 - ``NodeNotFoundError``        → ``node_not_found`` (404)
 - ``NodeStillBoundError``      → ``node_still_bound`` (409)
+- ``NodeOwnsAppBindingsError`` → ``node_owns_app_bindings`` (409)
 - ``NodeNotBoundError``        → ``node_not_bound`` (400)
 - ``BindingConflictError``     → ``binding_conflict`` (409)
 - dead bind-target heartbeat   → ``physical_node_unavailable`` (409)
@@ -52,6 +53,7 @@ from controllers.console.agent.error import (
     NodeIdConflictHTTPError,
     NodeMgmtNotFoundHTTPError,
     NodeNotBoundHTTPError,
+    NodeOwnsAppBindingsHTTPError,
     NodeStillBoundHTTPError,
     NodeWipingHTTPError,
     PhysicalNodeUnavailableHTTPError,
@@ -79,6 +81,7 @@ from services.agent_node_management_service import (
     NodeIdConflictError,
     NodeNotBoundError,
     NodeNotFoundError,
+    NodeOwnsAppBindingsError,
     NodeStillBoundError,
     NodeWipingError,
     bind_node,
@@ -476,6 +479,7 @@ _MANAGEMENT_ERRORS: dict[type[Exception], type] = {
     NodeIdConflictError: NodeIdConflictHTTPError,
     NodeNotFoundError: NodeMgmtNotFoundHTTPError,
     NodeStillBoundError: NodeStillBoundHTTPError,
+    NodeOwnsAppBindingsError: NodeOwnsAppBindingsHTTPError,
     NodeNotBoundError: NodeNotBoundHTTPError,
     BindingConflictError: BindingConflictHTTPError,
     NodeWipingError: NodeWipingHTTPError,
@@ -689,7 +693,7 @@ class AgentNodeMgmtApi(Resource):
         with session_factory.create_session() as session:
             try:
                 delete_node(session, node_id=node_id)
-            except (NodeNotFoundError, NodeStillBoundError) as error:
+            except (NodeNotFoundError, NodeStillBoundError, NodeOwnsAppBindingsError) as error:
                 _raise_http(error)
             session.commit()
         return ("", 204)

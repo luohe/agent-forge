@@ -48,7 +48,11 @@ class NodeIdConflictError(NodeManagementError):
 
 
 class NodeStillBoundError(NodeManagementError):
-    """Deletion refused: the node is still physically bound or owns app bindings."""
+    """Deletion refused: the node is still physically bound (physical_node_id set)."""
+
+
+class NodeOwnsAppBindingsError(NodeManagementError):
+    """Deletion refused: the node still owns app-level bindings (apps placed on it)."""
 
 
 class NodeNotBoundError(NodeManagementError):
@@ -307,7 +311,7 @@ def delete_node(session: Session, *, node_id: str) -> None:
         select(AgentAppNodeBinding.app_id).where(AgentAppNodeBinding.node_id == node_id).limit(1)
     )
     if first_binding is not None:
-        raise NodeStillBoundError(f"node {node_id} still owns app bindings")
+        raise NodeOwnsAppBindingsError(f"node {node_id} still owns app bindings")
     session.delete(node)
 
 

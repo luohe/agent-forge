@@ -78,8 +78,10 @@ export type NodeMgmtErrorCode =
   | 'node_not_found'
   | 'node_not_bound'
   | 'node_still_bound'
+  | 'node_owns_app_bindings'
   | 'binding_conflict'
   | 'physical_node_unavailable'
+  | 'node_wiping'
 
 // ───────────────────── effective-state derivation (交互 §2 五态推导表) ─────────────────────
 

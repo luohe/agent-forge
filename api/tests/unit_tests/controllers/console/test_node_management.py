@@ -25,6 +25,7 @@ from controllers.console.agent.error import (
     NodeIdConflictHTTPError,
     NodeMgmtNotFoundHTTPError,
     NodeNotBoundHTTPError,
+    NodeOwnsAppBindingsHTTPError,
     NodeStillBoundHTTPError,
     PhysicalNodeUnavailableHTTPError,
 )
@@ -35,6 +36,7 @@ from services.agent_node_management_service import (
     NodeIdConflictError,
     NodeNotBoundError,
     NodeNotFoundError,
+    NodeOwnsAppBindingsError,
     NodeStillBoundError,
 )
 
@@ -361,6 +363,16 @@ def test_delete_still_bound_maps_409(
     with _node_request(app, "node-a", "DELETE"):
         with pytest.raises(NodeStillBoundHTTPError):
             unwrap(api.delete)(api, "node-a", current_user=Mock())
+
+
+def test_delete_owns_app_bindings_maps_409(
+    app: Flask, fake_session: Mock, stub_runtime: _StubRuntimeState, monkeypatch
+) -> None:
+    monkeypatch.setattr(mgmt, "delete_node", Mock(side_effect=NodeOwnsAppBindingsError("node-a")))
+    api = mgmt.AgentNodeMgmtApi()
+    with _node_request(app, "node-a", "DELETE"):
+        with pytest.raises(NodeOwnsAppBindingsHTTPError):
+            unwrap(api.delete)(api, current_user=Mock(), node_id="node-a")
 
 
 def test_delete_missing_maps_404(app: Flask, fake_session: Mock, stub_runtime: _StubRuntimeState, monkeypatch) -> None:

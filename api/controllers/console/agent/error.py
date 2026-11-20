@@ -258,7 +258,13 @@ class NodeNotBoundHTTPError(BaseHTTPException):
 
 class NodeStillBoundHTTPError(BaseHTTPException):
     error_code = "node_still_bound"
-    description = "The logical node is still bound or owns app bindings; unbind first."
+    description = "The logical node is still bound to a physical node; unbind first."
+    code = 409
+
+
+class NodeOwnsAppBindingsHTTPError(BaseHTTPException):
+    error_code = "node_owns_app_bindings"
+    description = "The logical node still owns app bindings; unbind its apps first."
     code = 409
 
 

@@ -6,6 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { parseNodeMgmtError } from '@/service/agent-node-mgmt'
 import { useNodeMgmtList } from '../hooks/use-node-mgmt-list'
 import { useDeleteAgentNode, useUnbindAgentNode } from '../hooks/use-node-mutations'
 import { usePhysicalNodePool } from '../hooks/use-physical-node-pool'
@@ -104,8 +105,22 @@ export function NodeManagementPage() {
     const { kind, node } = confirmState
     const options = {
       onSuccess: () => setConfirmState(null),
-      onError: () => {
-        setConfirmError(t(($) => $[kind === 'delete' ? 'delete.failed' : 'unbind.failed']))
+      onError: async (error: unknown) => {
+        // 拆错误码: node_still_bound(仍绑物理机) vs node_owns_app_bindings(名下仍有应用)
+        // 各自给准确文案, 不再笼统提示"可能仍有绑定"。
+        if (kind === 'delete') {
+          const parsed = await parseNodeMgmtError(error)
+          const code = parsed?.code
+          const key = code === 'node_still_bound'
+            ? 'delete.errorStillBound'
+            : code === 'node_owns_app_bindings'
+              ? 'delete.errorOwnsApps'
+              : 'delete.failed'
+          setConfirmError(t(($) => $[key]))
+        }
+        else {
+          setConfirmError(t(($) => $['unbind.failed']))
+        }
       },
     }
     if (kind === 'delete') deleteMutation.mutate(node.node_id, options)

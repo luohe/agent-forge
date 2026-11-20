@@ -25,6 +25,7 @@ from services.agent_node_management_service import (
     NodeIdConflictError,
     NodeNotBoundError,
     NodeNotFoundError,
+    NodeOwnsAppBindingsError,
     NodeStillBoundError,
     bind_node,
     create_node,
@@ -405,7 +406,7 @@ def test_delete_node_requires_unbound_and_no_app_bindings() -> None:
     with sf() as session:
         with pytest.raises(NodeStillBoundError):
             delete_node(session, node_id="node-a")  # still physically bound
-        with pytest.raises(NodeStillBoundError):
+        with pytest.raises(NodeOwnsAppBindingsError):
             delete_node(session, node_id="node-b")  # has app bindings
 
         delete_node(session, node_id="node-c")

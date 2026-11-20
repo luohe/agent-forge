@@ -48,7 +48,7 @@ from core.agent_sdk.adapters.docker_app_runtime import (
 from core.agent_sdk.application.attachments.contracts import AttachmentScope
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 from core.agent_sdk.node.container_manager import ContainerManager
-from core.agent_sdk.node.http_surface import create_node_app
+from core.agent_sdk.node.http_surface import create_node_app, set_identity_switched_hook
 from core.agent_sdk.node.self_config import NodeSelfConfig
 from core.agent_sdk.node.workspace_backup.scheduler import WorkspaceBackupService
 
@@ -183,9 +183,15 @@ def build_node_app(
     from core.agent_sdk.adapters.console_tool_call import ConsoleToolCallClient
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
-    def _apply_self_config(bound: bool, logical_id: str | None, ss: str | None, pc: dict[str, Any] | None) -> None:
+    def _apply_self_config(bound: bool, logical_id: str | None, ss: str | None, pc: dict[str, Any] | None) -> str | None:
         # A 方案下发: 节点收到控制面推来的完整快照, 原子 fold 进 holder。
-        self_config.apply_pull(bound=bound, logical_node_id=logical_id, service_state=ss, platform_config=pc)
+        # 身份切换(绑定/解绑)时返回旧 effective_node_id, 由 HTTP 层触发立即收敛
+        # (删旧身份 stale keys + 立刻写新身份心跳), 否则返回 None。
+        old_node_id = self_config.effective_node_id
+        switched = self_config.apply_pull(
+            bound=bound, logical_node_id=logical_id, service_state=ss, platform_config=pc
+        )
+        return old_node_id if switched else None
 
     app = create_node_app(
         node_id=self_config.effective_node_id,
@@ -296,6 +302,23 @@ def _attach_heartbeat(app: web.Application, *, self_config: NodeSelfConfig, apps
         key_cleaner=_clean_stale_keys,
         resource_sampler=lambda: sample_resources(apps_root),
     )
+
+    async def _converge_identity_switch(old_node_id: str) -> None:
+        # self-config push 触发的身份切换(绑定/解绑): 立即删旧身份 stale keys 并
+        # 立刻写新身份心跳, 不等 ≤10s 的 beat tick —— 解绑后真实节点立刻回到资源池。
+        # Best-effort: 配置已原子应用, 收敛失败由下一个 beat tick(10s)兜底。
+        try:
+            await _clean_stale_keys(old_node_id)
+            await heartbeat.beat_once()
+        except Exception:
+            logger.warning(
+                "identity-switch convergence failed for old node %s -> %s",
+                old_node_id,
+                self_config.effective_node_id,
+                exc_info=True,
+            )
+
+    set_identity_switched_hook(app, _converge_identity_switch)
 
     async def _on_startup(_app: web.Application) -> None:
         await heartbeat.start()

@@ -460,7 +460,7 @@ class TestNodePatchDelete:
             assert node is not None
             assert node.physical_node_id == bound_node["physical_id"]
 
-    def test_delete_node_with_app_binding_409_still_bound(self, owner_caller, resource_pool):
+    def test_delete_node_with_app_binding_409_owns_app_bindings(self, owner_caller, resource_pool):
         node_id = _unique_id("ln")
         resource_pool["nodes"].append(node_id)
         _create_node(owner_caller, node_id)
@@ -470,7 +470,7 @@ class TestNodePatchDelete:
             session.commit()
         try:
             response = owner_caller.delete(f"{_MGMT}/{node_id}")
-            _assert_http_error(response, 409, "node_still_bound")
+            _assert_http_error(response, 409, "node_owns_app_bindings")
         finally:
             with session_factory.create_session() as session:
                 binding = session.get(AgentAppNodeBinding, app_id)

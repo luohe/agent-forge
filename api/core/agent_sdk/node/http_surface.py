@@ -68,6 +68,10 @@ _ATTACHMENT_STATE_STORE_KEY = web.AppKey("attachment_state_store", object)
 _CONTROL_TOKEN_KEY = web.AppKey("control_token", str)
 _SERVICE_STATE_KEY = web.AppKey("service_state", Callable)
 _SELF_CONFIG_APPLIER_KEY = web.AppKey("self_config_applier", Callable)
+# Async callback(old_node_id) fired when a self-config push switches the node's
+# effective identity (bind/unbind): converges immediately (delete stale keys +
+# beat under the new identity) instead of waiting for the ≤10s beat tick.
+_IDENTITY_SWITCHED_HOOK_KEY = web.AppKey("identity_switched_hook", object)
 _CLEANER_KEY = web.AppKey("container_cleaner", object)
 _REDIS_STATE_KEY = web.AppKey("redis_state", object)
 _WIPE_RUNNING_KEY = web.AppKey("wipe_running", dict)
@@ -439,12 +443,19 @@ async def _self_config(request: web.Request) -> web.Response:
         body = None
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text=json.dumps({"code": "invalid_self_config"}), content_type="application/json")
-    request.app[_SELF_CONFIG_APPLIER_KEY](
+    old_node_id = request.app[_SELF_CONFIG_APPLIER_KEY](
         bool(body.get("bound", False)),
         body.get("logical_node_id") or None,
         body.get("service_state") or None,
         body.get("platform_config") or None,
     )
+    # 身份切换(绑定/解绑)时 applier 返回旧 effective_node_id: 立即收敛到新身份,
+    # 不等 ≤10s 的下一个 beat tick —— 解绑后真实节点立刻回到资源池, 绑定后逻辑
+    # 节点立刻出现。hook 缺失(测试/非心跳场景)时降级为仅应用配置。
+    if old_node_id is not None:
+        hook = request.app.get(_IDENTITY_SWITCHED_HOOK_KEY)
+        if hook is not None:
+            await hook(old_node_id)
     return web.json_response({"applied": True})
 
 
@@ -1951,6 +1962,18 @@ def _make_startup_cleanup(cleaner: _ContainerCleaner | None) -> Callable[[web.Ap
     return _on_startup
 
 
+def set_identity_switched_hook(app: web.Application, hook: Callable[[str], Awaitable[None]]) -> None:
+    """Wire the identity-switch convergence hook after the app is assembled.
+
+    ``create_node_app`` receives the hook as an optional param, but the real
+    convergence closure needs the Heartbeat instance, which the entrypoint only
+    builds in ``_attach_heartbeat`` *after* the app exists — so the entrypoint
+    calls this setter to attach it. ``_self_config`` invokes it (with the old
+    effective id) whenever a push switches the node's identity.
+    """
+    app[_IDENTITY_SWITCHED_HOOK_KEY] = hook
+
+
 def create_node_app(
     *,
     node_id: str,
@@ -1968,7 +1991,8 @@ def create_node_app(
     tool_caller: _ToolCallerLike | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
-    self_config_applier: Callable[[bool, str | None, str | None, dict | None], None] | None = None,
+    self_config_applier: Callable[[bool, str | None, str | None, dict | None], str | None] | None = None,
+    identity_switched_hook: Callable[[str], Awaitable[None]] | None = None,
 ) -> web.Application:
     if not control_token:
         raise ValueError("control_token is required")
@@ -2002,6 +2026,7 @@ def create_node_app(
     app[_WIPE_RUNNING_KEY] = {"running": False, "error": None, "task": None}
     app[_SERVICE_STATE_KEY] = service_state
     app[_SELF_CONFIG_APPLIER_KEY] = self_config_applier or (lambda *args: None)
+    app[_IDENTITY_SWITCHED_HOOK_KEY] = identity_switched_hook
     app[_WORKSPACE_FILE_MAX_BYTES_KEY] = workspace_file_max_bytes_getter
     if attachment_store_factory is not None:
         app[_ATTACHMENT_STORE_FACTORY_KEY] = attachment_store_factory

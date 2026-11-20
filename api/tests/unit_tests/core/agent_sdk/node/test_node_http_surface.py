@@ -234,6 +234,7 @@ def _make_app(
     tool_caller=None,
     service_state=None,
     self_config_applier=None,
+    identity_switched_hook=None,
 ):
     from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
@@ -260,6 +261,7 @@ def _make_app(
         tool_caller=tool_caller,
         **({"service_state": service_state} if service_state is not None else {}),
         **({"self_config_applier": self_config_applier} if self_config_applier is not None else {}),
+        **({"identity_switched_hook": identity_switched_hook} if identity_switched_hook is not None else {}),
     )
     return app, manager, proxy
 
@@ -3396,6 +3398,51 @@ def test_self_config_push_gates_runtime_immediately(tmp_path) -> None:
             )
             assert on.status == 200
             assert await on.json() == {"applied": True}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_self_config_identity_switch_fires_convergence_hook(tmp_path) -> None:
+    """解绑/绑定 push 触发身份切换时, applier 返回旧 effective_node_id, HTTP 层
+    立即 await identity_switched_hook(旧 id) —— 解绑后真实节点立刻回到资源池。"""
+
+    async def run() -> None:
+        seen: list[str] = []
+
+        async def hook(old_node_id: str) -> None:
+            seen.append(old_node_id)
+
+        def applier(bound, logical_id, ss, pc):
+            # 模拟一次身份切换: bound=False 时返回旧逻辑 id。
+            return "logical-a" if not bound else None
+
+        app, manager, _ = _make_app(
+            tmp_path,
+            self_config_applier=applier,
+            identity_switched_hook=hook,
+        )
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            off = await client.post(
+                "/nodes/self-config",
+                json={"bound": False, "logical_node_id": None, "service_state": None, "platform_config": {}},
+            )
+            assert off.status == 200
+            assert seen == ["logical-a"]  # 旧身份回传, 收敛立刻触发
+
+            on = await client.post(
+                "/nodes/self-config",
+                json={"bound": True, "logical_node_id": "logical-a", "service_state": "serving", "platform_config": {}},
+            )
+            assert on.status == 200
+            assert seen == ["logical-a"]  # 无切换(None)不触发 hook
         finally:
             await client.close()
 
