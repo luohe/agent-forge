@@ -55,7 +55,7 @@ from core.agent_sdk.node.workspace_backup.scheduler import (
     RestoreInProgressError,
     WorkspaceBackupService,
 )
-from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, BackupTooLargeError
+from core.agent_sdk.node.workspace_backup.snapshot import BackupIOError, BackupTooLargeError, NothingToBackupError
 
 logger = logging.getLogger(__name__)
 
@@ -1892,6 +1892,9 @@ async def _workspace_backup_snapshot(request: web.Request) -> web.Response:
         raise web.HTTPConflict(
             text=json.dumps({"code": "backup_too_large"}), content_type="application/json"
         ) from error
+    except NothingToBackupError:
+        # published 从未开跑过 / 无 workspace+claude 时属于「无可备份」,不是错误
+        return web.json_response({"empty": True})
     except BackupIOError as error:
         raise web.HTTPInternalServerError(
             text=json.dumps({"code": "backup_io_error"}), content_type="application/json"
