@@ -264,7 +264,7 @@ class NodeStillBoundHTTPError(BaseHTTPException):
 
 class NodeOwnsAppBindingsHTTPError(BaseHTTPException):
     error_code = "node_owns_app_bindings"
-    description = "The logical node still owns app bindings; unbind its apps first."
+    description = "The logical node still has apps; delete the apps under this node first."
     code = 409
 
 

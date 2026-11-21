@@ -76,7 +76,7 @@
   "create.title": "New logical node",
   "delete.confirm": "Confirm delete",
   "delete.description": "Deleting removes this node's business configuration and cannot be undone. Only unbound nodes can be deleted.",
-  "delete.errorOwnsApps": "Failed to delete: this node still owns app bindings — migrate or unbind its apps first.",
+  "delete.errorOwnsApps": "Failed to delete: this node still has apps — delete the apps under this node first.",
   "delete.errorStillBound": "Failed to delete: this node is still bound to a physical node — unbind it first.",
   "delete.failed": "Failed to delete. Please try again.",
   "delete.title": "Delete logical node",
