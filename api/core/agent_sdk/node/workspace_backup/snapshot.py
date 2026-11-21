@@ -39,6 +39,10 @@ class BackupIOError(Exception):
     """Packing or uploading failed; surfaces as ``backup_io_error``."""
 
 
+class NothingToBackupError(Exception):
+    """No ``claude/`` or ``workspace/`` dir under app_root — nothing to snapshot; NOT an error."""
+
+
 class BackupTooLargeError(Exception):
     """The workspace exceeds the configured backup size cap; surfaces as ``backup_too_large``."""
 
@@ -104,7 +108,7 @@ def pack_snapshot(
     root = Path(app_root)
     sources = [sub for sub in SNAPSHOT_SUBDIRS if (root / sub).is_dir()]
     if not sources:
-        raise BackupIOError(f"no claude/ or workspace/ directory under {root}")
+        raise NothingToBackupError(f"no claude/ or workspace/ directory under {root}")
     total_source = sum(_tree_size_bytes(root / sub) for sub in sources)
     if max_bytes > 0 and total_source > max_bytes:
         raise BackupTooLargeError(

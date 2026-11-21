@@ -493,27 +493,30 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
             entry: dict[str, Any] = {"app_id": app_id, "runtime_role": role.value}
             try:
                 payload = client.snapshot_workspace_backup(RuntimeInstanceKey(app_id=app_id, role=role))
-                entry.update(
-                    {
-                        "snapshot_key": payload.get("snapshot_key"),
-                        "size_bytes": payload.get("size_bytes"),
-                        "time": payload.get("time"),
-                    }
-                )
-                # 决策 D4: Console 触发备份成功即落一行账本(上传仍走统一入口,账本只记元数据)。
-                # 先入暂存列表,fan-out 结束后统一去重落库(key 秒级,同秒重备份会撞唯一索引)。
-                snapshot_key = payload.get("snapshot_key")
-                if isinstance(snapshot_key, str) and snapshot_key:
-                    ledger_rows.append(
-                        AgentWorkspaceBackupSnapshot(
-                            node_id=node.node_id,
-                            app_id=app_id,
-                            runtime_role=role,
-                            snapshot_key=snapshot_key,
-                            size_bytes=int(payload.get("size_bytes") or 0),
-                            taken_at=_parse_node_time(payload.get("time")) or naive_utc_now(),
-                        )
+                if not payload.get("empty"):
+                    entry.update(
+                        {
+                            "snapshot_key": payload.get("snapshot_key"),
+                            "size_bytes": payload.get("size_bytes"),
+                            "time": payload.get("time"),
+                        }
                     )
+                    # 决策 D4: Console 触发备份成功即落一行账本(上传仍走统一入口,账本只记元数据)。
+                    # 先入暂存列表,fan-out 结束后统一去重落库(key 秒级,同秒重备份会撞唯一索引)。
+                    snapshot_key = payload.get("snapshot_key")
+                    if isinstance(snapshot_key, str) and snapshot_key:
+                        ledger_rows.append(
+                            AgentWorkspaceBackupSnapshot(
+                                node_id=node.node_id,
+                                app_id=app_id,
+                                runtime_role=role,
+                                snapshot_key=snapshot_key,
+                                size_bytes=int(payload.get("size_bytes") or 0),
+                                taken_at=_parse_node_time(payload.get("time")) or naive_utc_now(),
+                            )
+                        )
+                    results.append(entry)
+                # payload.empty=True: 无可备份内容 — 不算失败、不进 results、不入账本。
             except Exception as error:
                 mapped = node_error_to_service_error(error)
                 logger.info(

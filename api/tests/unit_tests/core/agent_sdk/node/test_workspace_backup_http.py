@@ -91,8 +91,12 @@ async def _post(client: TestClient, url: str, json_body=None):
 
 @pytest.fixture(autouse=True)
 def _enabled_and_creds(monkeypatch):
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "true")
-    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda: True)
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda config=None: True)
 
 
 def test_snapshot_success_returns_contract_fields(tmp_path) -> None:
@@ -135,7 +139,11 @@ def test_snapshot_without_service_returns_backup_not_enabled(tmp_path) -> None:
 
 def test_snapshot_disabled_switch_returns_backup_not_enabled(tmp_path, monkeypatch) -> None:
     async def run() -> None:
-        monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "false")
+        monkeypatch.setattr(
+            "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+            False,
+            raising=False,
+        )
         service = _make_service(tmp_path, FakeSnapshotOSS())
         client = TestClient(TestServer(_make_app(tmp_path, service)), loop=asyncio.get_running_loop())
         await client.start_server()
@@ -149,7 +157,8 @@ def test_snapshot_disabled_switch_returns_backup_not_enabled(tmp_path, monkeypat
     asyncio.run(run())
 
 
-def test_snapshot_without_data_returns_backup_io_error(tmp_path) -> None:
+def test_snapshot_without_data_returns_empty_200(tmp_path) -> None:
+    """published/从未产生会话: workspace+claude 都不在 → 200 {empty:true},不算错误。"""
     async def run() -> None:
         service = _make_service(tmp_path, FakeSnapshotOSS())
         (tmp_path / "preview" / "app-1").mkdir(parents=True)
@@ -157,8 +166,8 @@ def test_snapshot_without_data_returns_backup_io_error(tmp_path) -> None:
         await client.start_server()
         try:
             response = await _post(client, _SNAPSHOT_URL)
-            assert response.status == 500
-            assert (await response.json())["code"] == "backup_io_error"
+            assert response.status == 200
+            assert (await response.json()) == {"empty": True}
         finally:
             await client.close()
 
@@ -180,7 +189,11 @@ def test_snapshot_too_large_returns_409(tmp_path, monkeypatch) -> None:
         finally:
             await client.close()
 
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES", "1024")
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES",
+        1024,
+        raising=False,
+    )
     asyncio.run(run())
 
 
