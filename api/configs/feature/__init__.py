@@ -1533,6 +1533,27 @@ class AgentNodeConsoleConfig(BaseSettings):
     AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: PositiveInt = Field(default=1024 * 1024)
     AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: PositiveInt = Field(default=30)
     AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: PositiveInt = Field(default=1200)
+    # --- Workspace disaster backup(统一经 build_platform_config 下发给 node) ---
+    AGENT_NODE_WORKSPACE_BACKUP_ENABLED: bool = Field(
+        description="Node-side workspace disaster backup switch; pushed to bound nodes as workspace_backup_enabled",
+        default=False,
+    )
+    AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS: PositiveInt = Field(
+        description="Periodic workspace backup sweep interval (seconds); pushed to nodes",
+        default=86400,
+    )
+    AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT: PositiveInt = Field(
+        description="Per-(app, role) snapshot retention count; pushed to nodes",
+        default=3,
+    )
+    AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS: PositiveInt = Field(
+        description="Snapshot retention period in days; pushed to nodes",
+        default=7,
+    )
+    AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES: PositiveInt = Field(
+        description="Per-workspace snapshot size cap in bytes (0 = uncapped); pushed to nodes",
+        default=10 * 1024**3,
+    )
 
 
 class FeatureConfig(

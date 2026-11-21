@@ -145,6 +145,7 @@ def build_node_app(
         identity_forget=identity_forget,
         runner_tokens=runner_tokens,
     )
+    from core.agent_sdk.node.workspace_backup.oss import build_snapshot_oss
     from core.agent_sdk.node.workspace_backup.progress import RedisBackupProgressRecorder
 
     progress_redis = redis.from_url(_redis_url(dify_config))
@@ -156,6 +157,7 @@ def build_node_app(
     backup_service = WorkspaceBackupService(
         apps_root=apps_root,
         self_config=self_config,
+        oss_factory=lambda: build_snapshot_oss(self_config.platform_config),
         progress_factory=lambda node_id, app_id, role: RedisBackupProgressRecorder(
             progress_redis, node_id=node_id, app_id=app_id, role=role
         ),

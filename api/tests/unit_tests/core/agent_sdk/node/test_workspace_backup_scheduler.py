@@ -30,10 +30,22 @@ def _self_config(logical_node_id: str | None = "node-1") -> NodeSelfConfig:
 
 @pytest.fixture
 def enabled_env(monkeypatch):
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "true")
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT", "2")
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS", "7")
-    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda: True)
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT",
+        2,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS",
+        7,
+        raising=False,
+    )
+    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda config=None: True)
     return monkeypatch
 
 
@@ -49,16 +61,15 @@ def _service(tmp_path, logical="node-1", oss=None, live=None) -> tuple[Workspace
 
 
 def test_config_defaults(monkeypatch) -> None:
-    for name in (
-        "AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
-        "AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS",
-        "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT",
-        "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS",
-        "AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    config = BackupConfig.from_env()
-    # 2026-11-18: 产品缺省一天一次 / 3 份 / 7 天(用户拍板); 2026-11-19 Q5 容量闸默认 10 GiB
+    """Reset fields to declared defaults explicitly so the test is robust against
+    any local-dev api/.env that may flip AGENT_NODE_WORKSPACE_BACKUP_ENABLED=true."""
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        False,
+        raising=False,
+    )
+    config = BackupConfig.from_dify_config()
+    # defaults from AgentNodeConsoleConfig: enabled=False;一天一次;3 份;7 天;10 GiB
     assert (
         config.enabled,
         config.interval_seconds,
@@ -74,20 +85,27 @@ def test_config_defaults(monkeypatch) -> None:
     )
 
 
-def test_config_parses_values_and_falls_back_on_garbage(monkeypatch) -> None:
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "true")
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS", "120")
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT", "junk")
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS", "0")
-    config = BackupConfig.from_env()
-    assert config.enabled is True
-    assert config.interval_seconds == 120
-    assert config.retain_count == 3  # unparsable -> default
-    assert config.retention_days == 7  # below minimum -> default
+def test_platform_config_parses_values_and_falls_back_on_garbage() -> None:
+    config = BackupConfig.from_platform_config(
+        {
+            "workspace_backup_enabled": "true",
+            "workspace_backup_interval_seconds": "120",
+            "workspace_backup_retain_count": "junk",
+            "workspace_backup_retention_days": "0",
+        }
+    )
+    assert config.enabled is True              # "true" -> True
+    assert config.interval_seconds == 120        # str number -> int
+    assert config.retain_count == 3            # unparsable -> default
+    assert config.retention_days == 7          # below minimum 1 -> default
 
 
 def test_manual_snapshot_when_disabled_raises_not_available(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "false")
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        False,
+        raising=False,
+    )
     service, _fake = _service(tmp_path)
     assert service.is_available() is False
     root = tmp_path / "preview" / "app-1"
@@ -176,7 +194,11 @@ def test_in_flight_lock_shared_between_snapshot_and_restore(tmp_path, enabled_en
 
 
 def test_sweep_skips_when_disabled(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "false")
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        False,
+        raising=False,
+    )
     service, fake = _service(tmp_path)
     root = tmp_path / "preview" / "app-1"
     write_app_tree(root, {"workspace/a.txt": b"hello"})
@@ -193,7 +215,7 @@ def test_sweep_skips_when_unbound(tmp_path, enabled_env) -> None:
 
 
 def test_sweep_skips_when_credentials_missing(tmp_path, monkeypatch, enabled_env) -> None:
-    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda: False)
+    monkeypatch.setattr(scheduler_mod, "oss_credentials_present", lambda config=None: False)
     service, fake = _service(tmp_path)
     root = tmp_path / "preview" / "app-1"
     write_app_tree(root, {"workspace/a.txt": b"hello"})
@@ -264,7 +286,11 @@ def test_sweep_skips_when_live_targets_fetch_fails(tmp_path, enabled_env) -> Non
 
 
 def test_scheduler_disabled_is_a_noop(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("AGENT_NODE_WORKSPACE_BACKUP_ENABLED", "false")
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.scheduler.dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED",
+        False,
+        raising=False,
+    )
     service, fake = _service(tmp_path)
 
     async def run():

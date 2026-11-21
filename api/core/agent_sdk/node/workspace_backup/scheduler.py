@@ -15,22 +15,25 @@ One service instance per node process owns:
   to warning logs — snapshots only ever exist under a logical node identity
   (``agent-workspace-backup/{logical_node_id}/...``).
 
-Config is env-only (contract §4): ``AGENT_NODE_WORKSPACE_BACKUP_ENABLED``
-(default false), ``_INTERVAL_SECONDS`` (86400 / 1天, 2026-11-18),
-``_RETAIN_COUNT`` (3, 2026-11-18), ``_RETENTION_DAYS`` (7).
+Config follows the console-push-first pattern: pushed via
+``workspace_backup_*`` in platform_config (preferred, console-owned); fallback
+reads control-plane ``dify_config.AGENT_NODE_WORKSPACE_BACKUP_*`` (same fields,
+typed; strategy set on the console for cloud deployment, node env in localized
+development). OSS storage config also push-first via ``storage_type``/``oss_*``
+with ``JDCLOUD_OSS_*`` env fallback.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from configs import dify_config
 from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from core.agent_sdk.node.workspace_backup import restore as restore_mod
 from core.agent_sdk.node.workspace_backup import snapshot as snapshot_mod
@@ -45,10 +48,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _ENV_ENABLED = "AGENT_NODE_WORKSPACE_BACKUP_ENABLED"
-_ENV_INTERVAL_SECONDS = "AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS"
-_ENV_RETAIN_COUNT = "AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT"
-_ENV_RETENTION_DAYS = "AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS"
-_ENV_MAX_BYTES = "AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES"
 # Q5 容量闸默认: 超出该值的工作区直接拒绝备份(10 GiB;0 = 不限制)
 _DEFAULT_MAX_BYTES = 10 * 1024**3
 
@@ -81,30 +80,54 @@ class BackupConfig:
     max_bytes: int = _DEFAULT_MAX_BYTES
 
     @staticmethod
-    def _bool(raw: str | None, default: bool) -> bool:
+    def _bool(raw: object, default: bool) -> bool:
         if raw is None:
             return default
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, (int, float)):
+            return bool(raw)
+        if isinstance(raw, str):
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        return default
 
     @staticmethod
-    def _int(raw: str | None, default: int, minimum: int) -> int:
+    def _int(raw: object, default: int, minimum: int) -> int:
         if raw is None:
             return default
         try:
-            value = int(raw.strip())
-        except ValueError:
+            value = int(raw)  # type: ignore[arg-type]
+        except (ValueError, TypeError):
             logger.warning("invalid integer env value %r; using default %d", raw, default)
             return default
         return value if value >= minimum else default
 
     @classmethod
-    def from_env(cls) -> BackupConfig:
+    def from_dify_config(cls) -> BackupConfig:
+        """Read the console-owned dify_config fields directly (typed, no env-string parsing).
+
+        Node/env fallback path: cloud nodes deposit into the same
+        ``AGENT_NODE_WORKSPACE_BACKUP_*`` fields via /etc/agentforge/env when needed.
+        """
         return cls(
-            enabled=cls._bool(os.environ.get(_ENV_ENABLED), False),
-            interval_seconds=cls._int(os.environ.get(_ENV_INTERVAL_SECONDS), 86400, minimum=1),
-            retain_count=cls._int(os.environ.get(_ENV_RETAIN_COUNT), 3, minimum=1),
-            retention_days=cls._int(os.environ.get(_ENV_RETENTION_DAYS), 7, minimum=1),
-            max_bytes=cls._int(os.environ.get(_ENV_MAX_BYTES), _DEFAULT_MAX_BYTES, minimum=0),
+            enabled=dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED,
+            interval_seconds=dify_config.AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS,
+            retain_count=dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT,
+            retention_days=dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS,
+            max_bytes=dify_config.AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES,
+        )
+
+    @classmethod
+    def from_platform_config(cls, config: Mapping[str, object] | None) -> BackupConfig:
+        """Control-plane push first (platform_config); fallback to console-owned dify_config."""
+        if not config:
+            return cls.from_dify_config()
+        return cls(
+            enabled=cls._bool(config.get("workspace_backup_enabled"), False),
+            interval_seconds=cls._int(config.get("workspace_backup_interval_seconds"), 86400, minimum=1),
+            retain_count=cls._int(config.get("workspace_backup_retain_count"), 3, minimum=1),
+            retention_days=cls._int(config.get("workspace_backup_retention_days"), 7, minimum=1),
+            max_bytes=cls._int(config.get("workspace_backup_max_bytes"), _DEFAULT_MAX_BYTES, minimum=0),
         )
 
 
@@ -155,20 +178,32 @@ class WorkspaceBackupService:
             logger.warning("live targets fetch failed; sweep will skip this round", exc_info=True)
             return None
 
+    # --- config accessors (control-plane push first, node env fallback) --------
+
+    def _backup_config(self) -> BackupConfig:
+        return BackupConfig.from_platform_config(self._self_config.platform_config)
+
+    def _oss_config_present(self) -> bool:
+        return oss_credentials_present(self._self_config.platform_config)
+
     # --- availability -------------------------------------------------------
 
     def is_available(self) -> bool:
         """Enabled switch + OSS credentials + bound logical node identity."""
-        return bool(BackupConfig.from_env().enabled and self._self_config.logical_node_id and oss_credentials_present())
+        return bool(
+            self._backup_config().enabled
+            and self._self_config.logical_node_id
+            and self._oss_config_present()
+        )
 
     async def _require_available(self) -> tuple[str, SnapshotOSS]:
         node_id = self._self_config.logical_node_id
         if not node_id:
             raise BackupNotAvailableError("node is not bound to a logical node id")
-        if not oss_credentials_present():
-            raise BackupNotAvailableError("JDCLOUD_OSS_* credentials are missing")
-        if not BackupConfig.from_env().enabled:
-            raise BackupNotAvailableError("AGENT_NODE_WORKSPACE_BACKUP_ENABLED is false")
+        if not self._oss_config_present():
+            raise BackupNotAvailableError("snapshot OSS config is unavailable")
+        if not self._backup_config().enabled:
+            raise BackupNotAvailableError("workspace backup is disabled")
         if self._oss is None:
             cooled_down = (
                 self._oss_failed_at is None or (time.monotonic() - self._oss_failed_at) >= _OSS_RETRY_COOLDOWN_SECONDS
@@ -207,6 +242,7 @@ class WorkspaceBackupService:
             raise BackupInProgressError(f"snapshot already in flight for {app_id}/{role}")
         recorder = self._progress(node_id, app_id, role)
         try:
+            config = self._backup_config()
             result = await asyncio.to_thread(
                 snapshot_mod.pack_snapshot,
                 app_root=app_root,
@@ -214,10 +250,9 @@ class WorkspaceBackupService:
                 role=role,
                 node_id=node_id,
                 oss=oss,
-                max_bytes=BackupConfig.from_env().max_bytes,
+                max_bytes=config.max_bytes,
                 progress=recorder,
             )
-            config = BackupConfig.from_env()
             try:
                 deleted = await asyncio.to_thread(
                     snapshot_mod.retention_cleanup,
@@ -267,7 +302,7 @@ class WorkspaceBackupService:
     # --- periodic scheduler ---------------------------------------------------
 
     async def start_scheduler(self) -> None:
-        config = BackupConfig.from_env()
+        config = self._backup_config()
         if not config.enabled:
             logger.info("workspace backup scheduler disabled (%s=false)", _ENV_ENABLED)
             return
@@ -290,21 +325,21 @@ class WorkspaceBackupService:
                 raise
             except Exception:
                 logger.exception("workspace backup sweep failed")
-            interval = BackupConfig.from_env().interval_seconds
+            interval = self._backup_config().interval_seconds
             await asyncio.sleep(interval)
 
     async def run_all_once(self) -> None:
         """One sweep over ``{apps_root}/{role}/{app_id}``; every failure is per-app."""
 
-        config = BackupConfig.from_env()
+        config = self._backup_config()
         if not config.enabled:
             logger.info("workspace backup sweep skipped: %s=false", _ENV_ENABLED)
             return
         if not self._self_config.logical_node_id:
             logger.warning("workspace backup sweep skipped: node not bound (no logical node id)")
             return
-        if not oss_credentials_present():
-            logger.warning("workspace backup sweep skipped: JDCLOUD_OSS_* credentials missing")
+        if not self._oss_config_present():
+            logger.warning("workspace backup sweep skipped: snapshot OSS config unavailable")
             return
         # 只备份存活应用(fix #2): 向控面拉存活清单; 拉不到(closed 姿态)跳过本轮,
         # 绝不再把孤儿目录当存活应用快照。

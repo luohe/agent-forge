@@ -3,12 +3,11 @@ import posixpath
 from collections.abc import Generator
 from typing import override
 
-import boto3
-from botocore.client import Config
 from botocore.exceptions import ClientError
 
 from configs import dify_config
 from extensions.storage.base_storage import BaseStorage
+from extensions.storage.s3_compat import build_s3_client
 
 logger = logging.getLogger(__name__)
 
@@ -23,20 +22,12 @@ class JDCloudOSSStorage(BaseStorage):
         self.bucket_name = dify_config.JDCLOUD_OSS_BUCKET_NAME
         self.folder = dify_config.JDCLOUD_OSS_PATH
         region_name = dify_config.JDCLOUD_OSS_REGION or DEFAULT_REGION
-        self.client = boto3.client(
-            "s3",
-            aws_access_key_id=dify_config.JDCLOUD_OSS_ACCESS_KEY,
-            aws_secret_access_key=dify_config.JDCLOUD_OSS_SECRET_KEY,
-            endpoint_url=self._resolve_endpoint(dify_config.JDCLOUD_OSS_ENDPOINT, region_name),
-            region_name=region_name,
-            config=Config(
-                s3={"addressing_style": dify_config.JDCLOUD_OSS_ADDRESS_STYLE},
-                # 京东云 OSS 未实现 boto3>=1.36 默认启用的弹性校验和
-                # (PutObject 带 x-amz-trailer 头被 NotImplemented 拒绝,2026-11-09 行云实测),
-                # 回退为仅在服务端要求时计算/校验;与 mysql-backup/restore 脚本的 env 项同口径
-                request_checksum_calculation="when_required",
-                response_checksum_validation="when_required",
-            ),
+        self.client = build_s3_client(
+            access_key=dify_config.JDCLOUD_OSS_ACCESS_KEY,
+            secret_key=dify_config.JDCLOUD_OSS_SECRET_KEY,
+            endpoint=self._resolve_endpoint(dify_config.JDCLOUD_OSS_ENDPOINT, region_name),
+            region=region_name,
+            addressing_style=dify_config.JDCLOUD_OSS_ADDRESS_STYLE,
         )
         # Pre-provision the bucket on the JD Cloud console when creation is restricted;
         # a 403 head response means the bucket likely exists but is not inspectable.

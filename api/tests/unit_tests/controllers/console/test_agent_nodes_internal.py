@@ -204,6 +204,17 @@ def _assert_platform_config_shape(config) -> None:
         "ssrf_proxy_https_url",
         "workspace_file_max_bytes",
         "app_default_layer_size",
+        "workspace_backup_enabled",
+        "workspace_backup_interval_seconds",
+        "workspace_backup_retain_count",
+        "workspace_backup_retention_days",
+        "workspace_backup_max_bytes",
+        "storage_type",
+        "oss_bucket_name",
+        "oss_access_key",
+        "oss_secret_key",
+        "oss_region",
+        "oss_endpoint",
     }
     assert config["model_proxy_logical_model"] == "agentforge-model"
     assert isinstance(config["workspace_file_max_bytes"], int)

@@ -44,3 +44,32 @@ def test_platform_config_carries_ssrf_and_drops_plugin_daemon(monkeypatch) -> No
     assert "plugin_daemon_url" not in cfg
     assert "plugin_daemon_key" not in cfg
     assert "plugin_daemon_timeout" not in cfg
+
+
+def test_platform_config_carries_workspace_backup_and_normalized_oss(monkeypatch) -> None:
+    from extensions.storage.storage_type import StorageType
+
+    monkeypatch.setattr("services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.JDCLOUD_OSS, raising=False)
+    cfg = build_platform_config()
+    for k in ("storage_type", "oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint"):
+        assert k in cfg, k
+    for k in (
+        "workspace_backup_enabled",
+        "workspace_backup_interval_seconds",
+        "workspace_backup_retain_count",
+        "workspace_backup_retention_days",
+        "workspace_backup_max_bytes",
+    ):
+        assert k in cfg, k
+    assert cfg["storage_type"] == "jdcloud-oss"
+
+
+def test_normalize_oss_non_jdcloud_emits_none_values(monkeypatch) -> None:
+    from extensions.storage.storage_type import StorageType
+    from services.agent_node_self_config import _normalize_oss_config
+
+    monkeypatch.setattr("services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.LOCAL, raising=False)
+    cfg = _normalize_oss_config()
+    assert cfg["storage_type"] == "local"
+    for k in ("oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint"):
+        assert cfg[k] is None, k

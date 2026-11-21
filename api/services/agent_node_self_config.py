@@ -17,6 +17,36 @@ from models.agent_app_instance import Node
 logger = logging.getLogger(__name__)
 
 
+def _normalize_oss_config() -> dict[str, Any]:
+    """Map the console's storage-specific config to the S3-compatible contract the node consumes.
+
+    当前仅映射 JD Cloud OSS(唯一在用后端); 其他后端字段结构不同, 接入时按 backend
+    加分支。``storage_type`` 总是下发(信息性 + 节点兜底判可用); 后端缺凭据时对应
+    ``oss_*`` 为 None。
+    """
+    from extensions.storage.storage_type import StorageType
+
+    if dify_config.STORAGE_TYPE == StorageType.JDCLOUD_OSS:
+        return {
+            "storage_type": "jdcloud-oss",
+            "oss_bucket_name": dify_config.JDCLOUD_OSS_BUCKET_NAME,
+            "oss_access_key": dify_config.JDCLOUD_OSS_ACCESS_KEY,
+            "oss_secret_key": dify_config.JDCLOUD_OSS_SECRET_KEY,
+            "oss_region": dify_config.JDCLOUD_OSS_REGION,
+            "oss_endpoint": dify_config.JDCLOUD_OSS_ENDPOINT,
+        }
+    # 非 S3 兼容后端: 键在全但值为 None —— 保证 platform_config 形状稳定(事件/测试/节点侧判断一致),
+    # 节点 _resolve_oss_config 判关键字段缺失即不可用, 语义不变。
+    return {
+        "storage_type": str(dify_config.STORAGE_TYPE),
+        "oss_bucket_name": None,
+        "oss_access_key": None,
+        "oss_secret_key": None,
+        "oss_region": None,
+        "oss_endpoint": None,
+    }
+
+
 def _resolve_local_host() -> str | None:
     """The console's own non-loopback host IP (best-effort, 与 runbook ``hostname -i`` 同口径)."""
     hostname = socket.gethostname()
@@ -66,6 +96,12 @@ def build_platform_config() -> dict[str, Any]:
         "ssrf_proxy_https_url": squid_url,
         "workspace_file_max_bytes": dify_config.AGENT_WORKSPACE_FILE_MAX_BYTES,
         "app_default_layer_size": dify_config.AGENT_APP_DEFAULT_LAYER_SIZE,
+        "workspace_backup_enabled": dify_config.AGENT_NODE_WORKSPACE_BACKUP_ENABLED,
+        "workspace_backup_interval_seconds": dify_config.AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS,
+        "workspace_backup_retain_count": dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT,
+        "workspace_backup_retention_days": dify_config.AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS,
+        "workspace_backup_max_bytes": dify_config.AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES,
+        **_normalize_oss_config(),
     }
 
 

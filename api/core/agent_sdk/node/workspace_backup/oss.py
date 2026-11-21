@@ -1,31 +1,37 @@
-"""Snapshot object access on the unified storage backend (STORAGE_TYPE 统一上传入口).
+"""Snapshot object access on a generic S3-compatible object store.
 
-The backup path follows the platform's single storage entry
-(``extensions.ext_storage.get_storage_factory``); today only the JD Cloud OSS
-backend (``STORAGE_TYPE=jdcloud-oss``) satisfies the snapshot contract — it
-exposes the boto3 client adapter (``bucket_name`` / ``folder`` / ``client``,
-endpoint resolution, addressing style, JD Cloud checksum fallback). Any other
-backend degrades to backup-unavailable. The contract exposes *logical* keys
-(``agent-workspace-backup/{node_id}/{app_id}/{role}/{ts}.tar.zst``); the
-physical key is the logical key prefixed with ``storage.folder``, exactly how
-the storage backend wraps filenames itself.
+The backup path no longer dispatches by ``STORAGE_TYPE`` — it's backend-agnostic:
+any S3-compatible object store (JD Cloud OSS / AWS S3 / Aliyun OSS / Tencent COS
+/ MinIO) satisfies the snapshot contract today. Credentials come from
+control-plane push (``_resolve_oss_config``), with node env (``JDCLOUD_OSS_*``)
+as the fallback. The contract exposes *logical* keys
+(``agent-workspace-backup/{node_id}/{app_id}/{role}/{ts}.tar.zst``); the physical
+key is the logical key prefixed with ``storage.folder`` (empty by default).
 """
 
 from __future__ import annotations
 
 import logging
 import posixpath
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol, cast
+from types import SimpleNamespace
+from typing import Any, Protocol
 
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
 from core.agent_sdk.node.workspace_backup.progress import counting_reader, counting_writer
+from extensions.storage.s3_compat import build_s3_client
 
 logger = logging.getLogger(__name__)
+
+# The snapshot contract requires an S3-compatible backend (boto3 s3-compatible
+# API); all of these satisfy the upload/download/list/delete contract today.
+# Local/opendal degrade to backup-unavailable.
+_S3_COMPATIBLE_STORAGE_TYPES = frozenset({"jdcloud-oss", "s3", "aliyun-oss", "tencent-cos"})
 
 # Q4: explicit transfer tuning for multi-GB snapshots (boto3 defaults were implicit
 # before; we're making the contract visible — 16MiB parts keep part-count low enough
@@ -152,31 +158,63 @@ class SnapshotOSS:
         self._client.delete_object(Bucket=self._bucket, Key=self.physical_key(logical_key))
 
 
-def oss_credentials_present() -> bool:
-    """Cheap guard: backups run only when the unified entry selects JD Cloud OSS."""
+def _resolve_oss_config(oss_config: Mapping[str, object] | None) -> SimpleNamespace | None:
+    """Resolve the unified S3-compat storage config (push-first, node env fallback).
 
-    from configs import dify_config
-    from extensions.storage.storage_type import StorageType
+    Push通路(控制面 self-config push)带 ``storage_type``/``oss_*`` 键; 为空则回退
+    node 自己的 ``JDCLOUD_OSS_*`` env 值(本地 dev / systemd 形态)。结果: 一组可直接
+    喂给 ``build_s3_client`` 的 ``bucket_name`` / ``endpoint`` / ``region`` /
+    ``access_key`` / ``secret_key``。任一关键字段缺失即返回 None。
+    """
+    if oss_config:
+        storage_type = str(oss_config.get("storage_type") or "")
+        bucket_name = oss_config.get("oss_bucket_name")
+        access_key = oss_config.get("oss_access_key")
+        secret_key = oss_config.get("oss_secret_key")
+        region = oss_config.get("oss_region")
+        endpoint = oss_config.get("oss_endpoint")
+    else:
+        from configs import dify_config
 
-    return dify_config.STORAGE_TYPE == StorageType.JDCLOUD_OSS and bool(
-        dify_config.JDCLOUD_OSS_ACCESS_KEY
-        and dify_config.JDCLOUD_OSS_SECRET_KEY
-        and dify_config.JDCLOUD_OSS_BUCKET_NAME
+        storage_type = str(dify_config.STORAGE_TYPE)
+        bucket_name = dify_config.JDCLOUD_OSS_BUCKET_NAME
+        access_key = dify_config.JDCLOUD_OSS_ACCESS_KEY
+        secret_key = dify_config.JDCLOUD_OSS_SECRET_KEY
+        region = dify_config.JDCLOUD_OSS_REGION
+        endpoint = dify_config.JDCLOUD_OSS_ENDPOINT
+
+    if not (bucket_name and access_key and secret_key and endpoint):
+        return None
+    if storage_type not in _S3_COMPATIBLE_STORAGE_TYPES:
+        return None
+    return SimpleNamespace(
+        bucket_name=str(bucket_name),
+        access_key=str(access_key),
+        secret_key=str(secret_key),
+        region=str(region) if region else "cn-north-1",
+        endpoint=str(endpoint),
     )
 
 
-def build_snapshot_oss() -> SnapshotOSS | None:
-    """Construct the adapter over the unified storage backend (STORAGE_TYPE 工厂);
-    None when the selected backend doesn't satisfy the snapshot contract.
+def oss_credentials_present(oss_config: Mapping[str, object] | None = None) -> bool:
+    """The unified S3 config (push-first, env-fallback) is complete and usable."""
+    return _resolve_oss_config(oss_config) is not None
 
-    Construction pings the bucket (``head_bucket``), so callers build lazily and
-    only once per process; a construction failure surfaces to the caller as an
-    IO error rather than being swallowed here.
+
+def build_snapshot_oss(oss_config: Mapping[str, object] | None = None) -> SnapshotOSS | None:
+    """Construct the adapter over a generic S3-compatible backend.
+
+    push 下发凭据(storage_type/oss_*)优先; 否则回落 node 自身 ``JDCLOUD_OSS_*``
+    env。后端无关 —— 只要最终凭据指向任意 S3 兼容端点都可用。
     """
 
-    if not oss_credentials_present():
+    cfg = _resolve_oss_config(oss_config)
+    if cfg is None:
         return None
-    from configs import dify_config
-    from extensions.ext_storage import Storage
-
-    return SnapshotOSS(cast(_StorageLike, Storage.get_storage_factory(dify_config.STORAGE_TYPE)()))
+    client = build_s3_client(
+        access_key=cfg.access_key,
+        secret_key=cfg.secret_key,
+        endpoint=cfg.endpoint,
+        region=cfg.region,
+    )
+    return SnapshotOSS(SimpleNamespace(bucket_name=cfg.bucket_name, folder="", client=client))
