@@ -274,9 +274,6 @@ class TestInternalRegister:
             "ssrf_proxy_all_url",
             "ssrf_proxy_http_url",
             "ssrf_proxy_https_url",
-            "plugin_daemon_url",
-            "plugin_daemon_key",
-            "plugin_daemon_timeout",
             "workspace_file_max_bytes",
             "app_default_layer_size",
         }

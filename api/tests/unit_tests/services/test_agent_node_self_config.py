@@ -1,0 +1,46 @@
+"""build_platform_config node-facing SSRF derivation (agent-node-logical-binding §1 ②).
+
+The node-facing squid SSRF egress is dispatched by the console: explicit
+``AGENT_NODE_SSRF_PROXY_URL`` wins, else the console's own non-loopback IP + :3128,
+else None (fail-closed). plugin_daemon 三元组已从 platform_config 移除(node 的
+插件工具调用走 console 中继,不直连 plugin_daemon)。
+"""
+
+from __future__ import annotations
+
+from services.agent_node_self_config import _node_facing_squid_url, build_platform_config
+
+
+def _patch(monkeypatch, *, configured: str | None, local_host: str | None) -> None:
+    monkeypatch.setattr(
+        "services.agent_node_self_config.dify_config.AGENT_NODE_SSRF_PROXY_URL",
+        configured,
+        raising=False,
+    )
+    monkeypatch.setattr("services.agent_node_self_config._resolve_local_host", lambda: local_host)
+
+
+def test_squid_url_uses_explicit_config(monkeypatch) -> None:
+    _patch(monkeypatch, configured="http://lb:3128", local_host="10.0.0.5")
+    assert _node_facing_squid_url() == "http://lb:3128"
+
+
+def test_squid_url_derives_local_ip_when_unset(monkeypatch) -> None:
+    _patch(monkeypatch, configured=None, local_host="10.0.0.5")
+    assert _node_facing_squid_url() == "http://10.0.0.5:3128"
+
+
+def test_squid_url_none_when_no_config_and_no_ip(monkeypatch) -> None:
+    _patch(monkeypatch, configured=None, local_host=None)
+    assert _node_facing_squid_url() is None
+
+
+def test_platform_config_carries_ssrf_and_drops_plugin_daemon(monkeypatch) -> None:
+    _patch(monkeypatch, configured="http://lb:3128", local_host="10.0.0.5")
+    cfg = build_platform_config()
+    assert cfg["ssrf_proxy_http_url"] == "http://lb:3128"
+    assert cfg["ssrf_proxy_https_url"] == "http://lb:3128"
+    assert cfg["ssrf_proxy_all_url"] is None
+    assert "plugin_daemon_url" not in cfg
+    assert "plugin_daemon_key" not in cfg
+    assert "plugin_daemon_timeout" not in cfg

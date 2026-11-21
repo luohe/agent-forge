@@ -17,7 +17,6 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
-from .agent_model_proxy import AgentModelProxyConfig
 from .hosted_service import HostedServiceConfig
 
 module_logger = logging.getLogger(__name__)
@@ -1437,18 +1436,18 @@ class SandboxExpiredRecordsCleanConfig(BaseSettings):
 
 
 class AgentNodeConfig(BaseSettings):
-    """App-runtime Node Agent settings (Claude Agent SDK client migration).
+    """App Node Agent 侧配置（bootstrap + 本机 host/绑定 + 容器运行时）。
 
-    A Node Agent runs on a dedicated App node's host (systemd), manages one Docker
-    container per App, and reports heartbeat/resources to Redis. Values follow the
-    压测 Global Constraints defaults; the node id / control-plane URL / internal URL
-    are per-deployment and have no default.
+    node 进程启动即读、无法由控制面下发的那部分（身份/第一跳/端口/数据目录/
+    镜像）。平台级运行配置（模型代理 limit/timeout、workspace 上限、可写层大小、
+    SSRF 出站、placement 磁盘水位）已拆到 ``AgentNodeConsoleConfig``——控制面
+    持有、经 self-config push 下发。
     """
 
     AGENT_NODE_PHYSICAL_ID: str | None = Field(
         description=(
             "This App node host's physical (resource) identity; bootstrap-only, hostname fallback allowed. "
-            "It is NOT a business identity — the business logical node id arrives via self-config pull "
+            "It is NOT a business identity — the business logical node id arrives via self-config push "
             "after an admin binds this physical node (agent-node-logical-binding)"
         ),
         default=None,
@@ -1485,10 +1484,6 @@ class AgentNodeConfig(BaseSettings):
         ),
         default="/export/agent-apps",
     )
-    AGENT_NODE_DOCKER_DATA_ROOT: str = Field(
-        description="dockerd --data-root inside the Node container (DinD image/container layer store)",
-        default="/export/docker",
-    )
     AGENT_APP_IMAGE: str = Field(
         description="Docker image for the App container (Runner entrypoint)",
         default="agentforge-app:latest",
@@ -1497,13 +1492,32 @@ class AgentNodeConfig(BaseSettings):
         description="Fixed non-root UID the App container runs as; dirs are chowned to it (G-9)",
         default=1001,
     )
-    AGENT_APP_CONTAINER_IDLE_SECONDS: PositiveInt = Field(
-        description="Idle seconds before the whole App container is stopped (dirs kept)",
-        default=1800,
+    # --- Node-local model proxy bootstrap bind(模型代理的 limit/逻辑模型在
+    # AgentNodeConsoleConfig, 控制面 push 下发) ---
+    AGENT_NODE_MODEL_PROXY_BIND_HOST: str | None = Field(default=None)
+    AGENT_NODE_MODEL_PROXY_BIND_PORT: PositiveInt = Field(default=8110, le=65_535)
+    AGENT_NODE_MODEL_PROXY_NETWORK: str = Field(default="agent-model-proxy")
+    AGENT_NODE_MODEL_PROXY_URL: str | None = Field(default=None)
+
+
+class AgentNodeConsoleConfig(BaseSettings):
+    """控制面持有的、面向 node 的平台级配置（agent-node-logical-binding §1 ②）。
+
+    控制面经 ``build_platform_config()`` push 下发绑定节点(请求时生效, 无需 node
+    重启)。node 侧 env 一律不配这些键。
+    """
+
+    AGENT_NODE_SSRF_PROXY_URL: str | None = Field(
+        description=(
+            "Node-facing squid SSRF egress pushed to bound nodes via platform config. Optional: "
+            "empty = derive http://<console-own-ip>:3128 (squid embedded, SSRF_HTTP_PORT); set it "
+            "explicitly when nodes reach the console via an LB/domain different from the console's own IP."
+        ),
+        default=None,
     )
-    AGENT_APP_SOFT_QUOTA_BYTES: PositiveInt = Field(
-        description="Soft storage quota per App; over it the App enters maintenance mode",
-        default=5 * 1024 * 1024 * 1024,
+    AGENT_NODE_DISK_MIN_FREE_GB: NonNegativeFloat = Field(
+        description="Min free disk (GB) on a node required for app placement; 0 disables the disk guard",
+        default=5.0,
     )
     AGENT_WORKSPACE_FILE_MAX_BYTES: PositiveInt = Field(
         description="Maximum content size in bytes for one Agent Workspace file",
@@ -1513,34 +1527,18 @@ class AgentNodeConfig(BaseSettings):
         description="Container default writable layer write ceiling (docker storage-opt size)",
         default="2G",
     )
-    AGENT_NODE_HEARTBEAT_INTERVAL_SECONDS: PositiveInt = Field(
-        description="Seconds between Node Agent heartbeats to Redis (TTL is 30s)",
-        default=10,
-    )
-    # --- placement declaration (agent-node-placement FR-2), reported at
-    # registration; empty/absent = today's behavior (all tenants, unlimited). ---
-    AGENT_NODE_ALLOWED_TENANTS: str = Field(
-        description="Comma-separated tenant ids allowed to bind apps to this Node; empty = all tenants",
-        default="",
-    )
-    AGENT_NODE_MAX_APPS: int | None = Field(
-        description="Max Agent Apps this Node accepts (binding-table quota); unset = unlimited",
-        default=None,
-    )
-    AGENT_NODE_DISPLAY_NAME: str | None = Field(
-        description="Display name for the node selector; unset falls back to node_id",
-        default=None,
-    )
-    AGENT_NODE_DISK_MIN_FREE_GB: NonNegativeFloat = Field(
-        description="Min free disk (GB) on a node required for app placement; 0 disables the disk guard",
-        default=5.0,
-    )
+    AGENT_NODE_MODEL_PROXY_LOGICAL_MODEL: str = Field(default="agentforge-model")
+    AGENT_NODE_MODEL_PROXY_BODY_LIMIT_BYTES: PositiveInt = Field(default=10 * 1024 * 1024)
+    AGENT_NODE_MODEL_PROXY_RESPONSE_LIMIT_BYTES: PositiveInt = Field(default=32 * 1024 * 1024)
+    AGENT_NODE_MODEL_PROXY_EVENT_LIMIT_BYTES: PositiveInt = Field(default=1024 * 1024)
+    AGENT_NODE_MODEL_PROXY_FIRST_RESPONSE_TIMEOUT_SECONDS: PositiveInt = Field(default=30)
+    AGENT_NODE_MODEL_PROXY_STREAM_TIMEOUT_SECONDS: PositiveInt = Field(default=1200)
 
 
 class FeatureConfig(
     # place the configs in alphabet order
-    AgentModelProxyConfig,
     AgentNodeConfig,
+    AgentNodeConsoleConfig,
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     BillingConfig,
