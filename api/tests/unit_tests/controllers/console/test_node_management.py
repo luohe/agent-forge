@@ -62,6 +62,9 @@ class _StubRuntimeState:
 def fake_session(monkeypatch) -> Mock:
     session = Mock()
     session.scalar.return_value = 0  # default app_count for view building
+    # _app_count 现经 count_live_node_apps → _node_binding_app_ids → session.scalars(...);
+    # 空返回让 _live_app_ids 短路、count 落 0（无 monkeypatch 的视图测试走这条路）。
+    session.scalars.return_value = []
 
     @contextmanager
     def fake_create_session():
@@ -174,7 +177,7 @@ def _list_request(app: Flask):
 def test_mgmt_list_builds_full_views(
     app: Flask, fake_session: Mock, stub_runtime: _StubRuntimeState, monkeypatch
 ) -> None:
-    fake_session.scalar.return_value = 3
+    monkeypatch.setattr(mgmt, "count_live_node_apps", Mock(return_value=3))
     stub_runtime.alive = {"node-a"}
     stub_runtime.resources = {
         "node-a": NodeResource(node_id="node-a", disk_free_pct=0.62, disk_free_gb=82.5, cpu_pct=0.4, mem_pct=0.5),

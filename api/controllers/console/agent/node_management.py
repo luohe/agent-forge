@@ -32,7 +32,7 @@ from typing import Any, NoReturn
 
 from flask import request
 from flask_restx import Resource
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import Forbidden
 
@@ -75,7 +75,7 @@ from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
 from models.account import TenantAccountRole
-from models.agent_app_instance import AgentAppNodeBinding, Node
+from models.agent_app_instance import Node
 from services.agent_node_management_service import (
     BindingConflictError,
     NodeIdConflictError,
@@ -85,6 +85,7 @@ from services.agent_node_management_service import (
     NodeStillBoundError,
     NodeWipingError,
     bind_node,
+    count_live_node_apps,
     create_node,
     delete_node,
     list_node_apps,
@@ -421,11 +422,8 @@ _MANAGEMENT_DOC = " cross-workspace; admin-only; internal_url visible here only.
 
 
 def _app_count(session, node_id: str) -> int:
-    """Bound-app count via COUNT on the binding table (no JOIN)."""
-    return int(
-        session.scalar(select(func.count(AgentAppNodeBinding.app_id)).where(AgentAppNodeBinding.node_id == node_id))
-        or 0
-    )
+    """Live agent apps on this node (binding exists + app exists + agent ACTIVE)."""
+    return count_live_node_apps(session, node_id=node_id)
 
 
 def _build_logical_node_view(session, node: Node, runtime: RedisRuntimeState) -> dict[str, Any]:

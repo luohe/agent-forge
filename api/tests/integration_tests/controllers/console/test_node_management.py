@@ -254,12 +254,16 @@ def resource_pool() -> Generator[dict[str, list[str]], None, None]:
     created: dict[str, list[str]] = {"nodes": [], "apps": [], "redis_ids": []}
     yield created
     with session_factory.create_session() as session:
+        from models.agent import Agent
+
         if created["nodes"]:
             # Defensive: sweep any app bindings still pointing at test nodes
             # (a test aborting mid-flow could leave one behind).
             session.execute(delete(AgentAppNodeBinding).where(AgentAppNodeBinding.node_id.in_(created["nodes"])))
         if created["apps"]:
             session.execute(delete(AgentAppNodeBinding).where(AgentAppNodeBinding.app_id.in_(created["apps"])))
+            # Live app fixtures also carry a backing roster Agent row (app_id = app.id).
+            session.execute(delete(Agent).where(Agent.app_id.in_(created["apps"])))
         for app_id in created["apps"]:
             app = session.get(App, app_id)
             if app is not None:
@@ -461,22 +465,40 @@ class TestNodePatchDelete:
             assert node.physical_node_id == bound_node["physical_id"]
 
     def test_delete_node_with_app_binding_409_owns_app_bindings(self, owner_caller, resource_pool):
+        from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+
         node_id = _unique_id("ln")
         resource_pool["nodes"].append(node_id)
         _create_node(owner_caller, node_id)
-        app_id, tenant_id = str(uuid4()), str(uuid4())
         with session_factory.create_session() as session:
-            session.add(AgentAppNodeBinding(app_id=app_id, tenant_id=tenant_id, node_id=node_id))
+            app = App(
+                tenant_id=str(uuid4()),
+                name=f"qa-{uuid4().hex[:8]}",
+                mode="agent",
+                status="normal",
+                enable_site=True,
+                enable_api=True,
+            )
+            session.add(app)
+            session.flush()
+            # 活应用 = app 存在 + backing roster agent ACTIVE；残留 binding(app 已删) 不拦删除。
+            session.add(
+                Agent(
+                    tenant_id=app.tenant_id,
+                    name=app.name,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                    app_id=app.id,
+                    status=AgentStatus.ACTIVE,
+                )
+            )
+            session.add(AgentAppNodeBinding(app_id=app.id, tenant_id=app.tenant_id, node_id=node_id))
             session.commit()
-        try:
-            response = owner_caller.delete(f"{_MGMT}/{node_id}")
-            _assert_http_error(response, 409, "node_owns_app_bindings")
-        finally:
-            with session_factory.create_session() as session:
-                binding = session.get(AgentAppNodeBinding, app_id)
-                if binding is not None:
-                    session.delete(binding)
-                    session.commit()
+            app_id = app.id
+        resource_pool["apps"].append(app_id)
+
+        response = owner_caller.delete(f"{_MGMT}/{node_id}")
+        _assert_http_error(response, 409, "node_owns_app_bindings")
 
 
 # ─────────────── list views ───────────────
@@ -734,6 +756,8 @@ class TestNodeApps:
         assert body == {"apps": []}
 
     def test_apps_lists_bound_app_id_and_name(self, owner_caller, resource_pool):
+        from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+
         node_id = _unique_id("ln")
         resource_pool["nodes"].append(node_id)
         _create_node(owner_caller, node_id)
@@ -748,6 +772,16 @@ class TestNodeApps:
             )
             session.add(app)
             session.flush()
+            session.add(
+                Agent(
+                    tenant_id=app.tenant_id,
+                    name=app.name,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                    app_id=app.id,
+                    status=AgentStatus.ACTIVE,
+                )
+            )
             session.add(AgentAppNodeBinding(app_id=app.id, tenant_id=app.tenant_id, node_id=node_id))
             session.commit()
             app_id, app_name = app.id, app.name

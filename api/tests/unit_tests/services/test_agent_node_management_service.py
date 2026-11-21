@@ -87,6 +87,33 @@ def _add_binding(sf, *, app_id, node_id) -> None:
         session.commit()
 
 
+def _add_live_app(sf, *, app_id, name, node_id, archived: bool = False) -> None:
+    """Create a real App + roster Agent (ACTIVE by default) + a binding to node_id.
+
+    Mirrors the production shape a binding points at; ``archived=True`` marks the
+    backing agent ARCHIVED (decommissioned) to exercise the ghost-filtering path.
+    """
+    from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+    from models.model import App
+
+    with sf() as session:
+        App.__table__.create(session.get_bind(), checkfirst=True)
+        Agent.__table__.create(session.get_bind(), checkfirst=True)
+        session.add(App(id=app_id, tenant_id="tenant-a", name=name, mode="agent", enable_site=False, enable_api=False))
+        session.add(
+            Agent(
+                tenant_id="tenant-a",
+                name=name,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=app_id,
+                status=AgentStatus.ARCHIVED if archived else AgentStatus.ACTIVE,
+            )
+        )
+        session.add(AgentAppNodeBinding(app_id=app_id, tenant_id="tenant-a", node_id=node_id))
+        session.commit()
+
+
 def _get_node(sf, node_id) -> Node | None:
     with sf() as session:
         return session.get(Node, node_id)
@@ -393,25 +420,31 @@ def test_deployment_switch_sets_flag_and_needs_bound_node() -> None:
     assert stored.service_state == ServiceState.SERVING  # switch does not touch service_state
 
 
-def test_delete_node_requires_unbound_and_no_app_bindings() -> None:
+def test_delete_node_requires_unbound_and_no_live_app_bindings() -> None:
     sf = _session_factory()
     with sf() as session:
         create_node(session, node_id="node-a")
         create_node(session, node_id="node-b")
         create_node(session, node_id="node-c")
+        create_node(session, node_id="node-d")
         bind_node(session, logical_node_id="node-a", physical_node_id="p-1", internal_url="http://1:1")
         session.commit()
-    _add_binding(sf, app_id="app-1", node_id="node-b")
+    _add_live_app(sf, app_id="app-live", name="在线应用", node_id="node-b")
+    _add_binding(sf, app_id="app-ghost", node_id="node-c")  # app 已不存在的残留 binding
+    _add_live_app(sf, app_id="app-archived", name="已归档", node_id="node-d", archived=True)
 
     with sf() as session:
         with pytest.raises(NodeStillBoundError):
             delete_node(session, node_id="node-a")  # still physically bound
         with pytest.raises(NodeOwnsAppBindingsError):
-            delete_node(session, node_id="node-b")  # has app bindings
+            delete_node(session, node_id="node-b")  # 名下仍有活应用
 
-        delete_node(session, node_id="node-c")
+        delete_node(session, node_id="node-c")  # 残留 binding 不拦
+        delete_node(session, node_id="node-d")  # 归档 agent 不拦
         session.commit()
     assert _get_node(sf, "node-c") is None
+    assert _get_node(sf, "node-d") is None
+    assert _get_node(sf, "node-b") is not None  # 仍被拦，未删
 
 
 def test_delete_missing_node_raises_not_found() -> None:
@@ -432,20 +465,12 @@ def test_list_nodes_returns_all_in_creation_order() -> None:
     assert [n.node_id for n in nodes] == ["node-b", "node-a"]
 
 
-def test_list_node_apps_returns_app_ids_with_names() -> None:
-    from models.model import App  # imported here: heavier model graph
-
+def test_list_node_apps_returns_only_live_app_ids_with_names() -> None:
     sf = _session_factory()
-    with sf() as session:
-        App.__table__.create(session.get_bind(), checkfirst=True)
-        for app_id, name in (("app-1", "客服助手"), ("app-2", "数据报表")):
-            session.add(
-                App(id=app_id, tenant_id="tenant-a", name=name, mode="agent-chat", enable_site=False, enable_api=False)
-            )
-        session.commit()
-    _add_binding(sf, app_id="app-1", node_id="node-a")
-    _add_binding(sf, app_id="app-2", node_id="node-a")
-    _add_binding(sf, app_id="app-3", node_id="node-b")
+    _add_live_app(sf, app_id="app-1", name="客服助手", node_id="node-a")
+    _add_live_app(sf, app_id="app-2", name="数据报表", node_id="node-a")
+    _add_binding(sf, app_id="app-3", node_id="node-a")  # 无 app 的残留 binding
+    _add_live_app(sf, app_id="app-4", name="已归档", node_id="node-a", archived=True)
 
     from services.agent_node_management_service import list_node_apps
 

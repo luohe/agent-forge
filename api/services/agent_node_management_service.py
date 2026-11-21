@@ -25,7 +25,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.datetime_utils import naive_utc_now
+from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
 from models.agent_app_instance import AgentAppNodeBinding, Node, NodeStatus, ServiceState
+from models.model import App
 from services.agent_node_registration_service import NodeInstanceIndex, _invalidate_stale_instances
 from services.agent_node_self_config import build_self_config, push_self_config_payload
 
@@ -303,14 +305,11 @@ def update_node(
 
 
 def delete_node(session: Session, *, node_id: str) -> None:
-    """Delete a logical node — only when unbound and owning no app bindings."""
+    """Delete a logical node — only when unbound and owning no live app bindings."""
     node = _get_node_or_raise(session, node_id)
     if node.physical_node_id is not None:
         raise NodeStillBoundError(f"node {node_id} is still bound to {node.physical_node_id}")
-    first_binding = session.scalar(
-        select(AgentAppNodeBinding.app_id).where(AgentAppNodeBinding.node_id == node_id).limit(1)
-    )
-    if first_binding is not None:
+    if _live_app_ids(session, set(_node_binding_app_ids(session, node_id))):
         raise NodeOwnsAppBindingsError(f"node {node_id} still owns app bindings")
     session.delete(node)
 
@@ -320,23 +319,56 @@ def list_nodes(session: Session) -> list[Node]:
     return list(session.scalars(select(Node).order_by(Node.created_at)))
 
 
-def list_node_apps(session: Session, *, node_id: str) -> list[dict[str, str | None]]:
-    """Apps bound to this node: binding rows by node_id + ``apps`` point lookups.
-
-    No JOIN. A missing ``apps`` row (or an unreadable table) degrades the entry
-    to ``name=None`` instead of dropping the binding (the app_id is the truth).
-    """
-    from models.model import App
-
-    app_ids = list(
+def _node_binding_app_ids(session: Session, node_id: str) -> list[str]:
+    """All app_ids bound to this node, in binding creation order."""
+    return list(
         session.scalars(
             select(AgentAppNodeBinding.app_id)
             .where(AgentAppNodeBinding.node_id == node_id)
             .order_by(AgentAppNodeBinding.created_at)
         )
     )
-    views: list[dict[str, str | None]] = []
-    for app_id in app_ids:
-        app = session.get(App, app_id)
-        views.append({"app_id": app_id, "name": app.name if app is not None else None})
-    return views
+
+
+def _live_app_ids(session: Session, app_ids: set[str]) -> set[str]:
+    """Filter app_ids to the live subset: app row exists + roster agent ACTIVE.
+
+    两批 ``IN`` 查询判活(不逐条、不 JOIN): 先筛出仍存在的 app, 再筛出其中
+    backing agent 仍 ACTIVE 的。归档(archived)的历史 agent 与已删 app 的残留
+    binding 都不算——与 console agent 列表的口径一致。
+    """
+    if not app_ids:
+        return set()
+    existing = set(session.scalars(select(App.id).where(App.id.in_(app_ids))))
+    if not existing:
+        return set()
+    return set(
+        session.scalars(
+            select(Agent.app_id).where(
+                Agent.app_id.in_(existing),
+                Agent.scope == AgentScope.ROSTER,
+                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
+                Agent.status == AgentStatus.ACTIVE,
+            )
+        )
+    )
+
+
+def count_live_node_apps(session: Session, *, node_id: str) -> int:
+    """Number of live agent apps currently placed on this node (应用数徽标)."""
+    return len(_live_app_ids(session, set(_node_binding_app_ids(session, node_id))))
+
+
+def list_node_apps(session: Session, *, node_id: str) -> list[dict[str, str | None]]:
+    """Live agent apps placed on this node, in binding creation order.
+
+    Batched ``IN`` lookups (no JOIN, no per-app point query): binding rows give
+    the app_id set, the live subset (app exists + roster agent ACTIVE) is then
+    resolved in two batch queries, and names in one more.
+    """
+    app_ids = _node_binding_app_ids(session, node_id)
+    live = _live_app_ids(session, set(app_ids))
+    if not live:
+        return []
+    names = {app.id: app.name for app in session.scalars(select(App).where(App.id.in_(live)))}
+    return [{"app_id": aid, "name": names.get(aid)} for aid in app_ids if aid in live]
