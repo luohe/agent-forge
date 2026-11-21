@@ -1,9 +1,12 @@
 import type { RefObject } from 'react'
+import { useState } from 'react'
 import type { PluginDetail } from '../types'
+import { PluginCategoryEnum } from '../types'
 import type { PluginPageContentInset } from './content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Tabs, TabsList, TabsTab } from '@langgenius/dify-ui/tabs'
 import {
   ScrollAreaContent,
   ScrollAreaRoot,
@@ -13,6 +16,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useTranslation } from 'react-i18next'
 import Loading from '@/app/components/base/loading'
+import { InternalCatalogList } from '@/app/components/plugins/catalog/internal-catalog-list'
 import { useToolMarketplacePanel } from '@/app/components/integrations/hooks/use-tool-marketplace-panel'
 import IntegrationsToolProviderCard from '@/app/components/integrations/tool-provider-card'
 import Marketplace from '@/app/components/tools/marketplace'
@@ -23,6 +27,7 @@ type BuiltinMarketplacePanelProps = {
   contentInset: PluginPageContentInset
   keywords: string
   tagFilterValue: string[]
+  category?: PluginCategoryEnum
 }
 
 const BuiltinMarketplacePanel = ({
@@ -30,12 +35,14 @@ const BuiltinMarketplacePanel = ({
   contentInset,
   keywords,
   tagFilterValue,
+  category,
 }: BuiltinMarketplacePanelProps) => {
   const { isMarketplaceArrowVisible, marketplaceContext, showMarketplacePanel, toolListTailRef } =
     useToolMarketplacePanel({
       containerRef,
       keywords,
       tagFilterValue,
+      category,
     })
 
   return (
@@ -64,6 +71,7 @@ type PluginsPanelResultsProps = {
   firstPluginTarget?: string
   filteredBuiltinTools: Collection[]
   filteredList: Array<PluginDetail & { latest_version: string }>
+  catalogCategory?: PluginCategoryEnum
   hasToolMarketplacePanel: boolean
   hasVisibleBuiltinTools: boolean
   hasVisiblePlugins: boolean
@@ -87,6 +95,7 @@ const PluginsPanelResults = ({
   firstPluginTarget,
   filteredBuiltinTools,
   filteredList,
+  catalogCategory,
   hasToolMarketplacePanel,
   hasVisibleBuiltinTools,
   hasVisiblePlugins,
@@ -99,6 +108,7 @@ const PluginsPanelResults = ({
   tagFilterValue,
 }: PluginsPanelResultsProps) => {
   const { t } = useTranslation()
+  const [activeMarket, setActiveMarket] = useState<'external' | 'internal'>('external')
 
   return (
     <ScrollAreaRoot
@@ -152,13 +162,48 @@ const PluginsPanelResults = ({
               )}
             </div>
           )}
-          {hasToolMarketplacePanel && (
-            <BuiltinMarketplacePanel
-              containerRef={containerRef}
-              contentInset={contentInset}
-              keywords={keywords}
-              tagFilterValue={tagFilterValue}
-            />
+          {catalogCategory && hasToolMarketplacePanel && (
+            <div className="mt-2 border-t border-divider-subtle pt-1">
+              <Tabs
+                value={activeMarket}
+                onValueChange={(value) => {
+                  if (value === null || value === undefined) return
+                  setActiveMarket(value as 'external' | 'internal')
+                }}
+              >
+                <TabsList>
+                  <TabsTab value="external">外部市场</TabsTab>
+                  <TabsTab value="internal">内部市场</TabsTab>
+                </TabsList>
+              </Tabs>
+              {activeMarket === 'external'
+                ? (
+                    <BuiltinMarketplacePanel
+                      containerRef={containerRef}
+                      contentInset={contentInset}
+                      keywords={keywords}
+                      tagFilterValue={tagFilterValue}
+                      category={catalogCategory}
+                    />
+                  )
+                : (
+                    <InternalCatalogList
+                      category={catalogCategory === PluginCategoryEnum.trigger ? 'trigger' : 'tool'}
+                      keywords={keywords}
+                      tags={tagFilterValue}
+                    />
+                  )}
+            </div>
+          )}
+          {catalogCategory && !hasToolMarketplacePanel && (
+            <div className={cn((hasVisiblePlugins || hasVisibleBuiltinTools) && 'mt-2 border-t border-divider-subtle')}>
+              <InternalCatalogList
+                category={catalogCategory === PluginCategoryEnum.trigger ? 'trigger' : 'tool'}
+                keywords={keywords}
+                tags={tagFilterValue}
+                showHeading
+              />
+            </div>
           )}
         </ScrollAreaContent>
       </ScrollAreaViewport>

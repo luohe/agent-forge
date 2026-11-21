@@ -12,6 +12,17 @@ const mockSetVersionPickerOpen = vi.fn()
 const mockHandleUpdate = vi.fn()
 const mockHandleUpdatedFromMarketplace = vi.fn()
 const mockHandleDelete = vi.fn()
+const mockRefetchToolProviders = vi.fn()
+const toolProvidersState = vi.hoisted(() => ({
+  data: [
+    {
+      name: 'tool-plugin/provider-a',
+      type: 'builtin',
+      allow_delete: true,
+    },
+  ] as Array<{ name: string; type: string; allow_delete: boolean }>,
+  isSuccess: true,
+}))
 
 const render = (ui: ReactElement) => {
   const queryClient = createAccountProfileQueryClient({ timezone: 'UTC' })
@@ -26,13 +37,9 @@ vi.mock('@/hooks/use-theme', () => ({
 
 vi.mock('@/service/use-tools', () => ({
   useAllToolProviders: () => ({
-    data: [
-      {
-        name: 'tool-plugin/provider-a',
-        type: 'builtin',
-        allow_delete: true,
-      },
-    ],
+    data: toolProvidersState.data,
+    isSuccess: toolProvidersState.isSuccess,
+    refetch: mockRefetchToolProviders,
   }),
 }))
 
@@ -226,6 +233,14 @@ const createDetail = (overrides: Partial<PluginDetail> = {}): PluginDetail =>
 describe('DetailHeader', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    toolProvidersState.data = [
+      {
+        name: 'tool-plugin/provider-a',
+        type: 'builtin',
+        allow_delete: true,
+      },
+    ]
+    toolProvidersState.isSuccess = true
   })
 
   it('renders the plugin summary, source badge, auth section, and modal container', () => {
@@ -260,5 +275,14 @@ describe('DetailHeader', () => {
     expect(mockHandleUpdate).toHaveBeenCalledTimes(2)
     expect(mockHandleUpdate).toHaveBeenNthCalledWith(1, true)
     expect(onHide).toHaveBeenCalled()
+  })
+
+  it('refetches tool providers when a just-installed tool is missing from the cached list', () => {
+    toolProvidersState.data = []
+
+    render(<DetailHeader detail={createDetail()} onHide={vi.fn()} onUpdate={vi.fn()} />)
+
+    expect(mockRefetchToolProviders).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('plugin-auth')).toHaveTextContent('')
   })
 })

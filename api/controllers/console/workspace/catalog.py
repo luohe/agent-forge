@@ -42,6 +42,11 @@ def _read_pkg() -> bytes:
     return content
 
 
+def _icon_path(entry) -> str:
+    """卡片 icon。字节在 storage（plugin-catalog/{id}.icon），不是工作空间里的已安装插件资源。"""
+    return f"/plugin-catalog/{entry.id}/icon"
+
+
 def _entry_dict(entry) -> dict[str, Any]:
     """列表字段（接口契约 §3），不含 capabilities / manifest 全量。"""
     return {
@@ -52,6 +57,7 @@ def _entry_dict(entry) -> dict[str, Any]:
         "category": entry.category.value,
         "label": entry.label,
         "description": entry.description,
+        "icon": _icon_path(entry),
         "tags": entry.tags,
         "memory": entry.memory,
         "permissions": entry.permissions,
@@ -104,7 +110,14 @@ def _page_envelope(items, total: int, page: int, limit: int) -> dict[str, Any]:
 def _icon_mimetype(data: bytes) -> str:
     if data.startswith(b"\x89PNG"):
         return "image/png"
-    if data.lstrip().startswith(b"<svg") or data.lstrip().startswith(b"<"):
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    stripped = data.lstrip()
+    if stripped.startswith((b"<svg", b"<?xml", b"<")):
         return "image/svg+xml"
     return "application/octet-stream"
 
@@ -236,11 +249,17 @@ class PluginCatalogInstallApi(Resource):
         return jsonable_encoder(result)
 
 
-@console_ns.route("/workspaces/current/plugin/catalog/<string:entry_id>/icon")
+@console_ns.route("/plugin-catalog/<string:entry_id>/icon")
 class PluginCatalogIconApi(Resource):
-    @login_required
+    """目录图标。从 storage 读字节，不经过工作空间，也不要登录（<img> 带不上鉴权头）。"""
+
+    @setup_required
     def get(self, entry_id: str):
         data = PluginCatalogService(db).get_icon_bytes(entry_id)
         if data is None:
             return "", 404
-        return send_file(io.BytesIO(data), mimetype=_icon_mimetype(data))
+        return send_file(
+            io.BytesIO(data),
+            mimetype=_icon_mimetype(data),
+            max_age=dify_config.TOOL_ICON_CACHE_MAX_AGE,
+        )

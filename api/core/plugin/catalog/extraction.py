@@ -25,15 +25,37 @@ def extract_readme(pkg: bytes) -> str | None:
     return None
 
 
-def extract_icon(pkg: bytes, icon_filename: str | None) -> bytes | None:
-    """读 manifest.icon 指向的图标字节，无文件或未声明返回 None。"""
-    if not icon_filename:
-        return None
+def extract_icon(pkg: bytes, icon_filename: str | None = None) -> bytes | None:
+    """读包内图标。
+
+    upload_pkg 返回的 manifest.icon 是 daemon 改写后的哈希文件名，zip 里没有这个名字。
+    优先用包内 manifest.yaml 的原始 icon（通常是 ``icon.svg``，文件在 ``_assets/`` 下）。
+    """
     with zipfile.ZipFile(io.BytesIO(pkg)) as zf:
-        try:
-            return zf.read(icon_filename)
-        except KeyError:
-            return None
+        names = set(zf.namelist())
+        for filename in (_manifest_icon_name(zf), icon_filename):
+            if not filename:
+                continue
+            for candidate in _icon_candidates(filename):
+                if candidate in names:
+                    return zf.read(candidate)
+    return None
+
+
+def _manifest_icon_name(zf: zipfile.ZipFile) -> str | None:
+    try:
+        data = yaml.safe_load(zf.read("manifest.yaml"))
+    except KeyError:
+        return None
+    if isinstance(data, dict) and isinstance(data.get("icon"), str):
+        return data["icon"]
+    return None
+
+
+def _icon_candidates(filename: str) -> list[str]:
+    name = filename.lstrip("./")
+    base = name.rsplit("/", 1)[-1]
+    return [name, f"_assets/{name}", f"_assets/{base}", f"./_assets/{base}"]
 
 
 def extract_capabilities(manifest: Any, pkg: bytes) -> dict:

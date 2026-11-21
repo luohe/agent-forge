@@ -17,7 +17,7 @@ import Empty from '../index'
 // Use vi.hoisted to define ALL mock state and functions so the local render
 // helper below (and downstream `vi.mock` factories) can read from the same
 // shared object regardless of declaration order.
-const { mockSetActiveTab, mockUseInstalledPluginList, mockState } = vi.hoisted(() => {
+const { mockPush, mockSetActiveTab, mockUseInstalledPluginList, mockState } = vi.hoisted(() => {
   const state = {
     filters: {
       categories: [] as string[],
@@ -36,11 +36,16 @@ const { mockSetActiveTab, mockUseInstalledPluginList, mockState } = vi.hoisted((
       | undefined,
   }
   return {
+    mockPush: vi.fn(),
     mockSetActiveTab: vi.fn(),
     mockUseInstalledPluginList: vi.fn(() => ({ data: state.pluginList })),
     mockState: state,
   }
 })
+
+vi.mock('@/next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+}))
 
 const render = (ui: ReactElement) =>
   renderWithConsoleQuery(ui, { systemFeatures: mockState.systemFeatures })
@@ -178,6 +183,19 @@ describe('Empty Component', () => {
 
       const buttons = screen.getAllByRole('button')
       buttons.forEach((button) => expect(button).toHaveClass('h-8', 'w-full', 'justify-start'))
+      expect(screen.queryByText('plugin.source.github')).not.toBeInTheDocument()
+      expect(screen.getByText('plugin.source.marketplace')).toBeInTheDocument()
+      expect(screen.getByText('plugin.source.local')).toBeInTheDocument()
+    })
+
+    it('opens the in-app trigger marketplace and does not offer GitHub', async () => {
+      render(<Empty contentInset="compact" variant="integrationsTrigger" />)
+      await flushEffects()
+
+      fireEvent.click(screen.getByText('plugin.source.marketplace'))
+
+      expect(mockPush).toHaveBeenCalledWith('/marketplace?category=trigger')
+      expect(mockSetActiveTab).not.toHaveBeenCalled()
     })
 
     it('should anchor the trigger tour target to the empty state content instead of the grow root', async () => {

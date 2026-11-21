@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ActionButton from '@/app/components/base/action-button'
 import Badge from '@/app/components/base/badge'
@@ -134,10 +134,27 @@ const DetailHeader = ({
   const isTool = category === PluginCategoryEnum.tool
   const providerBriefInfo = tool?.identity
   const providerKey = `${plugin_id}/${providerBriefInfo?.name}`
-  const { data: collectionList = [] } = useAllToolProviders(isTool)
+  const {
+    data: collectionList,
+    isSuccess: providersLoaded,
+    refetch: refetchToolProviders,
+  } = useAllToolProviders(isTool)
+  const providers = collectionList ?? []
   const provider = useMemo(() => {
-    return collectionList.find((collection) => collection.name === providerKey)
-  }, [collectionList, providerKey])
+    return providers.find((collection) => collection.name === providerKey)
+  }, [providers, providerKey])
+  // 工具提供方列表有 5 分钟缓存。刚装完就打开时，缓存里还没有这个提供方，配置区不会渲染。
+  const providerNotReady = isTool && providersLoaded && !!providerBriefInfo?.name && !provider
+  const retriedProviderKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!providerNotReady) {
+      retriedProviderKey.current = null
+      return
+    }
+    if (retriedProviderKey.current === providerKey) return
+    retriedProviderKey.current = providerKey
+    void refetchToolProviders()
+  }, [providerKey, providerNotReady, refetchToolProviders])
 
   const iconSrc = getIconSrc(icon, icon_dark, theme, tenant_id)
   const detailUrl = getDetailUrl(source, meta, author, name, currentLocale, theme)

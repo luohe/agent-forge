@@ -107,7 +107,7 @@ class PluginCatalogService:
         category = _category(manifest)  # 类型非 tool/trigger → 422
 
         readme_text = extraction.extract_readme(pkg)
-        icon_bytes = extraction.extract_icon(pkg, manifest.icon)
+        icon_bytes = extraction.extract_icon(pkg)
         capabilities = extraction.extract_capabilities(manifest, pkg)
         domains = domain_scanner.scan_domains(pkg)
         permissions = _map_permissions(manifest)
@@ -146,12 +146,13 @@ class PluginCatalogService:
         )
 
         if existing is None:
+            # id 在 model 上是 init=False（由 default 生成）。storage key 已按 entry_id 落盘，这里覆盖掉默认值。
             entry = PluginCatalogEntry(
-                id=entry_id,
                 uploader_id=account_id,
                 status=PluginCatalogStatus.LISTED,
                 **values,
             )
+            entry.id = entry_id
             self._session.add(entry)
         else:
             old_icon_key = existing.icon_key
@@ -222,7 +223,15 @@ class PluginCatalogService:
 
     def get_icon_bytes(self, entry_id: str) -> bytes | None:
         entry = self.get_entry(entry_id)
-        return storage.load_icon(entry.icon_key) if entry.icon_key else None
+        if entry.icon_key:
+            return storage.load_icon(entry.icon_key)
+        # 早期上传用了 daemon 改写后的 icon 文件名，zip 里对不上，icon_key 是空的。这里从包里补一次。
+        icon_bytes = extraction.extract_icon(storage.load_pkg(entry.pkg_key))
+        if not icon_bytes:
+            return None
+        entry.icon_key = storage.save_icon(entry.id, icon_bytes)
+        self._session.commit()
+        return icon_bytes
 
     def get_readme_text(self, entry_id: str) -> str | None:
         entry = self.get_entry(entry_id)

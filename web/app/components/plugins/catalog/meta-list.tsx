@@ -22,30 +22,40 @@ export function MetaList({ detail }: { detail: PluginCatalogDetail }) {
   ]
 
   return (
-    <div className="flex flex-col">
+    <div className="rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-bg px-3">
       {rows.map(([key, value]) => (
         <div
           key={key}
-          className="flex items-baseline justify-between gap-2 border-b border-divider-subtle py-1.5 last:border-none"
+          className="flex items-baseline justify-between gap-3 border-t border-dashed border-components-panel-border py-1.5 first:border-none"
         >
           <span className="shrink-0 system-xs-regular text-text-tertiary">{key}</span>
-          <span className="system-xs-medium text-text-primary text-right">{value}</span>
+          <span className="system-xs-medium text-text-primary text-right break-all">{value}</span>
         </div>
       ))}
-      <div className="flex items-baseline justify-between gap-2 py-1.5">
+      <div className="flex items-start justify-between gap-3 border-t border-dashed border-components-panel-border py-1.5">
         <span className="shrink-0 system-xs-regular text-text-tertiary">访问域名</span>
-        <span className="system-xs-medium text-text-primary text-right">
-          {domains.length === 0 ? '未发现出网调用' : shown.join('、')}
-          {domains.length > MAX_DOMAINS_SHOWN && (
-            <button
-              type="button"
-              className="ml-1 text-text-accent hover:text-text-accent-secondary"
-              onClick={() => setDomainsOpen((value) => !value)}
-            >
-              {domainsOpen ? '收起' : `展开其余 ${domains.length - MAX_DOMAINS_SHOWN} 个`}
-            </button>
+        <div className="min-w-0 text-right">
+          {domains.length === 0 && (
+            <span className="system-xs-medium text-text-primary">未发现出网调用</span>
           )}
-        </span>
+          {domains.length > 0 && domains.length <= MAX_DOMAINS_SHOWN && (
+            <span className="system-xs-medium text-text-primary break-all">{domains.join('、')}</span>
+          )}
+          {domains.length > MAX_DOMAINS_SHOWN && (
+            <div className="flex flex-col items-end gap-0.5">
+              {shown.map((domain, index) => (
+                <span key={`${domain}-${index}`} className="system-xs-medium text-text-primary break-all">{domain}</span>
+              ))}
+              <button
+                type="button"
+                className="system-xs-regular text-text-accent hover:text-text-accent-secondary"
+                onClick={() => setDomainsOpen((value) => !value)}
+              >
+                {domainsOpen ? '收起' : `展开其余 ${domains.length - MAX_DOMAINS_SHOWN} 个`}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

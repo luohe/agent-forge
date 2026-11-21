@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import type { InstallPackageResponse } from '@/app/components/plugins/types'
 import { API_PREFIX } from '@/config'
 import { del, get, post, upload } from './base'
 import { useInvalidateInstalledPluginList } from './use-plugins'
@@ -17,6 +18,8 @@ export type PluginCatalogEntry = {
   category: PluginCatalogCategory
   label: Record<string, string>
   description: Record<string, string>
+  /** 相对 console API 的图标路径；无图标为 null。字节在 storage，不是工作空间资源。 */
+  icon: string | null
   tags: string[]
   memory: number
   permissions: string[]
@@ -120,10 +123,17 @@ export const deleteCatalogEntry = (id: string) => {
 }
 
 export const installCatalogEntry = (id: string) => {
-  return post<unknown>(`/workspaces/current/plugin/catalog/${id}/install`)
+  return post<InstallPackageResponse>(`/workspaces/current/plugin/catalog/${id}/install`)
 }
 
-export const catalogIconUrl = (id: string) => `${API_PREFIX}/workspaces/current/plugin/catalog/${id}/icon`
+/** 把列表里的 icon 路径拼成浏览器能直接请求的地址。 */
+export const catalogIconUrl = (icon: string | null | undefined) => {
+  if (!icon)
+    return ''
+  if (icon.startsWith('http://') || icon.startsWith('https://'))
+    return icon
+  return `${API_PREFIX}${icon.startsWith('/') ? icon : `/${icon}`}`
+}
 
 // ─── hooks ─────────────────────────────────────────────────────────────
 
@@ -132,15 +142,17 @@ export const useMyCatalogInfinite = (category: PluginCatalogCategory | undefined
     queryKey: [NAME_SPACE, 'my', 'infinite', category],
     queryFn: ({ pageParam }) => fetchMyCatalog(category, pageParam as number),
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
   })
 }
 
-export const useCatalogListInfinite = (category: PluginCatalogCategory) => {
+export const useCatalogListInfinite = (category: PluginCatalogCategory, enabled = true) => {
   return useInfiniteQuery({
     queryKey: [NAME_SPACE, 'list', 'infinite', category],
     queryFn: ({ pageParam }) => fetchCatalogList(category, pageParam as number),
     initialPageParam: 1,
+    enabled,
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
   })
 }
