@@ -8,7 +8,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import {
   useCatalogMutations,
-  useMyCatalog,
+  useMyCatalogInfinite,
   type PluginCatalogCategory,
   type PluginCatalogEntry,
 } from '@/service/plugin-catalog'
@@ -31,12 +31,12 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
   const [pendingDelete, setPendingDelete] = useState<PluginCatalogEntry | null>(null)
   const getI18n = useRenderI18nObject()
 
-  const { data } = useMyCatalog(category, 1)
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useMyCatalogInfinite(category)
   const { unlist, relist, remove } = useCatalogMutations()
 
-  const entries = useMemo(() => data?.data ?? [], [data])
+  const entries = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data])
 
-  const stats = data?.summary ?? { total: 0, tool: 0, trigger: 0, unlisted: 0 }
+  const stats = data?.pages[0]?.summary ?? { total: 0, tool: 0, trigger: 0, unlisted: 0 }
 
   return (
     <>
@@ -86,6 +86,11 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
                 />
               ))}
             </div>
+            {hasNextPage && (
+              <div className="flex justify-center">
+                <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>加载更多</Button>
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

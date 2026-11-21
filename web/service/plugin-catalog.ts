@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { API_PREFIX } from '@/config'
 import { del, get, post, upload } from './base'
@@ -127,17 +127,21 @@ export const catalogIconUrl = (id: string) => `${API_PREFIX}/workspaces/current/
 
 // ─── hooks ─────────────────────────────────────────────────────────────
 
-export const useMyCatalog = (category: PluginCatalogCategory | undefined, page: number) => {
-  return useQuery({
-    queryKey: catalogQueryKeys.my(category, page),
-    queryFn: () => fetchMyCatalog(category, page),
+export const useMyCatalogInfinite = (category: PluginCatalogCategory | undefined) => {
+  return useInfiniteQuery({
+    queryKey: [NAME_SPACE, 'my', 'infinite', category],
+    queryFn: ({ pageParam }) => fetchMyCatalog(category, pageParam as number),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
   })
 }
 
-export const useCatalogList = (category: PluginCatalogCategory, page: number) => {
-  return useQuery({
-    queryKey: catalogQueryKeys.list(category, page),
-    queryFn: () => fetchCatalogList(category, page),
+export const useCatalogListInfinite = (category: PluginCatalogCategory) => {
+  return useInfiniteQuery({
+    queryKey: [NAME_SPACE, 'list', 'infinite', category],
+    queryFn: ({ pageParam }) => fetchCatalogList(category, pageParam as number),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
   })
 }
 
