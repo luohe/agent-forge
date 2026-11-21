@@ -6,8 +6,8 @@
 > 2026-11-11 变更:Runner 镜像供给从「node 镜像内嵌 rootfs tar + docker import」改为
 > 「任务四独立构建 agent-runner 镜像 + 运行期 docker pull」(详见 §5)。同时收录两条运行机
 > 实测:hub.is.jd.com 在**运行集群**是内置 mirror(自签占位 CA、匿名可读,≠ 构建机通道,
-> 见 §7.17);node 侧模型调用 SSRF fail-closed——模型配置带 api_base 时 node 必须配
-> SSRF_PROXY_*(否则发消息 422 model_endpoint_unsafe,见 §7.18)。
+> 见 §7.17);node 侧模型调用 SSRF fail-closed——模型配置带 api_base 时须经 SSRF 出站
+> (地址由控制面 self-config push 下发,否则发消息 422 model_endpoint_unsafe,见 §7.18)。
 > 2026-11-10 变更(agent-node-db-decouple 合入 main,aec64a6d):Node 与控制台 DB/存储解耦——
 > 节点不再直连 MySQL、不解租户私钥、不配对象存储;注册/凭据下发/工具调用/登录转发全部改走
 > console 中继(新增必填 AGENT_NODE_CONTROL_PLANE_URL,空则节点拒绝启动)。
@@ -225,8 +225,11 @@ JDCLOUD_OSS_REGION=cn-north-1
 JDCLOUD_OSS_ENDPOINT=https://s3-internal.cn-north-1.jdcloud-oss.com
 JDCLOUD_OSS_ACCESS_KEY=<京东云AK>
 JDCLOUD_OSS_SECRET_KEY=<京东云SK>
-# --- squid 对 node 开放监听(§5.1 SSRF_PROXY_* 跨机复用;4.6 放行 3128,见 §7.10) ---
+# --- squid 对 node 开放监听(node 的 SSRF 出站经 self-config push 下发;4.6 放行 3128,见 §7.18) ---
 SSRF_HTTP_PORT=0.0.0.0:3128
+# 下发给 node 的 SSRF 出站地址(可选):不填自动取本机 IP 派生 http://<本机IP>:3128;
+# node 经 LB/域名访问控制面时须显式配成 http://<控制面域名或IP>:3128
+#AGENT_NODE_SSRF_PROXY_URL=http://<控制面域名或IP>:3128
 # --- 插件集市直连(前端浏览器直接访问官方集市 marketplace.dify.ai,见 §7.24) ---
 NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 # --- JD SSO 登录(可选;四元组缺一视同未开启,登录页隐藏 JD 登录按钮回退邮箱登录;
@@ -267,7 +270,7 @@ api 内默认 OPENDAL_FS_ROOT=storage)。MySQL/Redis/Weaviate 数据已移到数
 **4.6 网络放行**
 
 - 对外:仅 **80**(平台入口;再经 NP负载/负载均衡绑访问入口)。**db-decouple 后 :80 同时是 App Node 的 console 中继入口**(`/console/api/agent-nodes/*`,CONTROL_TOKEN Bearer 鉴权),node 机器必须可达
-- 内部(控制面实例):**5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 §5.1 `SSRF_PROXY_*`,node 侧模型调 api_base 端点的出网全经它,见 §7.18)
+- 内部(控制面实例):**5002 / 3128** 只对 App Node 机器放行(步骤 5 回连用;安全组/防火墙白名单收口;**3128 = squid**,配合 §4.3 `SSRF_HTTP_PORT=0.0.0.0:3128` 与 `AGENT_NODE_SSRF_PROXY_URL`(self-config push 下发),node 侧模型调 api_base 端点的出网全经它,见 §7.18)
 - 内部(数据层 agent-data 实例):**3306 / 8080 / 50051** 只对控制面实例放行;**6379** 对控制面实例 + App Node 机器放行(node 心跳连的是数据层 redis,见 §5.1)
 - 出网:`s3-internal.<region>.jdcloud-oss.com` 内网接入点(选京东云 OSS 存储时,见 4.7;**console 组 + 数据层组都需要**:api 文件存储走 console,备份/恢复走数据层)
 - 出网:`marketplace.dify.ai:443`(插件集市,见 §7.24;api 侧拉 manifest/pkg 直连它,**不经 squid**;**仅 console 组需要**;前端集市浏览是用户浏览器直连 marketplace.dify.ai,属用户终端网络,不在本放行清单)
@@ -314,16 +317,15 @@ Runner 镜像供给(2026-11-11 pull 化,取代「rootfs 内嵌 + docker import�
 
 「新增配置文件」:路径 **`/etc/agentforge/env`**(与 §4.3 共用同一个 loader
 `docker/agent-forge/load-env-file.sh`;优先级同样 env KV > 配置文件 > 兜底派生),
-内容贴入以下 10 个 KV。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
+内容贴入以下 6 个 KV。仓内同名示例 `docker/agent-node/.env.example` = 此块 + 收敛调优项注释附录,改动两处一并改:
 
 ```text
 # --- 节点身份(必须显式固定,不吃 hostname 兜底,理由见下) ---
-AGENT_NODE_ID=node-1
-# --- 回连(数据层 redis + 控制面 plugin_daemon;都建议绑内网 LB,迁址只改 LB 后端) ---
+AGENT_NODE_PHYSICAL_ID=node-1
+# --- 回连(数据层 redis;建议绑内网 LB,迁址只改 LB 后端) ---
+# plugin_daemon / SSRF 出站地址已改控制面 env + self-config push 下发,不再进 node 配置
 REDIS_HOST=<agent-data域名或IP>
 REDIS_PASSWORD=<值3>
-PLUGIN_DAEMON_URL=http://<控制面域名或IP>:5002
-PLUGIN_DAEMON_KEY=<值4>
 # --- console 中继(必填,空则节点拒绝启动;注册/凭据绑定拉取/工具调用/登录转发全走它) ---
 # 经 nginx :80 直通 /console/api,无需单独对 node 放 api :5001;末尾不带路径
 AGENT_NODE_CONTROL_PLANE_URL=http://<控制面域名或IP>
@@ -331,9 +333,6 @@ AGENT_NODE_CONTROL_PLANE_URL=http://<控制面域名或IP>
 AGENT_NODE_CONTROL_TOKEN=<值7>
 # --- Runner 镜像供给(2026-11-11 pull 化;runner 内容变更时重建任务四并更新此行) ---
 AGENT_RUNNER_PULL_IMAGE=hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务四产物tag>
-# --- 模型代理 SSRF 出站(模型配置带 api_base 时必填,否则发消息 422,见 §7.18) ---
-SSRF_PROXY_HTTP_URL=http://<控制面域名或IP>:3128
-SSRF_PROXY_HTTPS_URL=http://<控制面域名或IP>:3128
 ```
 
 (REDIS_PORT 默认即 6379 不写。**db-decouple(2026-11-10,v5)起 DB_*/STORAGE 类键
@@ -343,10 +342,10 @@ SSRF_PROXY_HTTPS_URL=http://<控制面域名或IP>:3128
 **不进文件**,由 entrypoint 取容器自身 IP 实时计算 —— 行云重建换 IP 后注册 upsert
 自动刷 nodes 表,零人工;若分组绑了内网 LB(:8100),才把
 `AGENT_NODE_INTERNAL_URL=http://<node域名>:8100` 写进文件覆盖派生。
-**`AGENT_NODE_ID` 必须显式固定**(entrypoint 的 hostname 兜底只作本地便利):
-`nodes.node_id` 是主键、`agent_app_instances.node_id` 钉死每个 App 的归属节点,
-hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新身份 —— 旧身份行
-僵尸 ONLINE,其名下 App 实例不会被失效清理,发消息照调旧地址打空气。
+**`AGENT_NODE_PHYSICAL_ID` 必须显式固定**(entrypoint 的 hostname 兜底只作本地便利):
+它是未绑定前心跳/资源池的物理身份、绑定后逻辑节点↔物理机的绑定锚点(`nodes.physical_node_id`),
+hostname 兜底在行云实例序号变化(00002→00003)时会凭空换新物理身份 —— 旧物理节点
+僵尸 ONLINE、原逻辑节点绑定仍指向死地址,名下 App 实例不会被失效清理,发消息照调旧地址打空气。
 
 ### 5.2 部署与健康
 
@@ -404,7 +403,7 @@ CONTROL_PLANE_URL 注册,旧版 console 无此端点会导致节点起不来。�
 15. **weaviate memberlist 无私网 IP(2026-11-09 实测)**:行云容器 IP 若在 11.x 段(非 RFC1918 私网段),weaviate 自动探测 advertise 地址报 `No private IP address found`,三次重试后 FATAL、向量库整个起不来(但 `/health` 不会因此变红,知识库写入/检索才暴雷)。`start-weaviate.sh` 已改为默认取容器自身 IP(`hostname -i`)显式作 `CLUSTER_HOSTNAME`,取不到退 `127.0.0.1`;仍可经 `WEAVIATE_CLUSTER_HOSTNAME` env 覆盖。是否发作取决于重建后 pod 分到的网段,属部署运气,勿以一次启动成功论安危。
 16. **mysql 客户端调脚本别带 `--no-defaults`(2026-11-10 实测)**:该 flag 必须严格放 argv[1](连 `ping` 一类 command 之前),放任何其他位置都会被 CLI 解析层报 `unknown option` 直接退出(实测把它放在 `ping` 后、其他参数前同样被拒)。备份脚本曾因此**每日静默失败**(就绪循环 ping 被拒→空等 240s→放弃,全程无指向性报错),桶里一份备份都没有。镜像内 mysql 配置文件只有 `[mysqld]` 组、客户端本就不读,flag 纯多余,**最终修法是从 mysql-backup-oss.sh 全部删除**。教训:防御性参数也要拿真二进制跑一遍再上线。配套观察:`supervisorctl status` 在本镜像**永远不可用**(conf 刻意不开 unix_http_server socket,全部输出去 pid1 stdout → 行云「日志」页),别拿它当编排健康探针,用 `ps aux` + 日志页。
 17. **运行集群的 hub.is.jd.com ≠ 构建机通道(2026-11-11 实测,forge 容器内 curl 验证)**:运行集群 pod 解析 hub.is.jd.com 到集群内置 mirror(nginx 前置),证书是**自签占位 CA**(subject CN=www.jd.com / issuer CN=example.ca.com)、**匿名可读**(GET `/v2/` 200、manifest 无凭证 200,含 OCI media type)、`:80` 关闭。判 docker 可用性以匿名 manifest pull 为准,别因 `curl -sI` 静默空输出误判。DinD dockerd 已加 `--insecure-registry=hub.is.jd.com` 定向豁免(runner pull 走它);**构建机**的 Hub 是另一条链路(§1.2 通道表),两边结论互不迁移。
-18. **node 侧模型调用 SSRF fail-closed——发消息 422 `model_endpoint_unsafe`(2026-11-11 实测)**:模型配置只要带自定义 `api_base`,node 模型代理(`:8110` → litellm 适配)就要求 SSRF 代理已配置(`is_ssrf_proxy_configured()`),否则直接 422 拒发(非网络问题)。修法:console 侧 `SSRF_HTTP_PORT=0.0.0.0:3128` + node 侧 `SSRF_PROXY_HTTP(S)_URL=http://<console>:3128` + 安全组放行 3128(§4.3/§5.1/§4.6)。纯主机名裸公网域名 api_base 在 console 绑定拉取校验时也会经 `validate_outbound_url` 拦非全局 IP 字面量,属控制台绑定阶段,两边语义一致。
+18. **node 侧模型调用 SSRF fail-closed——发消息 422 `model_endpoint_unsafe`(2026-11-11 实测)**:模型配置只要带自定义 `api_base`,node 模型代理(`:8110` → litellm 适配)就要求 SSRF 代理已配置(`is_ssrf_proxy_configured()`),否则直接 422 拒发(非网络问题)。修法:console 侧 `SSRF_HTTP_PORT=0.0.0.0:3128`(squid 对 node 开放)+ 控制面经 self-config push 下发 node 出站地址(默认自动取本机 IP 派生 `http://<本机IP>:3128`;node 经 LB/域名访问控制面时显式配 `AGENT_NODE_SSRF_PROXY_URL=http://<控制面>:3128`;节点 env 不再配 `SSRF_PROXY_*`,见 §5.1)+ 安全组放行 3128(§4.3/§4.6)。纯主机名裸公网域名 api_base 在 console 绑定拉取校验时也会经 `validate_outbound_url` 拦非全局 IP 字面量,属控制台绑定阶段,两边语义一致。
 19. **runner pull 供给链的 tag 同步(2026-11-11 pull 化新增)**:任务四产物 tag 变更后必须两处同步——① 行云 node 配置文件 `AGENT_RUNNER_PULL_IMAGE` 换 tag;② 任务三(node 镜像)重建部署(没挂 `/var/lib/docker` 卷时每次重建都重 pull,挂卷则仅新建/重置实例时生效;本地 dev 不受影响,先 `docker build -f docker/agent-node/agent-runner.Dockerfile -t agentforge-runner:local .`)。任务四没构建或 env 未配时 node 启动卡在 runner-import,agent-node 不起——先看行云「日志」页 `[import-runner]` 行。
 20. **JD SSO 登录「本地有、行云无」= 四元组缺一(2026-11-11 实踩)**:登录页 JD 按钮由后端 system_features 按四元组判定(`JD_SSO_ENABLED`+`JD_SSO_KEY`+`JD_SSO_TOKEN`+`JD_SSO_APP_URL` 缺一不可,缺一视同未开启并回退邮箱登录,**服务照常启动无报错**)。行云实例只读 `/etc/agentforge/env`,模板漏配这 4 行即表现为你看到的现象;改完必须重启实例(loader 只在入口跑一次)。另:ssa 无标准 OIDC/OAuth2 三端点——访问域名在 .jd.com 下走 cookie+verifyTicket(方案一),非 .jd.com 域走 `sso_service_ticket` 回跳(方案二),AppKey/AppToken 在 JoyID 开放平台申请;APP_URL 环境:生产 `http://ssa.jd.local`、预发 `https://beta-ssa.jd.com/`、测试 `https://ssa.jdtest.net/`。
 21. **runner 镜像缺 WORKDIR 秒死 + 短路逻辑要求「重建」而非「重启」(2026-11-11 实踩)**:agent-runner.Dockerfile 的 `WORKDIR /app/api` 原本只写在 pydeps stage,production stage 缺失——旧 `docker import` 链由 `-c WORKDIR` 兜底故未暴露;pull 化后容器 cwd=/,`python -m entrypoints.agent_runner` 报 `No module named 'entrypoints'`,表现为 ensure 200 但 runner 容器 shim disconnected 循环 + messages 409(a274a2f5 已修, production stage 显式 WORKDIR)。排查法:行云终端进不去时,本地 `crane pull --insecure <tag> --platform linux/amd64` + `docker load`,直接 `docker run -e MODE=agent_runner <tag>` 看退出输出(容器内 stdout 落 dind json-file,日志页看不到)。修复 runner 镜像后必须**重建**实例:import-runner 见本地已有 `agentforge-runner:local` 即跳过,重启不会重 pull,重建才清容器层。
