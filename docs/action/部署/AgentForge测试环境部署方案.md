@@ -230,6 +230,13 @@ SSRF_HTTP_PORT=0.0.0.0:3128
 # 下发给 node 的 SSRF 出站地址(可选):不填自动取本机 IP 派生 http://<本机IP>:3128;
 # node 经 LB/域名访问控制面时须显式配成 http://<控制面域名或IP>:3128
 #AGENT_NODE_SSRF_PROXY_URL=http://<控制面域名或IP>:3128
+# --- Workspace 灾难备份(与 SSRF 同样经 push 下发;控制面统一开关,默认 OFF) ---
+AGENT_NODE_WORKSPACE_BACKUP_ENABLED=true
+# 间隔秒(默认 86400)/保留份数(默认 3)/保留天数(默认 7)/单个快照上限字节(默认 10GiB);default即终值一般不动
+#AGENT_NODE_WORKSPACE_BACKUP_INTERVAL_SECONDS=86400
+#AGENT_NODE_WORKSPACE_BACKUP_RETAIN_COUNT=3
+#AGENT_NODE_WORKSPACE_BACKUP_RETENTION_DAYS=7
+#AGENT_NODE_WORKSPACE_BACKUP_MAX_BYTES=10737418240
 # --- 插件集市直连(前端浏览器直接访问官方集市 marketplace.dify.ai,见 §7.24) ---
 NEXT_PUBLIC_MARKETPLACE_API_PREFIX=https://marketplace.dify.ai/api/v1
 # --- JD SSO 登录(可选;四元组缺一视同未开启,登录页隐藏 JD 登录按钮回退邮箱登录;
@@ -334,6 +341,12 @@ AGENT_NODE_CONTROL_TOKEN=<值7>
 # --- Runner 镜像供给(2026-11-11 pull 化;runner 内容变更时重建任务四并更新此行) ---
 AGENT_RUNNER_PULL_IMAGE=hub.is.jd.com/ddks-web-infra/ddks-alarm:<任务四产物tag>
 ```
+
+**Workspace 灾难备份不用在本文件配**:现在走控制面 self-config push 下发
+(storage_type/oss_*/workspace_backup_* 一并下),只需把 §4.3 的
+`AGENT_NODE_WORKSPACE_BACKUP_ENABLED=true` 打开即可;node 端 env 里的
+`AGENT_NODE_WORKSPACE_BACKUP_*` 和 `JDCLOUD_OSS_*` 已成 fallback-only,
+cloud 线上不用配置。
 
 (REDIS_PORT 默认即 6379 不写。**db-decouple(2026-11-10,v5)起 DB_*/STORAGE 类键
 整组移除**:节点不再直连控制面 MySQL(注册/凭据/工具调用/登录转发走 CONTROL_PLANE_URL
