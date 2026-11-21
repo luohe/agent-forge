@@ -119,7 +119,7 @@ class PluginCatalogDecodeApi(Resource):
     def post(self, tenant_id: str):
         pkg = _read_pkg()
         try:
-            return PluginCatalogService(db).decode(tenant_id, pkg)
+            return PluginCatalogService(db).decode(tenant_id, pkg), 201
         except PluginDaemonClientSideError as e:
             return {"code": "plugin_error", "message": e.description}, 400
 
@@ -151,8 +151,11 @@ class PluginCatalogMyApi(Resource):
     def get(self, tenant_id: str, user_id: str):
         page, limit = _parse_page_limit()
         category = _parse_category(required=False)
-        items, total = PluginCatalogService(db).my_entries(user_id, category, page, limit)
-        return _page_envelope(items, total, page, limit)
+        service = PluginCatalogService(db)
+        items, total = service.my_entries(user_id, category, page, limit)
+        envelope = _page_envelope(items, total, page, limit)
+        envelope["summary"] = service.my_summary(user_id)
+        return envelope
 
 
 @console_ns.route("/workspaces/current/plugin/catalog/list")
@@ -214,7 +217,7 @@ class PluginCatalogDeleteApi(Resource):
     @with_current_tenant_id
     def delete(self, tenant_id: str, user_id: str, entry_id: str):
         PluginCatalogService(db).delete(user_id, entry_id)
-        return "", 204
+        return {"success": True}, 200
 
 
 @console_ns.route("/workspaces/current/plugin/catalog/<string:entry_id>/install")

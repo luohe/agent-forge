@@ -258,6 +258,16 @@ class PluginCatalogService:
         )
         return items, total
 
+    def my_summary(self, account_id: str) -> dict[str, int]:
+        """我的插件汇总（总数 / 工具 / 触发器 / 已下架），供页头统计。"""
+        base = self._session.query(PluginCatalogEntry).filter_by(uploader_id=account_id)
+        return {
+            "total": base.count(),
+            "tool": base.filter_by(category=PluginCatalogCategory.TOOL).count(),
+            "trigger": base.filter_by(category=PluginCatalogCategory.TRIGGER).count(),
+            "unlisted": base.filter_by(status=PluginCatalogStatus.UNLISTED).count(),
+        }
+
     # ───────── helpers ─────────
 
     def _get_owned(self, account_id: str, entry_id: str) -> PluginCatalogEntry:
