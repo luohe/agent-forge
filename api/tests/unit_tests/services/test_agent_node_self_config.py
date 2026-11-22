@@ -51,7 +51,7 @@ def test_platform_config_carries_workspace_backup_and_normalized_oss(monkeypatch
 
     monkeypatch.setattr("services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.JDCLOUD_OSS, raising=False)
     cfg = build_platform_config()
-    for k in ("storage_type", "oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint"):
+    for k in ("storage_type", "oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint", "oss_path"):
         assert k in cfg, k
     for k in (
         "workspace_backup_enabled",
@@ -71,5 +71,5 @@ def test_normalize_oss_non_jdcloud_emits_none_values(monkeypatch) -> None:
     monkeypatch.setattr("services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.LOCAL, raising=False)
     cfg = _normalize_oss_config()
     assert cfg["storage_type"] == "local"
-    for k in ("oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint"):
+    for k in ("oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint", "oss_path"):
         assert cfg[k] is None, k

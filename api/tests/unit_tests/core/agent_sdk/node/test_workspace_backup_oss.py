@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from botocore.exceptions import ClientError
 
-from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError, SnapshotOSS
+from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError, SnapshotOSS, build_snapshot_oss
 
 
 class _FakeStorage:
@@ -117,6 +117,51 @@ def test_list_snapshots_paginates_and_returns_logical_keys() -> None:
     calls = storage.client.list_objects_v2.call_args_list
     assert calls[0].kwargs == {"Bucket": "agent-forge", "Prefix": "base/agent-workspace-backup/n1/a1/preview/"}
     assert calls[1].kwargs["ContinuationToken"] == "tok-1"
+
+
+_PUSHED_OSS = {
+    "storage_type": "jdcloud-oss",
+    "oss_bucket_name": "agent-forge",
+    "oss_access_key": "ak",
+    "oss_secret_key": "sk",
+    "oss_region": "cn-north-1",
+    "oss_endpoint": "https://example.invalid",
+}
+
+
+def test_build_snapshot_oss_prefixes_pushed_path(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.oss.build_s3_client",
+        lambda **_kwargs: object(),
+    )
+    oss = build_snapshot_oss({**_PUSHED_OSS, "oss_path": "dev-e2e-test/"})
+    assert oss is not None
+    logical = "agent-workspace-backup/n1/a1/preview/20261122-102327.tar.zst"
+    assert oss.physical_key(logical) == f"dev-e2e-test/{logical}"
+
+
+def test_build_snapshot_oss_explicit_empty_path_stays_unprefixed(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.oss.build_s3_client",
+        lambda **_kwargs: object(),
+    )
+    monkeypatch.setattr("configs.dify_config.JDCLOUD_OSS_PATH", "dev-e2e-test", raising=False)
+    oss = build_snapshot_oss({**_PUSHED_OSS, "oss_path": None})
+    assert oss is not None
+    logical = "agent-workspace-backup/n1/a1/preview/t.tar.zst"
+    assert oss.physical_key(logical) == logical
+
+
+def test_build_snapshot_oss_legacy_push_uses_env_path(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "core.agent_sdk.node.workspace_backup.oss.build_s3_client",
+        lambda **_kwargs: object(),
+    )
+    monkeypatch.setattr("configs.dify_config.JDCLOUD_OSS_PATH", "dev-e2e-test", raising=False)
+    oss = build_snapshot_oss(_PUSHED_OSS)
+    assert oss is not None
+    logical = "agent-workspace-backup/n1/a1/preview/t.tar.zst"
+    assert oss.physical_key(logical) == f"dev-e2e-test/{logical}"
 
 
 def test_delete_object_uses_prefixed_physical_key() -> None:

@@ -6,7 +6,8 @@ any S3-compatible object store (JD Cloud OSS / AWS S3 / Aliyun OSS / Tencent COS
 control-plane push (``_resolve_oss_config``), with node env (``JDCLOUD_OSS_*``)
 as the fallback. The contract exposes *logical* keys
 (``agent-workspace-backup/{node_id}/{app_id}/{role}/{ts}.tar.zst``); the physical
-key is the logical key prefixed with ``storage.folder`` (empty by default).
+key is that logical key under the configured object path (pushed ``oss_path``,
+else ``JDCLOUD_OSS_PATH``; empty when neither is set).
 """
 
 from __future__ import annotations
@@ -164,7 +165,8 @@ def _resolve_oss_config(oss_config: Mapping[str, object] | None) -> SimpleNamesp
     Push通路(控制面 self-config push)带 ``storage_type``/``oss_*`` 键; 为空则回退
     node 自己的 ``JDCLOUD_OSS_*`` env 值(本地 dev / systemd 形态)。结果: 一组可直接
     喂给 ``build_s3_client`` 的 ``bucket_name`` / ``endpoint`` / ``region`` /
-    ``access_key`` / ``secret_key``。任一关键字段缺失即返回 None。
+    ``access_key`` / ``secret_key``, 外加与控制面列表同一的 ``folder``
+    (``oss_path`` / ``JDCLOUD_OSS_PATH``)。任一关键字段缺失即返回 None。
     """
     if oss_config:
         storage_type = str(oss_config.get("storage_type") or "")
@@ -173,6 +175,13 @@ def _resolve_oss_config(oss_config: Mapping[str, object] | None) -> SimpleNamesp
         secret_key = oss_config.get("oss_secret_key")
         region = oss_config.get("oss_region")
         endpoint = oss_config.get("oss_endpoint")
+        # 旧控制面不下发 oss_path。缺键时用节点 env,显式空值表示无前缀。
+        if "oss_path" in oss_config:
+            folder = oss_config.get("oss_path")
+        else:
+            from configs import dify_config
+
+            folder = dify_config.JDCLOUD_OSS_PATH
     else:
         from configs import dify_config
 
@@ -182,6 +191,7 @@ def _resolve_oss_config(oss_config: Mapping[str, object] | None) -> SimpleNamesp
         secret_key = dify_config.JDCLOUD_OSS_SECRET_KEY
         region = dify_config.JDCLOUD_OSS_REGION
         endpoint = dify_config.JDCLOUD_OSS_ENDPOINT
+        folder = dify_config.JDCLOUD_OSS_PATH
 
     if not (bucket_name and access_key and secret_key and endpoint):
         return None
@@ -193,6 +203,7 @@ def _resolve_oss_config(oss_config: Mapping[str, object] | None) -> SimpleNamesp
         secret_key=str(secret_key),
         region=str(region) if region else "cn-north-1",
         endpoint=str(endpoint),
+        folder=str(folder).strip("/") if isinstance(folder, str) else "",
     )
 
 
@@ -217,4 +228,4 @@ def build_snapshot_oss(oss_config: Mapping[str, object] | None = None) -> Snapsh
         endpoint=cfg.endpoint,
         region=cfg.region,
     )
-    return SnapshotOSS(SimpleNamespace(bucket_name=cfg.bucket_name, folder="", client=client))
+    return SnapshotOSS(SimpleNamespace(bucket_name=cfg.bucket_name, folder=cfg.folder, client=client))

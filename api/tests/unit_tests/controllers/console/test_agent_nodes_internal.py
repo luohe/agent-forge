@@ -215,6 +215,7 @@ def _assert_platform_config_shape(config) -> None:
         "oss_secret_key",
         "oss_region",
         "oss_endpoint",
+        "oss_path",
     }
     assert config["model_proxy_logical_model"] == "agentforge-model"
     assert isinstance(config["workspace_file_max_bytes"], int)

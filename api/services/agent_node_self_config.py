@@ -34,6 +34,7 @@ def _normalize_oss_config() -> dict[str, Any]:
             "oss_secret_key": dify_config.JDCLOUD_OSS_SECRET_KEY,
             "oss_region": dify_config.JDCLOUD_OSS_REGION,
             "oss_endpoint": dify_config.JDCLOUD_OSS_ENDPOINT,
+            "oss_path": dify_config.JDCLOUD_OSS_PATH,
         }
     # 非 S3 兼容后端: 键在全但值为 None —— 保证 platform_config 形状稳定(事件/测试/节点侧判断一致),
     # 节点 _resolve_oss_config 判关键字段缺失即不可用, 语义不变。
@@ -44,6 +45,7 @@ def _normalize_oss_config() -> dict[str, Any]:
         "oss_secret_key": None,
         "oss_region": None,
         "oss_endpoint": None,
+        "oss_path": None,
     }
 
 
