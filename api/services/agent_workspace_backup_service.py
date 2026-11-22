@@ -528,7 +528,7 @@ def backup_node(session: Session, *, node_id: str) -> dict[str, Any]:
                     mapped,
                 )
                 entry.update({"error_code": mapped.error_code, "error_message": str(mapped)})
-            results.append(entry)
+                results.append(entry)
             done += 1
             _report_run_progress(node_id, done=done, total=planned, phase="backup")
     _clear_run_progress(node_id)
