@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 
 import type { InstallPackageResponse } from '@/app/components/plugins/types'
 import { API_PREFIX } from '@/config'
-import { get, post, upload } from './base'
+import { del, get, post, upload } from './base'
 import { useInvalidateInstalledPluginList } from './use-plugins'
 
 // ─── 类型（对齐接口契约 §3）────────────────────────────────────────────
@@ -137,6 +137,10 @@ export const relistCatalogEntry = (id: string) => {
   return post<PluginCatalogEntry>(`/workspaces/current/plugin/catalog/${id}/relist`)
 }
 
+export const deleteCatalogEntry = (id: string) => {
+  return del<{ success: boolean }>(`/workspaces/current/plugin/catalog/${id}`)
+}
+
 export const installCatalogEntry = (id: string) => {
   return post<InstallPackageResponse>(`/workspaces/current/plugin/catalog/${id}/install`)
 }
@@ -216,7 +220,8 @@ export const useCatalogMutations = () => {
 
   const unlist = useMutation({ mutationFn: unlistCatalogEntry, onSuccess: invalidate })
   const relist = useMutation({ mutationFn: relistCatalogEntry, onSuccess: invalidate })
+  const remove = useMutation({ mutationFn: deleteCatalogEntry, onSuccess: invalidate })
   const install = useMutation({ mutationFn: installCatalogEntry, onSuccess: invalidateInstalled })
 
-  return { unlist, relist, install }
+  return { unlist, relist, remove, install }
 }

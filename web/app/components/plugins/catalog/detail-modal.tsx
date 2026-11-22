@@ -11,13 +11,18 @@ import { CatalogIcon } from './catalog-icon'
 import { MetaList } from './meta-list'
 import { useCatalogDetail } from '@/service/plugin-catalog'
 
+const DELETE_CONFIRM = '删除后这个版本会从内部目录移除。已经安装到工作空间的插件不会卸掉。确认删除？'
+
 type DetailModalProps = {
   entryId: string | null
   onClose: () => void
+  /** 只在「我的插件」里打开时允许删已下架版本。内部市场不传。 */
+  allowDelete?: boolean
+  onDelete?: (id: string) => void
 }
 
 /** 详情大弹窗：头部 + 左侧 README 文章 + 右侧侧栏（元信息 / 能力）。 */
-export function DetailModal({ entryId, onClose }: DetailModalProps) {
+export function DetailModal({ entryId, onClose, allowDelete = false, onDelete }: DetailModalProps) {
   const [selectedId, setSelectedId] = useState(entryId)
   const [openedEntryId, setOpenedEntryId] = useState(entryId)
   if (entryId !== openedEntryId) {
@@ -91,7 +96,18 @@ export function DetailModal({ entryId, onClose }: DetailModalProps) {
                     </button>
                   ))}
                 </div>
-                <p className="mt-2 system-xs-regular text-text-quaternary">已发布的版本不能覆盖，也不能删除。</p>
+                <p className="mt-2 system-xs-regular text-text-quaternary">已上架的版本不能覆盖，也不能删除。下架后可以删除。</p>
+                {allowDelete && !listed && onDelete && detail && (
+                  <button
+                    type="button"
+                    className="mt-2 system-xs-regular text-text-destructive"
+                    onClick={() => {
+                      if (window.confirm(DELETE_CONFIRM)) onDelete(detail.id)
+                    }}
+                  >
+                    删除此版本
+                  </button>
+                )}
                 <div className="mt-5 system-xs-semibold-uppercase tracking-wide text-text-secondary">元信息</div>
                 <div className="mt-2">
                   <MetaList detail={detail} />

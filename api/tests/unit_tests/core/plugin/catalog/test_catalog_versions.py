@@ -6,8 +6,8 @@ import pytest
 from core.plugin.catalog.errors import (
     PluginCatalogNotFoundError,
     PluginCatalogNotListedError,
+    PluginCatalogNotUnlistedError,
     PluginCatalogVersionExistsError,
-    PluginCatalogVersionFrozenError,
 )
 from core.plugin.catalog.service import PluginCatalogService, _latest_per_plugin
 from core.plugin.entities.plugin import PluginCategory
@@ -47,6 +47,9 @@ class _Session:
 
     def rollback(self):
         return None
+
+    def delete(self, row):
+        self.rows = [item for item in self.rows if item is not row]
 
     def get(self, _model, entry_id):
         return next((row for row in self.rows if row.id == entry_id), None)
@@ -196,12 +199,27 @@ def test_unlisted_entry_is_visible_only_to_its_uploader():
         service.get_visible_entry(entry.id, "someone-else")
 
 
-def test_delete_rejects_a_frozen_version():
-    existing = _entry("0.0.1", datetime(2026, 1, 1), status="unlisted")
+def test_delete_rejects_a_listed_version():
+    existing = _entry("0.0.1", datetime(2026, 1, 1), status="listed")
     session = _Session([existing])
     service = PluginCatalogService(SimpleNamespace(session=session))
 
-    with pytest.raises(PluginCatalogVersionFrozenError):
+    with pytest.raises(PluginCatalogNotUnlistedError):
         service.delete("user-1", existing.id)
 
     assert existing in session.rows
+
+
+def test_delete_removes_an_unlisted_version_and_its_bytes():
+    existing = _entry("0.0.1", datetime(2026, 1, 1), status="unlisted")
+    existing.pkg_key = "plugin-catalog/id-0.0.1.difypkg"
+    existing.icon_key = "plugin-catalog/id-0.0.1.icon"
+    existing.readme_key = None
+    session = _Session([existing])
+    service = PluginCatalogService(SimpleNamespace(session=session))
+
+    with patch("core.plugin.catalog.service.storage.delete_keys") as delete_keys:
+        service.delete("user-1", existing.id)
+
+    assert existing not in session.rows
+    delete_keys.assert_called_once_with(existing.pkg_key, existing.icon_key, None)

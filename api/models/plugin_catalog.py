@@ -6,7 +6,7 @@
 存储边界（对齐 plugin-catalog-mvp 决策 9 / 12 / 13）：
 - 目录全站一份，无 tenant / workspace 维度；上传者用 ``uploader_id``（账号）记录。
 - 包体 / icon / README 的字节不落 DB，只落 ``api/extensions/storage``，DB 存 key。
-- ``(org, name, version)`` 全局唯一。同一插件可以有多个版本，已有版本不能覆盖、不能删除。
+- ``(org, name, version)`` 全局唯一。同一插件可以有多个版本，已有版本不能覆盖。
 - 状态机：``listed -> unlisted``（可逆，重新上架）；硬删除仅允许 unlisted。
 - ``manifest`` 存 PluginDeclaration 全量；``capabilities`` 存工具/事件明细；
   ``label``/``description`` 存 i18n 对象；``permissions`` 存权限位映射后的中文文案；

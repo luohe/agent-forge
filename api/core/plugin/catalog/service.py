@@ -27,12 +27,12 @@ from . import domains as domain_scanner
 from . import extraction
 from . import storage
 from .errors import (
-    PluginCatalogNotListedError,
     PluginCatalogNotFoundError,
+    PluginCatalogNotListedError,
+    PluginCatalogNotUnlistedError,
     PluginCatalogOrgNameConflictError,
     PluginCatalogTypeUnsupportedError,
     PluginCatalogVersionExistsError,
-    PluginCatalogVersionFrozenError,
 )
 
 logger = logging.getLogger(__name__)
@@ -219,9 +219,20 @@ class PluginCatalogService:
         return entry
 
     def delete(self, account_id: str, entry_id: str) -> None:
-        """版本固化：确认是本人的版本后拒绝删除，不改行、不删包。"""
-        self._get_owned(account_id, entry_id)
-        raise PluginCatalogVersionFrozenError()
+        """已上架版本不能删。已下架且属于本人的版本删行，并清掉包体 / icon / README。
+
+        工作空间里已经装上的插件由 plugin_daemon 自己管，删目录行不会卸载它们。
+        """
+        entry = self._get_owned(account_id, entry_id)
+        if _status_value(entry) != PluginCatalogStatus.UNLISTED:
+            raise PluginCatalogNotUnlistedError()
+        pkg_key, icon_key, readme_key = entry.pkg_key, entry.icon_key, entry.readme_key
+        self._session.delete(entry)
+        self._session.commit()
+        try:
+            storage.delete_keys(pkg_key, icon_key, readme_key)
+        except Exception:
+            logger.warning("catalog delete: storage cleanup failed for %s", entry_id, exc_info=True)
 
     # ───────── 安装 / 查询 ─────────
 
