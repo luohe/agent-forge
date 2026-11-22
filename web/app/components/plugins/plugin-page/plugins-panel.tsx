@@ -15,6 +15,7 @@ import ProviderDetail from '@/app/components/tools/provider/detail'
 import { useGetLanguage } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n-config'
+import { useCatalogListInfinite } from '@/service/plugin-catalog'
 import { useInstalledPluginList, useInvalidateInstalledPluginList } from '@/service/use-plugins'
 import { usePluginsWithLatestVersion } from '../hooks'
 import { PluginCategoryEnum } from '../types'
@@ -171,6 +172,16 @@ const PluginsPanel = ({
   const handleHide = () => setCurrentPluginID(undefined)
   const handleBuiltinToolHide = () => setCurrentBuiltinToolID(undefined)
   const hasToolMarketplacePanel = enableMarketplace && isToolIntegrationPage
+  const triggerCatalog = useCatalogListInfinite('trigger', isTriggerIntegrationPage)
+  const triggerCatalogHasEntries =
+    triggerCatalog.data?.pages.some((page) => page.data.length > 0) ?? false
+  // 已上架触发器在「我的插件」里，但没安装时不能被空状态盖住。
+  const showTriggerCatalog = isTriggerIntegrationPage && (triggerCatalog.isLoading || triggerCatalogHasEntries)
+  const catalogCategory = isToolIntegrationPage
+    ? PluginCategoryEnum.tool
+    : isTriggerIntegrationPage
+      ? PluginCategoryEnum.trigger
+      : undefined
   const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
   const contentFrameClassName = cn(
     pluginPageContentFrameClassNames[contentInset],
@@ -224,7 +235,7 @@ const PluginsPanel = ({
       {isPluginListLoading && <PluginListSkeleton contentFrameClassName={contentFrameClassName} />}
       {!isPluginListLoading && (
         <>
-          {hasVisiblePlugins || hasVisibleBuiltinTools || hasToolMarketplacePanel ? (
+          {hasVisiblePlugins || hasVisibleBuiltinTools || hasToolMarketplacePanel || showTriggerCatalog ? (
             <PluginsPanelResults
               containerRef={containerRef}
               contentFrameClassName={contentFrameClassName}
@@ -242,6 +253,7 @@ const PluginsPanel = ({
               }
               filteredBuiltinTools={filteredBuiltinTools}
               filteredList={filteredList}
+              catalogCategory={catalogCategory}
               hasToolMarketplacePanel={hasToolMarketplacePanel}
               hasVisibleBuiltinTools={hasVisibleBuiltinTools}
               hasVisiblePlugins={hasVisiblePlugins}

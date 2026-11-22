@@ -1,20 +1,23 @@
 import type { RefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useMarketplace } from '@/app/components/tools/marketplace/hooks'
 
 type UseToolMarketplacePanelParams = {
   containerRef: RefObject<HTMLDivElement | null>
   keywords: string
   tagFilterValue: string[]
+  category?: PluginCategoryEnum
 }
 
 export function useToolMarketplacePanel({
   containerRef,
   keywords,
   tagFilterValue,
+  category = PluginCategoryEnum.tool,
 }: UseToolMarketplacePanelParams) {
   const toolListTailRef = useRef<HTMLDivElement>(null)
-  const marketplaceContext = useMarketplace(keywords, tagFilterValue)
+  const marketplaceContext = useMarketplace(keywords, tagFilterValue, category)
   const { handleScroll } = marketplaceContext
   const [isMarketplaceArrowVisible, setIsMarketplaceArrowVisible] = useState(true)
 

@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ActionButton from '@/app/components/base/action-button'
 import Badge from '@/app/components/base/badge'
@@ -18,7 +18,9 @@ import { API_PREFIX } from '@/config'
 import { useGetLanguage, useLocale } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTheme from '@/hooks/use-theme'
+import { useCatalogVersions } from '@/service/plugin-catalog'
 import { useAllToolProviders } from '@/service/use-tools'
+import { isEarlierThanVersion } from '@/utils/semver'
 import { getMarketplaceUrl } from '@/utils/var'
 import { AutoUpdateLine } from '../../../base/icons/src/vender/system'
 import Verified from '../../base/badges/verified'
@@ -33,6 +35,7 @@ import {
   timeOfDayToDayjs,
 } from '../../reference-setting-modal/auto-update-setting/utils'
 import { PluginCategoryEnum, PluginSource } from '../../types'
+import { CatalogVersionPicker } from '../../catalog/catalog-version-picker'
 import { HeaderModals, PluginSourceBadge } from './components'
 import { useDetailHeaderState, usePluginOperations } from './hooks'
 
@@ -76,6 +79,24 @@ const getDetailUrl = (
   return ''
 }
 
+function isNewerCatalogVersion(candidate: string, current: string) {
+  try {
+    return isEarlierThanVersion(current, candidate)
+  }
+  catch {
+    return candidate > current
+  }
+}
+
+const catalogIdentityFrom = (pluginId: string, author?: string, name?: string) => {
+  const [org, pluginName] = pluginId.split('/')
+  if (org && pluginName)
+    return { org, name: pluginName }
+  if (author && name)
+    return { org: author, name }
+  return null
+}
+
 const DetailHeader = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
@@ -111,6 +132,10 @@ const DetailHeader = ({
 
   const { author, category, name, label, description, icon, icon_dark, verified, tool } =
     detail.declaration || detail
+  const isCatalogPackage = source === PluginSource.local
+  const catalogIdentity = isCatalogPackage ? catalogIdentityFrom(plugin_id, author, name) : null
+  const { data: catalogVersions } = useCatalogVersions(catalogIdentity?.org, catalogIdentity?.name)
+  const catalogVersionList = catalogVersions?.versions ?? []
 
   const {
     modalStates,
@@ -119,7 +144,7 @@ const DetailHeader = ({
     isAutoUpgradeEnabled,
     isFromGitHub,
     isFromMarketplace,
-  } = useDetailHeaderState(detail)
+  } = useDetailHeaderState(detail, catalogVersionList.length > 0)
 
   const { handleUpdate, handleUpdatedFromMarketplace, handleDelete } = usePluginOperations({
     detail,
@@ -131,13 +156,33 @@ const DetailHeader = ({
     onUpdate,
   })
 
+  const canSwitchCatalogVersion = isCatalogPackage && catalogVersionList.length > 0 && canUpdatePlugin && !isReadmeView
+  const catalogHasUpdate = !!version && catalogVersionList.some(item => item.status === 'listed' && isNewerCatalogVersion(item.version, version))
+
   const isTool = category === PluginCategoryEnum.tool
   const providerBriefInfo = tool?.identity
   const providerKey = `${plugin_id}/${providerBriefInfo?.name}`
-  const { data: collectionList = [] } = useAllToolProviders(isTool)
+  const {
+    data: collectionList,
+    isSuccess: providersLoaded,
+    refetch: refetchToolProviders,
+  } = useAllToolProviders(isTool)
+  const providers = collectionList ?? []
   const provider = useMemo(() => {
-    return collectionList.find((collection) => collection.name === providerKey)
-  }, [collectionList, providerKey])
+    return providers.find((collection) => collection.name === providerKey)
+  }, [providers, providerKey])
+  // 工具提供方列表有 5 分钟缓存。刚装完就打开时，缓存里还没有这个提供方，配置区不会渲染。
+  const providerNotReady = isTool && providersLoaded && !!providerBriefInfo?.name && !provider
+  const retriedProviderKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!providerNotReady) {
+      retriedProviderKey.current = null
+      return
+    }
+    if (retriedProviderKey.current === providerKey) return
+    retriedProviderKey.current = providerKey
+    void refetchToolProviders()
+  }, [providerKey, providerNotReady, refetchToolProviders])
 
   const iconSrc = getIconSrc(icon, icon_dark, theme, tenant_id)
   const detailUrl = getDetailUrl(source, meta, author, name, currentLocale, theme)
@@ -201,39 +246,64 @@ const DetailHeader = ({
             )}
 
             {/* Version Picker */}
-            {!!version && (
-              <PluginVersionPicker
-                disabled={!canUpdatePlugin || !isFromMarketplace || isReadmeView}
-                isShow={versionPicker.isShow}
-                onShowChange={versionPicker.setIsShow}
-                pluginID={plugin_id}
-                currentVersion={version}
-                onSelect={handleVersionSelect}
-                trigger={
-                  <Badge
-                    className={cn(
-                      'mx-1',
-                      versionPicker.isShow && 'bg-state-base-hover',
-                      (versionPicker.isShow || (canUpdatePlugin && isFromMarketplace)) &&
-                        'hover:bg-state-base-hover',
-                    )}
-                    uppercase={false}
-                    text={
-                      <>
-                        <div>{isFromGitHub ? (meta?.version ?? version ?? '') : version}</div>
-                        {canUpdatePlugin && isFromMarketplace && !isReadmeView && (
-                          <span
-                            aria-hidden
-                            className="ml-1 i-ri-arrow-left-right-line size-3 text-text-tertiary"
-                          />
+            {!!version && (canSwitchCatalogVersion
+              ? (
+                  <CatalogVersionPicker
+                    versions={catalogVersionList}
+                    currentVersion={version}
+                    originalPluginUniqueIdentifier={detail.plugin_unique_identifier}
+                    category={category}
+                    trigger={(
+                      <Badge
+                        className="mx-1 hover:bg-state-base-hover"
+                        uppercase={false}
+                        hasRedCornerMark={catalogHasUpdate}
+                        text={(
+                          <>
+                            <div>{version}</div>
+                            <span
+                              aria-hidden
+                              className="ml-1 i-ri-arrow-left-right-line size-3 text-text-tertiary"
+                            />
+                          </>
                         )}
-                      </>
-                    }
-                    hasRedCornerMark={hasNewVersion}
+                      />
+                    )}
                   />
-                }
-              />
-            )}
+                )
+              : (
+                  <PluginVersionPicker
+                    disabled={!canUpdatePlugin || !isFromMarketplace || isReadmeView}
+                    isShow={versionPicker.isShow}
+                    onShowChange={versionPicker.setIsShow}
+                    pluginID={plugin_id}
+                    currentVersion={version}
+                    onSelect={handleVersionSelect}
+                    trigger={
+                      <Badge
+                        className={cn(
+                          'mx-1',
+                          versionPicker.isShow && 'bg-state-base-hover',
+                          (versionPicker.isShow || (canUpdatePlugin && isFromMarketplace)) &&
+                            'hover:bg-state-base-hover',
+                        )}
+                        uppercase={false}
+                        text={
+                          <>
+                            <div>{isFromGitHub ? (meta?.version ?? version ?? '') : version}</div>
+                            {canUpdatePlugin && isFromMarketplace && !isReadmeView && (
+                              <span
+                                aria-hidden
+                                className="ml-1 i-ri-arrow-left-right-line size-3 text-text-tertiary"
+                              />
+                            )}
+                          </>
+                        }
+                        hasRedCornerMark={hasNewVersion}
+                      />
+                    }
+                  />
+                ))}
 
             {/* Auto Update Badge */}
             {isAutoUpgradeEnabled && !isReadmeView && (

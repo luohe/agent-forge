@@ -17,6 +17,7 @@ import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/ins
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useRouter } from '@/next/navigation'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import Line from '../../marketplace/empty/line'
 import {
@@ -62,6 +63,7 @@ const Empty = ({
   variant = 'default',
 }: EmptyProps) => {
   const { t } = useTranslation()
+  const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [selectedAction, setSelectedAction] = useState<string | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -74,6 +76,7 @@ const Empty = ({
     select: (s) => s.plugin_installation_permission,
   })
   const setActiveTab = usePluginPageContext((v) => v.setActiveTab)
+  const isIntegrationsTrigger = variant === 'integrationsTrigger'
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!canInstall) {
@@ -117,12 +120,14 @@ const Empty = ({
 
     if (plugin_installation_permission.restrict_to_marketplace_only) return methods
 
-    methods.push({
-      icon: Github,
-      integrationIcon: GithubInstallSourceIcon,
-      text: t(($) => $['source.github'], { ns: 'plugin' }),
-      action: 'github',
-    })
+    if (!isIntegrationsTrigger) {
+      methods.push({
+        icon: Github,
+        integrationIcon: GithubInstallSourceIcon,
+        text: t(($) => $['source.github'], { ns: 'plugin' }),
+        action: 'github',
+      })
+    }
     methods.push({
       icon: FileZip,
       integrationIcon: LocalPackageInstallSourceIcon,
@@ -130,11 +135,10 @@ const Empty = ({
       action: 'local',
     })
     return methods
-  }, [canInstall, plugin_installation_permission, enable_marketplace, t])
+  }, [canInstall, plugin_installation_permission, enable_marketplace, isIntegrationsTrigger, t])
   const contentPaddingClassName = pluginPageContentInsetClassNames[contentInset]
   const canInstallLocalPackage =
     canInstall && !plugin_installation_permission.restrict_to_marketplace_only
-  const isIntegrationsTrigger = variant === 'integrationsTrigger'
   const isIntegrationsExtension = variant === 'integrationsExtension'
   const isIntegrationsCategory = isIntegrationsTrigger || isIntegrationsExtension
   const supportsDropInstall = isIntegrationsCategory
@@ -251,8 +255,14 @@ const Empty = ({
                       className="h-8 w-full justify-start gap-x-0.5 px-3 py-2 system-sm-medium"
                       onClick={() => {
                         if (action === 'local') fileInputRef.current?.click()
-                        else if (action === 'marketplace')
-                          onSwitchToMarketplace ? onSwitchToMarketplace() : setActiveTab('discover')
+                        else if (action === 'marketplace') {
+                          if (isIntegrationsTrigger)
+                            router.push('/marketplace?category=trigger')
+                          else if (onSwitchToMarketplace)
+                            onSwitchToMarketplace()
+                          else
+                            setActiveTab('discover')
+                        }
                         else setSelectedAction(action)
                       }}
                     >

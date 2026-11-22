@@ -97,6 +97,7 @@ from .tag import tags
 # Import workspace controllers
 from .workspace import (
     account,
+    catalog,
     endpoint,
     load_balancing_config,
     members,
@@ -127,6 +128,7 @@ __all__ = [
     "app",
     "billing",
     "bp",
+    "catalog",
     "compliance",
     "console_ns",
     "data_source",

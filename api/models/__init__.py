@@ -133,6 +133,7 @@ from .trigger import (
     WorkflowSchedulePlan,
 )
 from .workflow import ConversationVariable
+from .plugin_catalog import PluginCatalogCategory, PluginCatalogEntry, PluginCatalogStatus
 
 __all__ = [
     "APIBasedExtension",
@@ -255,4 +256,7 @@ __all__ = [
     "WorkflowAgentRuntimeSessionStatus",
     "WorkflowSchedulePlan",
     "WorkflowTriggerStatus",
+    "PluginCatalogCategory",
+    "PluginCatalogEntry",
+    "PluginCatalogStatus",
 ]

@@ -21,7 +21,8 @@ import { langGeniusVersionInfoAtom } from '@/context/version-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import useTheme from '@/hooks/use-theme'
-import { isEqualOrLaterThanVersion } from '@/utils/semver'
+import { useAllListedCatalog } from '@/service/plugin-catalog'
+import { isEarlierThanVersion, isEqualOrLaterThanVersion } from '@/utils/semver'
 import { getMarketplaceUrl } from '@/utils/var'
 import Badge from '../../base/badge'
 import { Github } from '../../base/icons/src/public/common'
@@ -30,7 +31,7 @@ import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
 import Title from '../card/base/title'
 import { usePluginPageContext } from '../plugin-page/context'
-import { PluginSource } from '../types'
+import { PluginCategoryEnum, PluginSource } from '../types'
 import Action from './action'
 
 type Props = Readonly<{
@@ -94,6 +95,18 @@ const PluginItem: FC<Props> = ({
   const isDeprecated = useMemo(() => {
     return status === 'deleted' && !!deprecated_reason
   }, [status, deprecated_reason])
+
+  const catalogCategory = source === PluginSource.local
+    && (category === PluginCategoryEnum.tool || category === PluginCategoryEnum.trigger)
+    ? category
+    : undefined
+  const { data: catalogEntries } = useAllListedCatalog(catalogCategory ?? 'tool', !!catalogCategory)
+  const hasCatalogUpdate = useMemo(() => {
+    const latest = catalogEntries?.find((entry) => {
+      return `${entry.org}/${entry.name}` === plugin_id || (entry.org === author && entry.name === name)
+    })
+    return !!latest && isNewerCatalogVersion(latest.version, plugin.version)
+  }, [author, catalogEntries, name, plugin.version, plugin_id])
 
   const handleDelete = useCallback(() => {
     refreshPluginList({ category } as any)
@@ -174,9 +187,10 @@ const PluginItem: FC<Props> = ({
                 className="ml-1 shrink-0"
                 text={source === PluginSource.github ? plugin.meta!.version : plugin.version}
                 hasRedCornerMark={
-                  source === PluginSource.marketplace &&
-                  !!plugin.latest_version &&
-                  plugin.latest_version !== plugin.version
+                  hasCatalogUpdate
+                  || (source === PluginSource.marketplace
+                    && !!plugin.latest_version
+                    && plugin.latest_version !== plugin.version)
                 }
               />
             </div>
@@ -295,6 +309,15 @@ const PluginItem: FC<Props> = ({
       )}
     </div>
   )
+}
+
+function isNewerCatalogVersion(candidate: string, current: string) {
+  try {
+    return isEarlierThanVersion(current, candidate)
+  }
+  catch {
+    return candidate > current
+  }
 }
 
 export default React.memo(PluginItem)

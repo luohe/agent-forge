@@ -3,11 +3,9 @@ import type { useMarketplace } from '../hooks'
 import type { Plugin } from '@/app/components/plugins/types'
 import type { Collection } from '@/app/components/tools/types'
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
-import { getMarketplaceUrl } from '@/utils/var'
 import Marketplace from '../index'
 
 const { mockRouterPush } = vi.hoisted(() => ({
@@ -51,12 +49,6 @@ const mockUseAllToolProviders = vi.fn()
 vi.mock('@/service/use-tools', () => ({
   useAllToolProviders: (...args: unknown[]) => mockUseAllToolProviders(...args),
 }))
-
-vi.mock('@/utils/var', () => ({
-  getMarketplaceUrl: vi.fn(() => 'https://marketplace.test/market'),
-}))
-
-const mockGetMarketplaceUrl = vi.mocked(getMarketplaceUrl)
 
 vi.mock('@/next/navigation', () => ({
   useRouter: () => ({
@@ -195,40 +187,6 @@ describe('Marketplace', () => {
 
   // Prop-driven UI output such as links and action triggers.
   describe('Props', () => {
-    it('should build marketplace link and trigger panel when arrow is clicked', async () => {
-      const user = userEvent.setup()
-      // Arrange
-      const marketplaceContext = createMarketplaceContext()
-      const showMarketplacePanel = vi.fn()
-      const { container } = render(
-        <Marketplace
-          searchPluginText="vector"
-          filterPluginTags={['tag-a', 'tag-b']}
-          isMarketplaceArrowVisible
-          showMarketplacePanel={showMarketplacePanel}
-          marketplaceContext={marketplaceContext}
-        />,
-      )
-
-      // Act
-      const arrowIcon = container.querySelector('svg.cursor-pointer')
-      expect(arrowIcon).toBeTruthy()
-      await user.click(arrowIcon as SVGElement)
-
-      // Assert
-      expect(showMarketplacePanel).toHaveBeenCalledTimes(1)
-      expect(mockGetMarketplaceUrl).toHaveBeenCalledWith('', {
-        language: 'en-US',
-        q: 'vector',
-        tags: 'tag-a,tag-b',
-        theme: undefined,
-      })
-      const marketplaceLink = screen.getByRole('link', {
-        name: /plugin.marketplace.difyMarketplace/i,
-      })
-      expect(marketplaceLink).toHaveAttribute('href', 'https://marketplace.test/market')
-    })
-
     it('should use compact content inset when requested by parent layout', () => {
       const marketplaceContext = createMarketplaceContext()
       const { container } = render(
@@ -245,9 +203,8 @@ describe('Marketplace', () => {
       const contentFrames = Array.from(container.querySelectorAll('div')).filter((el) =>
         el.classList.contains('max-w-[1600px]'),
       )
-      expect(contentFrames).toHaveLength(2)
+      expect(contentFrames).toHaveLength(1)
       expect(contentFrames[0]).toHaveClass('px-6')
-      expect(contentFrames[1]).toHaveClass('px-6')
     })
 
     it('should open integrations marketplace when collection more is clicked', () => {

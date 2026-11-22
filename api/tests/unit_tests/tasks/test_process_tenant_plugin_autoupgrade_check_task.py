@@ -10,6 +10,7 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategySetting,
 )
+from models.plugin_catalog import PluginCatalogStatus
 
 MODULE = "tasks.process_tenant_plugin_autoupgrade_check_task"
 
@@ -319,3 +320,66 @@ class TestErrorIsolation:
 
         assert any("foo" in s for s in seen)
         assert any("bar" in s for s in seen)
+
+
+class TestCatalogUpgrade:
+    def test_package_plugin_upgrades_to_the_newest_listed_version(self):
+        plugin = _make_plugin("acme/jdme", "0.0.1", source=PluginInstallationSource.Package)
+        catalog = MagicMock()
+        catalog.list_versions.return_value = [
+            SimpleNamespace(id="hidden", version="0.0.3", status=PluginCatalogStatus.UNLISTED),
+            SimpleNamespace(id="new", version="0.0.2", status=PluginCatalogStatus.LISTED),
+            SimpleNamespace(id="old", version="0.0.1", status=PluginCatalogStatus.LISTED),
+        ]
+
+        with (
+            patch(f"{MODULE}.PluginInstaller", return_value=MagicMock(list_plugins=MagicMock(return_value=[plugin]))),
+            patch(f"{MODULE}.marketplace_batch_fetch_plugin_manifests", return_value=[]),
+            patch(f"{MODULE}.PluginService.upgrade_plugin_with_marketplace") as marketplace_upgrade,
+            patch(f"{MODULE}.PluginCatalogService", return_value=catalog),
+        ):
+            from tasks.process_tenant_plugin_autoupgrade_check_task import (
+                process_tenant_plugin_autoupgrade_check_task,
+            )
+
+            process_tenant_plugin_autoupgrade_check_task(
+                "tenant-1",
+                TenantPluginAutoUpgradeStrategySetting.LATEST,
+                0,
+                TenantPluginAutoUpgradeMode.ALL,
+                [],
+                [],
+            )
+
+        marketplace_upgrade.assert_not_called()
+        catalog.switch_installed_version.assert_called_once_with(
+            "tenant-1",
+            "new",
+            plugin.plugin_unique_identifier,
+        )
+
+    def test_fix_only_skips_a_minor_catalog_bump(self):
+        plugin = _make_plugin("acme/jdme", "0.0.1", source=PluginInstallationSource.Package)
+        catalog = MagicMock()
+        catalog.list_versions.return_value = [
+            SimpleNamespace(id="minor", version="0.1.0", status=PluginCatalogStatus.LISTED),
+        ]
+
+        with (
+            patch(f"{MODULE}.PluginInstaller", return_value=MagicMock(list_plugins=MagicMock(return_value=[plugin]))),
+            patch(f"{MODULE}.PluginCatalogService", return_value=catalog),
+        ):
+            from tasks.process_tenant_plugin_autoupgrade_check_task import (
+                process_tenant_plugin_autoupgrade_check_task,
+            )
+
+            process_tenant_plugin_autoupgrade_check_task(
+                "tenant-1",
+                TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
+                0,
+                TenantPluginAutoUpgradeMode.ALL,
+                [],
+                [],
+            )
+
+        catalog.switch_installed_version.assert_not_called()

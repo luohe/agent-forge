@@ -41,6 +41,10 @@ vi.mock('@/app/components/plugins/plugin-page/context', () => ({
     selector({ containerRef: mockContainerRef }),
 }))
 
+vi.mock('@/app/components/plugins/catalog/my-plugins-dialog', () => ({
+  MyPluginsDialog: () => null,
+}))
+
 vi.mock('@/app/components/plugins/plugin-page/plugins-panel', () => ({
   default: ({
     canInstall,

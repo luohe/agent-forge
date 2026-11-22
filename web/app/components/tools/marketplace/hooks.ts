@@ -8,14 +8,19 @@ import { getMarketplaceListCondition } from '@/app/components/plugins/marketplac
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useAllToolProviders } from '@/service/use-tools'
 
-export const useMarketplace = (searchPluginText: string, filterPluginTags: string[]) => {
+export const useMarketplace = (
+  searchPluginText: string,
+  filterPluginTags: string[],
+  category: PluginCategoryEnum = PluginCategoryEnum.tool,
+) => {
   const { data: toolProvidersData, isSuccess } = useAllToolProviders()
   const exclude = useMemo(() => {
+    if (category !== PluginCategoryEnum.tool) return []
     if (isSuccess)
       return toolProvidersData
         ?.filter((toolProvider) => !!toolProvider.plugin_id)
         .map((toolProvider) => toolProvider.plugin_id!)
-  }, [isSuccess, toolProvidersData])
+  }, [isSuccess, toolProvidersData, category])
   const {
     isLoading,
     marketplaceCollections,
@@ -43,7 +48,7 @@ export const useMarketplace = (searchPluginText: string, filterPluginTags: strin
     if ((searchPluginText || filterPluginTags.length) && isSuccess) {
       if (searchPluginText) {
         queryPluginsWithDebounced({
-          category: PluginCategoryEnum.tool,
+          category,
           query: searchPluginText,
           tags: filterPluginTags,
           exclude,
@@ -52,7 +57,7 @@ export const useMarketplace = (searchPluginText: string, filterPluginTags: strin
         return
       }
       queryPlugins({
-        category: PluginCategoryEnum.tool,
+        category,
         query: searchPluginText,
         tags: filterPluginTags,
         exclude,
@@ -61,8 +66,8 @@ export const useMarketplace = (searchPluginText: string, filterPluginTags: strin
     } else {
       if (isSuccess) {
         queryMarketplaceCollectionsAndPlugins({
-          category: PluginCategoryEnum.tool,
-          condition: getMarketplaceListCondition(PluginCategoryEnum.tool),
+          category,
+          condition: getMarketplaceListCondition(category),
           exclude,
           type: 'plugin',
         })

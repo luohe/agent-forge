@@ -4,8 +4,10 @@ import type { ReactNode } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
+import { MyPluginsDialog } from '@/app/components/plugins/catalog/my-plugins-dialog'
 import { usePluginPageContext } from '@/app/components/plugins/plugin-page/context'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
 import PluginsPanel from '@/app/components/plugins/plugin-page/plugins-panel'
@@ -38,6 +40,8 @@ const PluginCategoryPageContent = ({
   toolbarAction,
 }: PluginCategoryPageProps) => {
   const [currentFile, setCurrentFile] = useState<File | null>(null)
+  const [myPluginsOpen, setMyPluginsOpen] = useState(false)
+  const supportsCatalog = category === PluginCategoryEnum.tool || category === PluginCategoryEnum.trigger
   const containerRef = usePluginPageContext((v) => v.containerRef)
   const { data: pluginInstallationPermission } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -85,7 +89,19 @@ const PluginCategoryPageContent = ({
         fixedCategory={category}
         layout={layout}
         onSwitchToMarketplace={onSwitchToMarketplace}
-        toolbarAction={toolbarAction}
+        toolbarAction={
+          supportsCatalog
+            ? (
+                <div className="flex items-center gap-2">
+                  {toolbarAction}
+                  <Button variant="secondary" size="small" className="gap-0.5" onClick={() => setMyPluginsOpen(true)}>
+                    <span aria-hidden className="i-ri-box-3-line size-4" />
+                    我的插件
+                  </Button>
+                </div>
+              )
+            : toolbarAction
+        }
       />
       {dragging && (
         <div className="absolute inset-0 m-0.5 rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2" />
@@ -111,6 +127,7 @@ const PluginCategoryPageContent = ({
         accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
         onChange={fileChangeHandle ?? noop}
       />
+      {supportsCatalog && <MyPluginsDialog open={myPluginsOpen} onClose={() => setMyPluginsOpen(false)} />}
     </div>
   )
 }

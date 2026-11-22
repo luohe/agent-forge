@@ -150,9 +150,13 @@ export function LogicalNodeCard({
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [migrateOpen, setMigrateOpen] = useState(false)
   const { data: progressData } = useBackupProgress(node.node_id)
+  // 进行中以进度条为准：mutation 的 isPending 只活在本次点击的组件实例上，
+  // 刷新、重挂载或请求结束后 Redis 里的 run 仍在，按钮必须继续不可点。
+  const backupRunning = backupNode.isPending || progressData?.run != null
 
   // FR-7 节点级一键备份：单个失败不阻断其余（部分成功语义在 Console 编排内完成）。
   const handleBackupAll = () => {
+    if (backupRunning) return
     backupNode.mutate(node.node_id, {
       onSuccess: (data) => setBackupResults(data.results),
       onError: (error) => {
@@ -261,8 +265,8 @@ export function LogicalNodeCard({
             <Button
               variant="secondary"
               size="small"
-              loading={backupNode.isPending}
-              disabled={backupNode.isPending}
+              loading={backupRunning}
+              disabled={backupRunning}
               onClick={handleBackupAll}
             >
               {t(($) => $['backup.cardAction'])}

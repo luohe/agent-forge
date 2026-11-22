@@ -24,6 +24,10 @@ const mockLoadNextPage = vi.fn()
 const mockInvalidateInstalledPluginList = vi.fn()
 const mockUseInstalledPluginList = vi.fn()
 const mockPluginListWithLatestVersion = vi.fn<() => PluginDetail[]>(() => [])
+const mockTriggerCatalog = vi.hoisted(() => ({
+  pages: [] as Array<{ data: unknown[] }>,
+  isLoading: false,
+}))
 
 vi.mock('@tanstack/react-query', () => ({
   queryOptions: (options: unknown) => options,
@@ -31,6 +35,13 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 vi.mock('@/i18n-config', () => ({
   renderI18nObject: (value: Record<string, string>, locale: string) => value[locale] || '',
+}))
+
+vi.mock('@/service/plugin-catalog', () => ({
+  useCatalogListInfinite: () => ({
+    data: { pages: mockTriggerCatalog.pages },
+    isLoading: mockTriggerCatalog.isLoading,
+  }),
 }))
 
 vi.mock('@/service/use-plugins', () => ({
@@ -169,6 +180,12 @@ vi.mock('@/app/components/integrations/hooks/use-tool-marketplace-panel', () => 
   }),
 }))
 
+vi.mock('@/app/components/plugins/catalog/internal-catalog-list', () => ({
+  InternalCatalogList: ({ category }: { category: string }) => (
+    <div data-category={category} data-testid="internal-catalog" />
+  ),
+}))
+
 vi.mock('@/app/components/tools/marketplace', () => ({
   default: ({
     filterPluginTags,
@@ -267,6 +284,8 @@ describe('PluginsPanel', () => {
     vi.useFakeTimers()
     mockState.filters = { categories: [], tags: [], searchQuery: '' }
     mockState.currentPluginID = undefined
+    mockTriggerCatalog.pages = []
+    mockTriggerCatalog.isLoading = false
     mockUseInstalledPluginList.mockReturnValue({
       data: { plugins: [] },
       isLoading: false,
@@ -521,6 +540,15 @@ describe('PluginsPanel', () => {
       'bg-components-panel-bg',
     )
     expect(screen.getByText('update setting')).toBeInTheDocument()
+  })
+
+  it('shows listed trigger plugins from the catalog instead of the empty state', () => {
+    mockTriggerCatalog.pages = [{ data: [{ id: 'trigger-entry' }] }]
+
+    render(<PluginsPanel contentInset="compact" fixedCategory={PluginCategoryEnum.trigger} />)
+
+    expect(screen.getByTestId('internal-catalog')).toHaveAttribute('data-category', 'trigger')
+    expect(screen.queryByTestId('empty-state')).not.toBeInTheDocument()
   })
 
   it('passes install permission to the integration category empty state', () => {

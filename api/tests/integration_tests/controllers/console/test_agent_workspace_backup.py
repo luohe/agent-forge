@@ -61,6 +61,8 @@ from libs.datetime_utils import naive_utc_now
 from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.model import App
 from models.agent_app_instance import (
     AgentAppInstance,
     AgentAppNodeBinding,
@@ -260,6 +262,12 @@ def resource_pool() -> Generator[dict[str, list[str]], None, None]:
         if created["apps"]:
             session.execute(delete(AgentAppInstance).where(AgentAppInstance.app_id.in_(created["apps"])))
             session.execute(delete(AgentAppNodeBinding).where(AgentAppNodeBinding.app_id.in_(created["apps"])))
+            # 活应用 fixture 带 backing roster Agent 行(app_id = app.id)。
+            session.execute(delete(Agent).where(Agent.app_id.in_(created["apps"])))
+        for app_id in created["apps"]:
+            app = session.get(App, app_id)
+            if app is not None:
+                session.delete(app)
         if created["nodes"]:
             # Defensive: sweep bindings pointing at test nodes a failing test may have left.
             session.execute(delete(AgentAppNodeBinding).where(AgentAppNodeBinding.node_id.in_(created["nodes"])))
@@ -293,6 +301,40 @@ def _bind_app(resource_pool: dict[str, list[str]], *, node_id: str, app_id: str 
     with session_factory.create_session() as session:
         session.add(AgentAppNodeBinding(app_id=app_id, tenant_id=str(uuid4()), node_id=node_id))
         session.commit()
+    resource_pool["apps"].append(app_id)
+    return app_id
+
+
+def _bind_live_app(resource_pool: dict[str, list[str]], *, node_id: str) -> str:
+    """Create a *live* agent app on the node: App 行 + roster AGENT_APP ACTIVE 的 backing Agent。
+
+    ``backup_node`` 经 ``list_node_apps`` 只备份存活应用(app 存在 + roster agent ACTIVE),
+    所以 fan-out 测试必须用真 App+Agent fixture,否则会被存活过滤掉、结果为空。
+    """
+    with session_factory.create_session() as session:
+        app = App(
+            tenant_id=str(uuid4()),
+            name=f"bk-{uuid4().hex[:8]}",
+            mode="agent",
+            status="normal",
+            enable_site=True,
+            enable_api=True,
+        )
+        session.add(app)
+        session.flush()
+        session.add(
+            Agent(
+                tenant_id=app.tenant_id,
+                name=app.name,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=app.id,
+                status=AgentStatus.ACTIVE,
+            )
+        )
+        session.add(AgentAppNodeBinding(app_id=app.id, tenant_id=app.tenant_id, node_id=node_id))
+        session.commit()
+        app_id = app.id
     resource_pool["apps"].append(app_id)
     return app_id
 
@@ -345,7 +387,7 @@ class TestBackupPermissions:
         """
         monkeypatch.setattr(backup_service, "jdcloud_oss_configured", lambda: False)
         node_id = _create_node_row(resource_pool)
-        app_id = _bind_app(resource_pool, node_id=node_id)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
         _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
         monkeypatch.setattr(backup_service, "build_node_client", lambda url: _FakeNodeClient())
 
@@ -756,8 +798,8 @@ class TestRestore:
 class TestBackupNode:
     def test_fanout_partial_success_never_aborts(self, owner_caller, resource_pool, monkeypatch):
         node_id = _create_node_row(resource_pool)
-        app1 = _bind_app(resource_pool, node_id=node_id)
-        app2 = _bind_app(resource_pool, node_id=node_id)
+        app1 = _bind_live_app(resource_pool, node_id=node_id)
+        app2 = _bind_live_app(resource_pool, node_id=node_id)
         for app_id in (app1, app2):
             for role in (RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED):
                 _create_instance(node_id=node_id, app_id=app_id, role=role, status=AppInstanceStatus.STOPPED)
@@ -807,7 +849,7 @@ class TestBackupNode:
     def test_fanout_backup_too_large_maps_stable_code(self, owner_caller, resource_pool, monkeypatch):
         """Q5: 节点 409 backup_too_large 逐条透传为稳定错误码(部分成功, 不中断其余)。"""
         node_id = _create_node_row(resource_pool)
-        app_id = _bind_app(resource_pool, node_id=node_id)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
         _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
         client = _FakeNodeClient(snapshots={(app_id, "preview"): _node_http_error(409, "backup_too_large")})
         monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
@@ -821,7 +863,7 @@ class TestBackupNode:
     def test_fanout_skips_role_without_instance(self, owner_caller, resource_pool, monkeypatch):
         # app 绑定但某 role 从未 provision(无 AgentAppInstance 行)→ 不 fan-out、不报噪音 error
         node_id = _create_node_row(resource_pool)
-        app_id = _bind_app(resource_pool, node_id=node_id)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
         _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
         client = _FakeNodeClient()
         monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
@@ -831,6 +873,34 @@ class TestBackupNode:
         results = response.get_json()["results"]
         assert [(entry["app_id"], entry["runtime_role"]) for entry in results] == [(app_id, "preview")]
         assert len(client.snapshot_calls) == 1
+        assert results[0]["error_code"] is None
+
+    def test_fanout_success_not_duplicated_and_empty_skipped(self, owner_caller, resource_pool, monkeypatch):
+        """回归 f08d264a 双 append: 成功角色重复进 results、empty 角色裸行进 results(前端渲染「失败」)。"""
+        node_id = _create_node_row(resource_pool)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
+        for role in (RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED):
+            _create_instance(node_id=node_id, app_id=app_id, role=role, status=AppInstanceStatus.STOPPED)
+        client = _FakeNodeClient(
+            snapshots={
+                (app_id, "preview"): {
+                    "snapshot_key": _snapshot_key(node_id, app_id, "preview"),
+                    "size_bytes": 321,
+                    "time": "2026-11-15T08:30:00Z",
+                },
+                (app_id, "published"): {"empty": True},
+            }
+        )
+        monkeypatch.setattr(backup_service, "build_node_client", lambda url: client)
+
+        response = owner_caller.post(_backup_url(node_id))
+        assert response.status_code == 200, response.get_data(as_text=True)
+        results = response.get_json()["results"]
+        # 成功恰好一条(不重复)、empty 一条都不进(不裸行)
+        assert len(results) == 1
+        assert results[0]["app_id"] == app_id
+        assert results[0]["runtime_role"] == "preview"
+        assert results[0]["snapshot_key"] == _snapshot_key(node_id, app_id, "preview")
         assert results[0]["error_code"] is None
 
     def test_unbound_node_400(self, owner_caller, resource_pool):
@@ -852,7 +922,7 @@ class TestBackupNode:
     def test_backup_node_writes_ledger_rows(self, owner_caller, resource_pool, monkeypatch):
         """决策 D4: 只有成功快照落账本;失败(backup_in_progress)不落。"""
         node_id = _create_node_row(resource_pool)
-        app_id = _bind_app(resource_pool, node_id=node_id)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
         for role in (RuntimeRole.PREVIEW, RuntimeRole.PUBLISHED):
             _create_instance(node_id=node_id, app_id=app_id, role=role, status=AppInstanceStatus.STOPPED)
         client = _FakeNodeClient(
@@ -883,7 +953,7 @@ class TestBackupNode:
     def test_backup_node_duplicate_snapshot_key_is_idempotent(self, owner_caller, resource_pool, monkeypatch):
         """CR #6: 同秒同 key 重复备份不再 500——去重后跳过,fan-out 结果照常返回,账本仍只一行。"""
         node_id = _create_node_row(resource_pool)
-        app_id = _bind_app(resource_pool, node_id=node_id)
+        app_id = _bind_live_app(resource_pool, node_id=node_id)
         _create_instance(node_id=node_id, app_id=app_id, role=RuntimeRole.PREVIEW, status=AppInstanceStatus.STOPPED)
         fixed_key = _snapshot_key(node_id, app_id, "preview")
         client = _FakeNodeClient(

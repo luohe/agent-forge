@@ -656,6 +656,32 @@ export const useInstalledPluginList = (
   }
 }
 
+const fetchInstalledCategoryPage = (category: PluginCategoryEnum, page: number) => {
+  return get<InstalledPluginCategoryListResponse>(
+    `/workspaces/current/plugin/${category}/list?page=${page}&page_size=100`,
+  )
+}
+
+/** 安装隐藏要覆盖这一类的全部已安装插件，不能停在第一页。 */
+export const fetchAllInstalledPlugins = async (category: PluginCategoryEnum) => {
+  const plugins: PluginDetail[] = []
+  let page = 1
+  for (;;) {
+    const result = await fetchInstalledCategoryPage(category, page)
+    plugins.push(...result.plugins)
+    page += 1
+    if (!result.has_more || result.plugins.length === 0 || page > 100)
+      return plugins
+  }
+}
+
+export const useAllInstalledPlugins = (category: PluginCategoryEnum) => {
+  return useQuery({
+    queryKey: [...useInstalledPluginListKey, 'all', category],
+    queryFn: () => fetchAllInstalledPlugins(category),
+  })
+}
+
 export const useInvalidateInstalledPluginList = () => {
   const queryClient = useQueryClient()
   const invalidateAllBuiltInTools = useInvalidateAllBuiltInTools()

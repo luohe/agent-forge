@@ -5,9 +5,17 @@ import userEvent from '@testing-library/user-event'
 import { render } from '@/test/console/render'
 import { LogicalNodeCard } from './logical-node-card'
 
-const { backupNodeMutate, backupPending, toastError } = vi.hoisted(() => ({
+const { backupNodeMutate, backupPending, backupProgress, toastError } = vi.hoisted(() => ({
   backupNodeMutate: vi.fn(),
   backupPending: { current: false },
+  backupProgress: {
+    current: undefined as
+      | {
+          run: { done_count: number; total_count: number; phase: string } | null
+          items: []
+        }
+      | undefined,
+  },
   toastError: vi.fn(),
 }))
 
@@ -32,7 +40,7 @@ vi.mock('@/service/agent-workspace-backup', async (importOriginal) => {
   return {
     ...actual,
     useBackupNode: () => ({ mutate: backupNodeMutate, isPending: backupPending.current }),
-    useBackupProgress: () => ({ data: undefined }),
+    useBackupProgress: () => ({ data: backupProgress.current }),
   }
 })
 
@@ -219,6 +227,7 @@ describe('LogicalNodeCard 备份全部应用（FR-7）', () => {
   beforeEach(() => {
     backupNodeMutate.mockReset()
     backupPending.current = false
+    backupProgress.current = undefined
     toastError.mockReset()
   })
 
@@ -256,6 +265,22 @@ describe('LogicalNodeCard 备份全部应用（FR-7）', () => {
       'aria-disabled',
       'true',
     )
+  })
+
+  it('进度条仍显示备份进行中时，按钮保持禁用且点击不会再次提交', async () => {
+    backupPending.current = false
+    backupProgress.current = {
+      run: { done_count: 1, total_count: 4, phase: 'backup' },
+      items: [],
+    }
+    const user = userEvent.setup()
+    renderCard(createNode())
+
+    expect(screen.getByText('agentNodes.backup.running')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'agentNodes.backup.cardAction' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.click(button)
+    expect(backupNodeMutate).not.toHaveBeenCalled()
   })
 
   it('成功后展示逐 app×role 汇总（成功/在途/失败）', async () => {
