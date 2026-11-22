@@ -233,6 +233,10 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
 
 # plugin_daemon 全套 /app(main + commandline;镜像 CMD: commandline migrate && exec /app/main)
 COPY --from=plugindaemon /app /app/plugin_daemon
+# 官方 daemon 镜像把 uv 装在 /usr/local/bin/uv,启动脚本的 UV_PATH 也指向这里。
+# 上面只拷了 /app,运行时镜像里没有这个文件,安装插件时 fork/exec 会报 no such file。
+# pydeps 阶段 pip 装的 uv 是放进 scripts 目录的静态二进制,直接拷过来即可。
+COPY --from=pydeps /usr/local/bin/uv /usr/local/bin/uv
 # 插件虚拟环境用基础镜像自带的系统 Python 3.12(ubuntu22-python3.12 平台镜像内置),
 # 不再 uv python install 托管 Python:托管包唯一来源是 astral-sh/python-build-standalone
 # 的 GitHub Releases(构建机整域不可达、第十/十二轮实锤),曾是构建期最后一个外网依赖。
