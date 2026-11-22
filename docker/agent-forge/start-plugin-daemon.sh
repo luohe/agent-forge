@@ -11,6 +11,13 @@ export UV_PATH="${UV_PATH:-/usr/local/bin/uv}"
 # 缺这俩变量时 uv 会在运行期悄悄回头拉 github,表现为插件首次安装卡死。
 export UV_PYTHON_PREFERENCE=system
 export UV_PYTHON_DOWNLOADS=never
+# 插件依赖默认打 pypi.org,线上出网超时,安装一直停在 starting。
+# 与构建期一致走京东内网源。uv 0.8 认 UV_DEFAULT_INDEX;UV_INDEX_URL / PIP_* 留给
+# 旧 uv 和 daemon 自己拼 -i 的路径。不要用 /pypi/web/simple/(302 降 http,uv 会卡住)。
+export UV_DEFAULT_INDEX="${UV_DEFAULT_INDEX:-${UV_INDEX_URL:-https://mirrors.jd.com/pypi/simple}}"
+export UV_INDEX_URL="${UV_INDEX_URL:-$UV_DEFAULT_INDEX}"
+export PIP_INDEX_URL="${PIP_INDEX_URL:-$UV_DEFAULT_INDEX}"
+export PIP_MIRROR_URL="${PIP_MIRROR_URL:-$UV_DEFAULT_INDEX}"
 export TIKTOKEN_CACHE_DIR="${TIKTOKEN_CACHE_DIR:-/app/plugin_daemon/.tiktoken}"
 
 mkdir -p "${PLUGIN_WORKING_PATH:-/app-data/plugin_daemon/cwd}" \
