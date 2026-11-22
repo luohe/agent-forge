@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { InstallPackageResponse, PluginDetail } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -16,8 +16,9 @@ import {
   type PluginCatalogCategory,
   type PluginCatalogEntry,
 } from '@/service/plugin-catalog'
-import { useInstalledPluginList, usePluginTaskList } from '@/service/use-plugins'
+import { useAllInstalledPlugins, usePluginTaskList } from '@/service/use-plugins'
 import { CatalogIcon } from './catalog-icon'
+import { DetailModal } from './detail-modal'
 
 const CATEGORY_LABEL: Record<PluginCatalogCategory, string> = { tool: '工具', trigger: '触发器' }
 
@@ -29,7 +30,7 @@ type InternalCatalogListProps = {
   tags?: string[]
 }
 
-/** 内部目录：全站已上架、类别=本页的插件。已安装或正在安装的不出现在列表里。 */
+/** 内部目录：每个插件只显示已上架的最新版本。工作空间已经装过这个插件就不再提供安装，更新显示在已安装卡片上。 */
 export function InternalCatalogList({
   category,
   showHeading = false,
@@ -42,17 +43,41 @@ export function InternalCatalogList({
   const getI18n = useRenderI18nObject()
   const { getTagLabel } = useTags()
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set())
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const acknowledgedInstalledIds = useRef(new Set<string>())
   const pluginCategory = category === 'trigger' ? PluginCategoryEnum.trigger : PluginCategoryEnum.tool
   const { handleInstallTaskStart } = usePluginTaskList(pluginCategory)
-  const { data: installed } = useInstalledPluginList(false, 100, { category: pluginCategory })
-  const installedKeys = useMemo(() => installedPluginKeys(installed?.plugins ?? []), [installed?.plugins])
+  const { data: installedPlugins } = useAllInstalledPlugins(pluginCategory)
+  const installedIds = useMemo(() => installedPluginIds(installedPlugins ?? []), [installedPlugins])
   const query = keywords.trim().toLowerCase()
   const listed = data?.pages.flatMap((page) => page.data) ?? []
   const available = listed.filter((entry) => {
-    return !hiddenIds.has(entry.id) && !installedKeys.has(`${entry.org}/${entry.name}`)
+    return !hiddenIds.has(entry.id) && !installedIds.has(`${entry.org}/${entry.name}`)
   })
   const entries = available.filter((entry) => matchesCatalogEntry(entry, query, tags, getI18n))
   const filteredOut = (query.length > 0 || tags.length > 0) && available.length > 0 && entries.length === 0
+
+  useEffect(() => {
+    setHiddenIds((current) => {
+      if (current.size === 0) return current
+      const next = new Set(current)
+      let changed = false
+      for (const id of current) {
+        const entry = listed.find((item) => item.id === id)
+        if (!entry) continue
+        const covered = installedIds.has(`${entry.org}/${entry.name}`)
+        if (covered) {
+          acknowledgedInstalledIds.current.add(id)
+          continue
+        }
+        if (!acknowledgedInstalledIds.current.has(id)) continue
+        next.delete(id)
+        acknowledgedInstalledIds.current.delete(id)
+        changed = true
+      }
+      return changed ? next : current
+    })
+  }, [installedIds, listed])
 
   const handleInstall = (entry: PluginCatalogEntry) => {
     setHiddenIds((current) => new Set(current).add(entry.id))
@@ -88,7 +113,7 @@ export function InternalCatalogList({
         <div className="rounded-xl border-[0.5px] border-dashed border-divider-solid bg-components-panel-bg px-6 py-6 text-center text-[13px] text-text-quaternary">
           {filteredOut
             ? `没有符合条件的${CATEGORY_LABEL[category]}`
-            : emptyCatalogMessage(category, listed.length, installed?.plugins?.length ?? 0)}
+            : emptyCatalogMessage(category, listed.length, installedPlugins?.length ?? 0)}
         </div>
       )}
       {entries.length > 0 && (
@@ -113,19 +138,29 @@ export function InternalCatalogList({
                   <div className="min-w-0 flex-1">
                     <CardMoreInfo tags={entry.tags.map(getTagLabel)} variant="marketplace" />
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    onClick={() => handleInstall(entry)}
-                  >
-                    安装
-                  </Button>
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      onClick={() => setDetailId(entry.id)}
+                    >
+                      详情
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      onClick={() => handleInstall(entry)}
+                    >
+                      安装
+                    </Button>
+                  </div>
                 </div>
               </div>
             )
           })}
         </div>
       )}
+      <DetailModal entryId={detailId} onClose={() => setDetailId(null)} />
       {hasNextPage && (
         <div className="flex justify-center pt-4">
           <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>加载更多</Button>
@@ -164,17 +199,17 @@ function emptyCatalogMessage(category: PluginCatalogCategory, listedCount: numbe
   return `内部市场还没有已上架的${label}。`
 }
 
-function installedPluginKeys(plugins: PluginDetail[]) {
-  const keys = new Set<string>()
+function installedPluginIds(plugins: PluginDetail[]) {
+  const ids = new Set<string>()
   for (const plugin of plugins) {
     if (plugin.plugin_id)
-      keys.add(plugin.plugin_id)
+      ids.add(plugin.plugin_id)
     const author = plugin.declaration?.author
     const name = plugin.declaration?.name
     if (author && name)
-      keys.add(`${author}/${name}`)
+      ids.add(`${author}/${name}`)
   }
-  return keys
+  return ids
 }
 
 function isInstallPackageResponse(value: unknown): value is InstallPackageResponse {

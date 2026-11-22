@@ -13,6 +13,9 @@ const mockHandleUpdate = vi.fn()
 const mockHandleUpdatedFromMarketplace = vi.fn()
 const mockHandleDelete = vi.fn()
 const mockRefetchToolProviders = vi.fn()
+const catalogVersionState = vi.hoisted(() => ({
+  versions: [] as Array<{ id: string, version: string, status: 'listed' | 'unlisted', created_at: null }>,
+}))
 const toolProvidersState = vi.hoisted(() => ({
   data: [
     {
@@ -33,6 +36,16 @@ const render = (ui: ReactElement) => {
 }
 vi.mock('@/hooks/use-theme', () => ({
   default: () => ({ theme: 'light' }),
+}))
+
+vi.mock('@/service/plugin-catalog', () => ({
+  useCatalogVersions: () => ({
+    data: catalogVersionState.versions.length ? { versions: catalogVersionState.versions } : undefined,
+  }),
+}))
+
+vi.mock('@/app/components/plugins/catalog/catalog-version-picker', () => ({
+  CatalogVersionPicker: () => <div data-testid="catalog-version-picker" />,
 }))
 
 vi.mock('@/service/use-tools', () => ({
@@ -233,6 +246,7 @@ const createDetail = (overrides: Partial<PluginDetail> = {}): PluginDetail =>
 describe('DetailHeader', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    catalogVersionState.versions = []
     toolProvidersState.data = [
       {
         name: 'tool-plugin/provider-a',
@@ -275,6 +289,28 @@ describe('DetailHeader', () => {
     expect(mockHandleUpdate).toHaveBeenCalledTimes(2)
     expect(mockHandleUpdate).toHaveBeenNthCalledWith(1, true)
     expect(onHide).toHaveBeenCalled()
+  })
+
+  it('uses the catalog version picker for an installed internal plugin', () => {
+    catalogVersionState.versions = [
+      { id: 'v1', version: '0.0.1', status: 'listed', created_at: null },
+      { id: 'v2', version: '0.0.2', status: 'listed', created_at: null },
+    ]
+
+    render(
+      <DetailHeader
+        detail={createDetail({
+          source: PluginSource.local,
+          plugin_id: 'acme/provider-a',
+          version: '0.0.1',
+        })}
+        onHide={vi.fn()}
+        onUpdate={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByTestId('catalog-version-picker')).toBeInTheDocument()
+    expect(screen.queryByTestId('version-select')).not.toBeInTheDocument()
   })
 
   it('refetches tool providers when a just-installed tool is missing from the cached list', () => {

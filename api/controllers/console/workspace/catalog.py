@@ -69,10 +69,20 @@ def _entry_dict(entry) -> dict[str, Any]:
     }
 
 
-def _detail_dict(entry, readme: str | None) -> dict[str, Any]:
+def _version_ref(entry) -> dict[str, Any]:
+    return {
+        "id": entry.id,
+        "version": entry.version,
+        "status": entry.status.value,
+        "created_at": entry.created_at.isoformat() if entry.created_at else None,
+    }
+
+
+def _detail_dict(entry, readme: str | None, versions: list) -> dict[str, Any]:
     data = _entry_dict(entry)
     data["capabilities"] = entry.capabilities
     data["readme"] = readme
+    data["versions"] = [_version_ref(item) for item in versions]
     manifest = entry.manifest or {}
     data["author"] = manifest.get("author") or entry.org
     data["minimum_dify_version"] = (manifest.get("meta") or {}).get("minimum_dify_version")
@@ -171,6 +181,21 @@ class PluginCatalogMyApi(Resource):
         return envelope
 
 
+@console_ns.route("/workspaces/current/plugin/catalog/versions")
+class PluginCatalogVersionsApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @with_current_tenant_id
+    def get(self, tenant_id: str):
+        org = (request.args.get("org") or "").strip()
+        name = (request.args.get("name") or "").strip()
+        if not org or not name:
+            return {"versions": []}
+        versions = PluginCatalogService(db).list_versions(org, name)
+        return {"versions": [_version_ref(item) for item in versions]}
+
+
 @console_ns.route("/workspaces/current/plugin/catalog/list")
 class PluginCatalogListApi(Resource):
     @setup_required
@@ -189,12 +214,14 @@ class PluginCatalogDetailApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, entry_id: str):
+    def get(self, tenant_id: str, user_id: str, entry_id: str):
         service = PluginCatalogService(db)
-        entry = service.get_entry(entry_id)
+        entry = service.get_visible_entry(entry_id, user_id)
         readme = service.get_readme_text(entry_id)
-        return _detail_dict(entry, readme)
+        versions = service.list_versions(entry.org, entry.name, viewer_id=user_id)
+        return _detail_dict(entry, readme, versions)
 
 
 @console_ns.route("/workspaces/current/plugin/catalog/<string:entry_id>/unlist")
@@ -231,6 +258,26 @@ class PluginCatalogDeleteApi(Resource):
     def delete(self, tenant_id: str, user_id: str, entry_id: str):
         PluginCatalogService(db).delete(user_id, entry_id)
         return {"success": True}, 200
+
+
+@console_ns.route("/workspaces/current/plugin/catalog/<string:entry_id>/switch")
+class PluginCatalogSwitchApi(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.PLUGIN_INSTALL, resource_required=False)
+    @plugin_permission_required(install_required=True)
+    @with_current_tenant_id
+    def post(self, tenant_id: str, entry_id: str):
+        body = request.get_json(silent=True) or {}
+        original = body.get("original_plugin_unique_identifier")
+        if not isinstance(original, str) or not original.strip():
+            return {"code": "plugin_catalog_invalid_pkg", "message": "缺少当前安装标识"}, 422
+        try:
+            result = PluginCatalogService(db).switch_installed_version(tenant_id, entry_id, original.strip())
+        except PluginDaemonClientSideError as e:
+            return {"code": "plugin_error", "message": e.description}, 400
+        return jsonable_encoder(result)
 
 
 @console_ns.route("/workspaces/current/plugin/catalog/<string:entry_id>/install")

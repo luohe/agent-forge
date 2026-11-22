@@ -15,6 +15,17 @@ vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => mockInstalledPluginList,
 }))
 
+const catalogPluginIds = vi.hoisted(() => ({ ids: [] as string[] }))
+
+vi.mock('@/service/plugin-catalog', () => ({
+  useAllListedCatalog: () => ({
+    data: catalogPluginIds.ids.map((id) => {
+      const [org, name] = id.split('/')
+      return { org, name }
+    }),
+  }),
+}))
+
 vi.mock('@/app/components/base/loading', () => ({
   default: () => <div data-testid="loading">loading</div>,
 }))
@@ -145,6 +156,7 @@ describe('ToolPicker', () => {
       plugins: [],
     }
     mockInstalledPluginList.isLoading = false
+    catalogPluginIds.ids = []
   })
 
   it('toggles popup visibility from the trigger', () => {
@@ -192,6 +204,29 @@ describe('ToolPicker', () => {
     )
 
     expect(screen.getByTestId('no-data')).toHaveTextContent('true')
+  })
+
+  it('includes an installed internal catalog plugin and skips other local packages', () => {
+    catalogPluginIds.ids = ['acme/jdme']
+    mockInstalledPluginList.data = {
+      plugins: [
+        createPlugin('acme/jdme', PluginSource.local, 'tool', []),
+        createPlugin('acme/local-only', PluginSource.local, 'tool', []),
+      ],
+    }
+
+    render(
+      <ToolPicker
+        trigger={<span>trigger</span>}
+        value={[]}
+        onChange={vi.fn()}
+        isShow
+        onShowChange={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('acme/jdme')).toBeInTheDocument()
+    expect(screen.queryByText('acme/local-only')).not.toBeInTheDocument()
   })
 
   it('filters by plugin type, tags, and query', () => {

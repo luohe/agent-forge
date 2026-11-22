@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Markdown } from '@/app/components/base/markdown'
@@ -16,7 +18,13 @@ type DetailModalProps = {
 
 /** 详情大弹窗：头部 + 左侧 README 文章 + 右侧侧栏（元信息 / 能力）。 */
 export function DetailModal({ entryId, onClose }: DetailModalProps) {
-  const { data: detail } = useCatalogDetail(entryId)
+  const [selectedId, setSelectedId] = useState(entryId)
+  const [openedEntryId, setOpenedEntryId] = useState(entryId)
+  if (entryId !== openedEntryId) {
+    setOpenedEntryId(entryId)
+    setSelectedId(entryId)
+  }
+  const { data: detail } = useCatalogDetail(selectedId)
   const getI18n = useRenderI18nObject()
   const label = detail ? (getI18n(detail.label) || detail.name) : ''
   const listed = detail?.status === 'listed'
@@ -65,7 +73,26 @@ export function DetailModal({ entryId, onClose }: DetailModalProps) {
                 <Markdown content={detail.readme ?? ''} className="text-[13px]! leading-[1.7]" />
               </main>
               <aside className="w-[300px] shrink-0 overflow-y-auto border-l border-components-panel-border bg-background-section px-5 py-5">
-                <div className="system-xs-semibold-uppercase tracking-wide text-text-secondary">元信息</div>
+                <div className="system-xs-semibold-uppercase tracking-wide text-text-secondary">版本</div>
+                <div className="mt-2 flex flex-col gap-1">
+                  {(detail.versions ?? []).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={item.id === detail.id}
+                      className={cn(
+                        'flex items-center justify-between rounded-md px-2 py-1.5 text-left system-xs-regular',
+                        item.id === detail.id ? 'bg-components-panel-bg text-text-primary' : 'text-text-tertiary hover:bg-state-base-hover',
+                      )}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <span>v{item.version}</span>
+                      <span>{item.status === 'listed' ? '已上架' : '已下架'}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 system-xs-regular text-text-quaternary">已发布的版本不能覆盖，也不能删除。</p>
+                <div className="mt-5 system-xs-semibold-uppercase tracking-wide text-text-secondary">元信息</div>
                 <div className="mt-2">
                   <MetaList detail={detail} />
                 </div>

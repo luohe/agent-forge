@@ -26,21 +26,18 @@ const CATEGORY_LABEL: Record<PluginCatalogCategory, string> = { tool: '工具', 
 const CARD_CLASS = 'flex h-full flex-col rounded-xl border-[0.5px] border-divider-solid bg-components-panel-bg p-4 transition-colors hover:border-divider-solid-alt'
 const PRIMARY_BUTTON_CLASS = 'inline-flex h-7 items-center justify-center gap-1 rounded-md bg-text-primary px-2.5 text-[13px] leading-none font-normal text-white transition-colors hover:bg-black'
 
-/** 我的插件整页大弹窗：汇总 / 筛选 / 三列卡片 / 下架·重新上架·删除 / 详情。 */
+/** 我的插件整页大弹窗：汇总 / 筛选 / 三列卡片 / 下架·重新上架 / 详情。版本不能删除或覆盖。 */
 export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
   const [category, setCategory] = useState<PluginCatalogCategory | undefined>(undefined)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<PluginCatalogEntry | null>(null)
-  const getI18n = useRenderI18nObject()
 
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isPending } = useMyCatalogInfinite(category)
-  const { unlist, relist, remove } = useCatalogMutations()
+  const { unlist, relist } = useCatalogMutations()
 
   const entries = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data])
 
   const stats = data?.pages[0]?.summary ?? { total: 0, tool: 0, trigger: 0, unlisted: 0 }
-  const pendingLabel = pendingDelete ? (getI18n(pendingDelete.label) || pendingDelete.name) : ''
 
   return (
     <>
@@ -56,7 +53,10 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
           </button>
           <div className="mx-auto flex h-full max-w-[1160px] flex-col px-6 pt-6 pb-8">
             <header className="mb-4 flex items-center justify-between gap-4 pr-10">
-              <h1 className="title-3xl-semi-bold text-text-primary">我的插件</h1>
+              <div className="min-w-0">
+                <h1 className="title-3xl-semi-bold text-text-primary">我的插件</h1>
+                <p className="mt-1 system-xs-regular text-text-tertiary">列表只显示最新版本。更早的版本在已安装插件详情里切换，不能覆盖，也不能删除。</p>
+              </div>
               <button type="button" className={PRIMARY_BUTTON_CLASS} onClick={() => setUploadOpen(true)}>
                 <span aria-hidden className="i-ri-add-line size-3.5" />
                 上传插件
@@ -126,7 +126,6 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
                             onDetail={() => setDetailId(entry.id)}
                             onUnlist={() => unlist.mutate(entry.id)}
                             onRelist={() => relist.mutate(entry.id)}
-                            onDelete={() => setPendingDelete(entry)}
                           />
                         ))}
                       </div>
@@ -151,35 +150,6 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
         }}
       />
       <DetailModal entryId={detailId} onClose={() => setDetailId(null)} />
-      <Dialog open={!!pendingDelete} onOpenChange={(value) => { if (!value) setPendingDelete(null) }}>
-        <DialogContent className="w-[420px] max-w-[calc(100vw-2rem)] rounded-xl p-0">
-          <div className="px-6 pt-5 pb-1">
-            <h2 className="system-xl-semibold text-text-primary">删除插件</h2>
-          </div>
-          <div className="px-6 py-2">
-            <p className="system-sm-regular text-text-secondary">
-              确定删除「{pendingLabel}」{pendingDelete ? `（${pendingDelete.org}/${pendingDelete.name}）` : ''}？
-            </p>
-            <p className="mt-1 system-xs-regular text-text-tertiary">删除后不可恢复；已安装实例不受影响。</p>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-components-panel-border px-6 py-3">
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>取消</Button>
-            <Button
-              variant="secondary"
-              tone="destructive"
-              loading={remove.isPending}
-              onClick={() => {
-                if (pendingDelete) {
-                  remove.mutate(pendingDelete.id)
-                  setPendingDelete(null)
-                }
-              }}
-            >
-              删除
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </>
   )
 }
@@ -189,13 +159,11 @@ function CatalogCard({
   onDetail,
   onUnlist,
   onRelist,
-  onDelete,
 }: {
   entry: PluginCatalogEntry
   onDetail: () => void
   onUnlist: () => void
   onRelist: () => void
-  onDelete: () => void
 }) {
   const unlisted = entry.status === 'unlisted'
   const getI18n = useRenderI18nObject()
@@ -221,15 +189,8 @@ function CatalogCard({
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" size="small" onClick={onDetail}>详情</Button>
           {unlisted
-            ? (
-                <>
-                  <Button variant="secondary" size="small" onClick={onRelist}>重新上架</Button>
-                  <Button variant="secondary" size="small" tone="destructive" onClick={onDelete}>删除</Button>
-                </>
-              )
-            : (
-                <Button variant="secondary" size="small" tone="destructive" onClick={onUnlist}>下架</Button>
-              )}
+            ? <Button variant="secondary" size="small" onClick={onRelist}>重新上架</Button>
+            : <Button variant="secondary" size="small" onClick={onUnlist}>下架</Button>}
         </div>
       </div>
     </div>

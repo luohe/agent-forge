@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Loading from '@/app/components/base/loading'
 import SearchBox from '@/app/components/plugins/marketplace/search-box'
+import { useAllListedCatalog } from '@/service/plugin-catalog'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import { PLUGIN_TYPE_SEARCH_MAP } from '../../marketplace/constants'
 import { PluginSource } from '../../types'
@@ -61,19 +62,28 @@ const ToolPicker: FC<Props> = ({
   const [query, setQuery] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const { data, isLoading } = useInstalledPluginList()
+  const { data: toolCatalog } = useAllListedCatalog('tool')
+  const { data: triggerCatalog } = useAllListedCatalog('trigger')
+  const catalogPluginIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const entry of [...(toolCatalog ?? []), ...(triggerCatalog ?? [])])
+      ids.add(`${entry.org}/${entry.name}`)
+    return ids
+  }, [toolCatalog, triggerCatalog])
   const filteredList = useMemo(() => {
     const list = data ? data.plugins : []
     return list.filter((plugin) => {
       const isFromMarketPlace = plugin.source === PluginSource.marketplace
+      const isInternalCatalog = plugin.source === PluginSource.local && catalogPluginIds.has(plugin.plugin_id)
       return (
-        isFromMarketPlace &&
+        (isFromMarketPlace || isInternalCatalog) &&
         (effectivePluginType === PLUGIN_TYPE_SEARCH_MAP.all ||
           plugin.declaration.category === effectivePluginType) &&
         (tags.length === 0 || tags.some((tag) => plugin.declaration.tags.includes(tag))) &&
         (query === '' || plugin.plugin_id.toLowerCase().includes(query.toLowerCase()))
       )
     })
-  }, [data, effectivePluginType, query, tags])
+  }, [catalogPluginIds, data, effectivePluginType, query, tags])
 
   const handleCheckChange = (pluginId: string) => {
     const newValue = value.includes(pluginId)

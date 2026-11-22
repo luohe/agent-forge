@@ -6,6 +6,7 @@ import click
 from sqlalchemy import select
 
 import app
+from configs import dify_config
 from core.helper.marketplace import fetch_global_plugin_manifest
 from extensions.ext_database import db
 from models.account import TenantPluginAutoUpgradeStrategy, TenantPluginAutoUpgradeStrategySetting
@@ -50,17 +51,23 @@ def check_upgradable_plugin_task():
         click.echo(click.style("no strategies to process, skipping plugin manifest fetch.", fg="green"))
         return
 
-    # Fetch and cache all plugin manifests before processing tenants
-    # This reduces load on marketplace from 300k requests to 1 request per check cycle
-    logger.info("fetching global plugin manifest from marketplace")
-    try:
-        fetch_global_plugin_manifest(CACHE_REDIS_KEY_PREFIX, CACHE_REDIS_TTL)
-        logger.info("successfully fetched and cached global plugin manifest")
-    except Exception as e:
-        logger.exception("failed to fetch global plugin manifest")
-        click.echo(click.style(f"failed to fetch global plugin manifest: {e}", fg="red"))
-        click.echo(click.style("skipping plugin upgrade check for this cycle", fg="yellow"))
-        return
+    # 官方市场清单失败或关闭时，内部目录插件仍然要按同一套策略检查。
+    if dify_config.MARKETPLACE_ENABLED:
+        logger.info("fetching global plugin manifest from marketplace")
+        try:
+            fetch_global_plugin_manifest(CACHE_REDIS_KEY_PREFIX, CACHE_REDIS_TTL)
+            logger.info("successfully fetched and cached global plugin manifest")
+        except Exception as e:
+            logger.exception("failed to fetch global plugin manifest")
+            click.echo(click.style(f"failed to fetch global plugin manifest: {e}", fg="red"))
+            click.echo(
+                click.style(
+                    "marketplace manifest unavailable; catalog plugins will still be checked",
+                    fg="yellow",
+                )
+            )
+    else:
+        click.echo(click.style("marketplace disabled; catalog plugins will still be checked", fg="yellow"))
 
     for i in range(0, total_strategies, MAX_CONCURRENT_CHECK_TASKS):
         batch_strategies = strategies[i : i + MAX_CONCURRENT_CHECK_TASKS]

@@ -12,12 +12,15 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
-from core.plugin.entities.plugin import PluginCategory
+from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from libs.uuid_utils import uuidv7
 from models.plugin_catalog import PluginCatalogCategory, PluginCatalogEntry, PluginCatalogStatus
+from packaging.version import InvalidVersion, Version
 from sqlalchemy.exc import IntegrityError
 
 from . import domains as domain_scanner
@@ -26,9 +29,10 @@ from . import storage
 from .errors import (
     PluginCatalogNotListedError,
     PluginCatalogNotFoundError,
-    PluginCatalogNotUnlistedError,
     PluginCatalogOrgNameConflictError,
     PluginCatalogTypeUnsupportedError,
+    PluginCatalogVersionExistsError,
+    PluginCatalogVersionFrozenError,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,6 +80,45 @@ def _map_permissions(manifest: Any) -> list[str]:
     return result
 
 
+def _version_sort_key(version: str) -> tuple[int, Version]:
+    try:
+        return (1, Version(version))
+    except InvalidVersion:
+        return (0, Version("0"))
+
+
+def _is_newer(candidate: PluginCatalogEntry, current: PluginCatalogEntry) -> bool:
+    candidate_key = _version_sort_key(candidate.version)
+    current_key = _version_sort_key(current.version)
+    if candidate_key != current_key:
+        return candidate_key > current_key
+    return (candidate.created_at or datetime.min) > (current.created_at or datetime.min)
+
+
+def _recent_time(row: PluginCatalogEntry) -> datetime:
+    return getattr(row, "updated_at", None) or row.created_at or datetime.min
+
+
+def _category_value(row: PluginCatalogEntry) -> str:
+    category = row.category
+    return category.value if isinstance(category, PluginCatalogCategory) else str(category)
+
+
+def _status_value(row: PluginCatalogEntry) -> str:
+    status = row.status
+    return status.value if isinstance(status, PluginCatalogStatus) else str(status)
+
+
+def _latest_per_plugin(rows: list[PluginCatalogEntry]) -> list[PluginCatalogEntry]:
+    chosen: dict[tuple[str, str], PluginCatalogEntry] = {}
+    for row in rows:
+        key = (row.org, row.name)
+        current = chosen.get(key)
+        if current is None or _is_newer(row, current):
+            chosen[key] = row
+    return list(chosen.values())
+
+
 class PluginCatalogService:
     def __init__(self, db: Any):
         self._db = db
@@ -101,33 +144,36 @@ class PluginCatalogService:
         }
 
     def upload(self, tenant_id: str, account_id: str, pkg: bytes) -> PluginCatalogEntry:
-        """上传 / 覆盖（决策 3 / 4 / 7）。"""
+        """上传一个新版本。已有的 (org, name, version) 直接拒绝，不改旧行、不换包。"""
         response = PluginService.upload_pkg(tenant_id, pkg)
         manifest = response.manifest
         category = _category(manifest)  # 类型非 tool/trigger → 422
+
+        siblings = (
+            self._session.query(PluginCatalogEntry)
+            .filter_by(org=manifest.author, name=manifest.name)
+            .all()
+        )
+        if any(row.uploader_id != account_id for row in siblings):
+            raise PluginCatalogOrgNameConflictError()
+        if any(row.version == manifest.version for row in siblings):
+            raise PluginCatalogVersionExistsError()
 
         readme_text = extraction.extract_readme(pkg)
         icon_bytes = extraction.extract_icon(pkg)
         capabilities = extraction.extract_capabilities(manifest, pkg)
         domains = domain_scanner.scan_domains(pkg)
         permissions = _map_permissions(manifest)
+        entry_id = str(uuidv7())
 
-        existing = (
-            self._session.query(PluginCatalogEntry)
-            .filter_by(org=manifest.author, name=manifest.name)
-            .first()
-        )
-        if existing is not None and existing.uploader_id != account_id:
-            raise PluginCatalogOrgNameConflictError()
-
-        entry_id = existing.id if existing is not None else str(uuidv7())
-
-        # 先写 storage（key 按 entry_id 稳定，覆盖即原地替换字节）
         new_pkg_key = storage.save_pkg(entry_id, pkg)
         new_icon_key = storage.save_icon(entry_id, icon_bytes)
         new_readme_key = storage.save_readme(entry_id, readme_text)
 
-        values = dict(
+        # id 在 model 上是 init=False（由 default 生成）。storage key 已按 entry_id 落盘，这里覆盖掉默认值。
+        entry = PluginCatalogEntry(
+            uploader_id=account_id,
+            status=PluginCatalogStatus.LISTED,
             org=manifest.author,
             name=manifest.name,
             version=manifest.version,
@@ -144,37 +190,16 @@ class PluginCatalogService:
             icon_key=new_icon_key,
             readme_key=new_readme_key,
         )
-
-        if existing is None:
-            # id 在 model 上是 init=False（由 default 生成）。storage key 已按 entry_id 落盘，这里覆盖掉默认值。
-            entry = PluginCatalogEntry(
-                uploader_id=account_id,
-                status=PluginCatalogStatus.LISTED,
-                **values,
-            )
-            entry.id = entry_id
-            self._session.add(entry)
-        else:
-            old_icon_key = existing.icon_key
-            old_readme_key = existing.readme_key
-            for key, value in values.items():
-                setattr(existing, key, value)
-            entry = existing
-            # 覆盖已下架保持已下架（决策 4）：status 不动。
-            # 覆盖后 icon / README 变没了的旧字节清理。
-            if old_icon_key and old_icon_key != new_icon_key:
-                storage.delete_keys(old_icon_key)
-            if old_readme_key and old_readme_key != new_readme_key:
-                storage.delete_keys(old_readme_key)
+        entry.id = entry_id
+        self._session.add(entry)
 
         try:
             self._session.commit()
         except IntegrityError:
             self._session.rollback()
-            # 并发撞 (org, name) 唯一索引 → 清掉刚写入的孤儿 storage 字节，转 409
-            if existing is None:
-                storage.delete_keys(new_pkg_key, new_icon_key, new_readme_key)
-            raise PluginCatalogOrgNameConflictError()
+            # 并发撞 (org, name, version) 唯一索引 → 清掉刚写入的孤儿 storage 字节
+            storage.delete_keys(new_pkg_key, new_icon_key, new_readme_key)
+            raise PluginCatalogVersionExistsError()
         return entry
 
     # ───────── 状态操作 ─────────
@@ -194,13 +219,9 @@ class PluginCatalogService:
         return entry
 
     def delete(self, account_id: str, entry_id: str) -> None:
-        entry = self._get_owned(account_id, entry_id)
-        if entry.status != PluginCatalogStatus.UNLISTED:
-            raise PluginCatalogNotUnlistedError()
-        keys = (entry.pkg_key, entry.icon_key, entry.readme_key)
-        self._session.delete(entry)
-        self._session.commit()
-        storage.delete_keys(*keys)
+        """版本固化：确认是本人的版本后拒绝删除，不改行、不删包。"""
+        self._get_owned(account_id, entry_id)
+        raise PluginCatalogVersionFrozenError()
 
     # ───────── 安装 / 查询 ─────────
 
@@ -215,9 +236,36 @@ class PluginCatalogService:
         response = PluginService.upload_pkg(tenant_id, pkg)
         return PluginService.install_from_local_pkg(tenant_id, [response.unique_identifier])
 
+    def switch_installed_version(
+        self, tenant_id: str, entry_id: str, original_plugin_unique_identifier: str
+    ):
+        """把工作空间里已安装的目录插件换成另一个已上架版本。包内容不改，只换安装目标。"""
+        entry = self.get_entry(entry_id)
+        if entry.status != PluginCatalogStatus.LISTED:
+            raise PluginCatalogNotListedError()
+        response = PluginService.upload_pkg(tenant_id, storage.load_pkg(entry.pkg_key))
+        if response.unique_identifier == original_plugin_unique_identifier:
+            return {"all_installed": True, "task_id": ""}
+        result = PluginInstaller().upgrade_plugin(
+            tenant_id,
+            original_plugin_unique_identifier,
+            response.unique_identifier,
+            PluginInstallationSource.Package,
+            {"plugin_unique_identifier": response.unique_identifier},
+        )
+        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
+        return result
+
     def get_entry(self, entry_id: str) -> PluginCatalogEntry:
         entry = self._session.get(PluginCatalogEntry, entry_id)
         if entry is None:
+            raise PluginCatalogNotFoundError()
+        return entry
+
+    def get_visible_entry(self, entry_id: str, account_id: str) -> PluginCatalogEntry:
+        """已上架版本对登录用户可见。已下架版本只对上传者可见。"""
+        entry = self.get_entry(entry_id)
+        if _status_value(entry) != PluginCatalogStatus.LISTED and entry.uploader_id != account_id:
             raise PluginCatalogNotFoundError()
         return entry
 
@@ -240,44 +288,60 @@ class PluginCatalogService:
     def list_entries(
         self, category: PluginCatalogCategory, page: int, limit: int
     ) -> tuple[list[PluginCatalogEntry], int]:
-        base = self._session.query(PluginCatalogEntry).filter_by(
-            status=PluginCatalogStatus.LISTED, category=category
-        )
-        total = base.count()
-        items = (
-            base.order_by(PluginCatalogEntry.updated_at.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
+        """内部市场每个 org/name 只露出已上架版本里最新的一个。"""
+        rows = (
+            self._session.query(PluginCatalogEntry)
+            .filter_by(status=PluginCatalogStatus.LISTED, category=category)
             .all()
         )
-        return items, total
+        latest = _latest_per_plugin(rows)
+        latest.sort(key=lambda row: row.created_at or datetime.min, reverse=True)
+        total = len(latest)
+        start = (page - 1) * limit
+        return latest[start : start + limit], total
+
+    def list_versions(self, org: str, name: str, *, viewer_id: str | None = None) -> list[PluginCatalogEntry]:
+        """已上架版本对所有人可见。已下架版本只返回给它的上传者。"""
+        rows = self._session.query(PluginCatalogEntry).filter_by(org=org, name=name).all()
+        visible = [
+            row
+            for row in rows
+            if _status_value(row) == PluginCatalogStatus.LISTED
+            or (viewer_id is not None and row.uploader_id == viewer_id)
+        ]
+        return sorted(
+            visible,
+            key=lambda row: (_version_sort_key(row.version), row.created_at or datetime.min),
+            reverse=True,
+        )
 
     def my_entries(
         self, account_id: str, category: PluginCatalogCategory | None, page: int, limit: int
     ) -> tuple[list[PluginCatalogEntry], int]:
-        base = self._session.query(PluginCatalogEntry).filter_by(uploader_id=account_id)
-        if category is not None:
-            base = base.filter_by(category=category)
-        total = base.count()
-        items = (
-            base.order_by(PluginCatalogEntry.updated_at.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
-            .all()
-        )
-        return items, total
+        """我的插件每个 org/name 只显示最新版本。历史版本留在详情里切换。"""
+        latest = _latest_per_plugin(self._owned_rows(account_id, category))
+        latest.sort(key=_recent_time, reverse=True)
+        total = len(latest)
+        start = (page - 1) * limit
+        return latest[start : start + limit], total
 
     def my_summary(self, account_id: str) -> dict[str, int]:
-        """我的插件汇总（总数 / 工具 / 触发器 / 已下架），供页头统计。"""
-        base = self._session.query(PluginCatalogEntry).filter_by(uploader_id=account_id)
+        """按插件计数，不按版本行计数。已下架只统计最新版本处于下架的插件。"""
+        latest = _latest_per_plugin(self._owned_rows(account_id, None))
         return {
-            "total": base.count(),
-            "tool": base.filter_by(category=PluginCatalogCategory.TOOL).count(),
-            "trigger": base.filter_by(category=PluginCatalogCategory.TRIGGER).count(),
-            "unlisted": base.filter_by(status=PluginCatalogStatus.UNLISTED).count(),
+            "total": len(latest),
+            "tool": sum(1 for row in latest if _category_value(row) == PluginCatalogCategory.TOOL),
+            "trigger": sum(1 for row in latest if _category_value(row) == PluginCatalogCategory.TRIGGER),
+            "unlisted": sum(1 for row in latest if _status_value(row) == PluginCatalogStatus.UNLISTED),
         }
 
-    # ───────── helpers ─────────
+    def _owned_rows(
+        self, account_id: str, category: PluginCatalogCategory | None
+    ) -> list[PluginCatalogEntry]:
+        filters: dict[str, Any] = {"uploader_id": account_id}
+        if category is not None:
+            filters["category"] = category
+        return self._session.query(PluginCatalogEntry).filter_by(**filters).all()
 
     def _get_owned(self, account_id: str, entry_id: str) -> PluginCatalogEntry:
         entry = self._session.get(PluginCatalogEntry, entry_id)

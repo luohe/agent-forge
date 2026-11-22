@@ -26,14 +26,6 @@ vi.mock('../../../../plugin-page/use-reference-setting', () => ({
   }),
 }))
 
-vi.mock('../../../../reference-setting-modal/auto-update-setting/types', () => ({
-  AUTO_UPDATE_MODE: {
-    update_all: 'update_all',
-    partial: 'partial',
-    exclude: 'exclude',
-  },
-}))
-
 const createPluginDetail = (overrides: Partial<PluginDetail> = {}): PluginDetail => ({
   id: 'test-id',
   created_at: '2024-01-01',
@@ -279,7 +271,7 @@ describe('useDetailHeaderState', () => {
       mockEnableMarketplace = false
       mockAutoUpgradeInfo = {
         strategy_setting: 'enabled',
-        upgrade_mode: 'update_all',
+        upgrade_mode: 'all',
         include_plugins: [],
         exclude_plugins: [],
         upgrade_time_of_day: 36000,
@@ -294,7 +286,7 @@ describe('useDetailHeaderState', () => {
     it('should disable auto upgrade when strategy is disabled', () => {
       mockAutoUpgradeInfo = {
         strategy_setting: 'disabled',
-        upgrade_mode: 'update_all',
+        upgrade_mode: 'all',
         include_plugins: [],
         exclude_plugins: [],
         upgrade_time_of_day: 36000,
@@ -309,7 +301,7 @@ describe('useDetailHeaderState', () => {
     it('should enable auto upgrade for update_all mode', () => {
       mockAutoUpgradeInfo = {
         strategy_setting: 'enabled',
-        upgrade_mode: 'update_all',
+        upgrade_mode: 'all',
         include_plugins: [],
         exclude_plugins: [],
         upgrade_time_of_day: 36000,
@@ -381,10 +373,42 @@ describe('useDetailHeaderState', () => {
       expect(result.current.isAutoUpgradeEnabled).toBe(false)
     })
 
+    it('should enable auto upgrade for an internal catalog plugin under the same strategy', () => {
+      mockEnableMarketplace = false
+      mockAutoUpgradeInfo = {
+        strategy_setting: 'fix_only',
+        upgrade_mode: 'all',
+        include_plugins: [],
+        exclude_plugins: [],
+        upgrade_time_of_day: 36000,
+      }
+
+      const detail = createPluginDetail({ source: PluginSource.local, plugin_id: 'acme/jdme' })
+      const { result } = renderHook(() => useDetailHeaderState(detail, true))
+
+      expect(result.current.isAutoUpgradeEnabled).toBe(true)
+    })
+
+    it('should keep auto upgrade off for a local package that is not in the catalog', () => {
+      mockEnableMarketplace = false
+      mockAutoUpgradeInfo = {
+        strategy_setting: 'fix_only',
+        upgrade_mode: 'all',
+        include_plugins: [],
+        exclude_plugins: [],
+        upgrade_time_of_day: 36000,
+      }
+
+      const detail = createPluginDetail({ source: PluginSource.local, plugin_id: 'acme/local-only' })
+      const { result } = renderHook(() => useDetailHeaderState(detail, false))
+
+      expect(result.current.isAutoUpgradeEnabled).toBe(false)
+    })
+
     it('should disable auto upgrade for non-marketplace source', () => {
       mockAutoUpgradeInfo = {
         strategy_setting: 'enabled',
-        upgrade_mode: 'update_all',
+        upgrade_mode: 'all',
         include_plugins: [],
         exclude_plugins: [],
         upgrade_time_of_day: 36000,

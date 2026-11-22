@@ -7,6 +7,9 @@ import { PluginCategoryEnum, PluginSource } from '../../types'
 import PluginItem from '../index'
 
 const mockEnableMarketplace = vi.fn(() => true)
+const catalogListState = vi.hoisted(() => ({
+  entries: [] as Array<{ org: string, name: string, version: string }>,
+}))
 
 const render = (ui: ReactElement) =>
   renderWithConsoleQuery(ui, {
@@ -14,6 +17,12 @@ const render = (ui: ReactElement) =>
   })
 
 const mockTheme = vi.fn(() => 'light')
+vi.mock('@/service/plugin-catalog', () => ({
+  useAllListedCatalog: () => ({
+    data: catalogListState.entries,
+  }),
+}))
+
 vi.mock('@/hooks/use-theme', () => ({
   default: () => ({ theme: mockTheme() }),
 }))
@@ -180,6 +189,7 @@ const createPluginDetail = (overrides: Partial<PluginDetail> = {}): PluginDetail
 describe('PluginItem', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    catalogListState.entries = []
     mockTheme.mockReturnValue('light')
     mockCurrentPluginID.mockReturnValue(undefined)
     mockEnableMarketplace.mockReturnValue(true)
@@ -571,6 +581,27 @@ describe('PluginItem', () => {
 
       // Assert
       expect(screen.getByTestId('version-badge')).toHaveAttribute('data-has-update', 'false')
+    })
+
+    it('shows an update mark on an installed internal plugin when the catalog has a newer version', () => {
+      catalogListState.entries = [{ org: 'test-author', name: 'test-plugin', version: '0.0.2' }]
+
+      render(
+        <PluginItem
+          plugin={createPluginDetail({
+            source: PluginSource.local,
+            plugin_id: 'test-author/test-plugin',
+            version: '0.0.1',
+            declaration: createPluginDeclaration({
+              author: 'test-author',
+              name: 'test-plugin',
+              category: PluginCategoryEnum.tool,
+            }),
+          })}
+        />,
+      )
+
+      expect(screen.getByTestId('version-badge')).toHaveAttribute('data-has-update', 'true')
     })
 
     it('should not show update indicator for non-marketplace source', () => {

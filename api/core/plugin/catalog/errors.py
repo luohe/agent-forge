@@ -31,6 +31,18 @@ class PluginCatalogOrgNameConflictError(BaseHTTPException):
     code = 409
 
 
+class PluginCatalogVersionExistsError(BaseHTTPException):
+    error_code = "plugin_catalog_version_exists"
+    description = "该版本已存在，不能覆盖"
+    code = 409
+
+
+class PluginCatalogVersionFrozenError(BaseHTTPException):
+    error_code = "plugin_catalog_version_frozen"
+    description = "版本已固化，不能删除或修改"
+    code = 422
+
+
 class PluginCatalogNotUnlistedError(BaseHTTPException):
     error_code = "plugin_catalog_not_unlisted"
     description = "Only unlisted entries can be deleted"

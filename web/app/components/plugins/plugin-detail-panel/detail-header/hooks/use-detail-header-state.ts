@@ -48,7 +48,7 @@ type UseDetailHeaderStateReturn = {
   isFromMarketplace: boolean
 }
 
-export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderStateReturn => {
+export const useDetailHeaderState = (detail: PluginDetail, isCatalogPlugin = false): UseDetailHeaderStateReturn => {
   const { data: enable_marketplace } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (s) => s.enable_marketplace,
@@ -60,6 +60,7 @@ export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderState
 
   const isFromGitHub = source === PluginSource.github
   const isFromMarketplace = source === PluginSource.marketplace
+  const isCatalogPackage = source === PluginSource.local && isCatalogPlugin
   const [isShow, setIsShow] = useState(false)
   const [targetVersion, setTargetVersion] = useState<VersionTarget>({
     version: latest_version,
@@ -83,7 +84,9 @@ export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderState
   const { auto_upgrade: autoUpgradeInfo } = referenceSetting || {}
 
   const isAutoUpgradeEnabled = useMemo(() => {
-    if (!enable_marketplace || !autoUpgradeInfo || !isFromMarketplace) return false
+    const participates = isFromMarketplace || isCatalogPackage
+    if (!autoUpgradeInfo || !participates) return false
+    if (isFromMarketplace && !enable_marketplace) return false
     if (autoUpgradeInfo.strategy_setting === 'disabled') return false
     if (autoUpgradeInfo.upgrade_mode === AUTO_UPDATE_MODE.update_all) return true
     if (
@@ -97,7 +100,7 @@ export const useDetailHeaderState = (detail: PluginDetail): UseDetailHeaderState
     )
       return true
     return false
-  }, [autoUpgradeInfo, plugin_id, isFromMarketplace, enable_marketplace])
+  }, [autoUpgradeInfo, enable_marketplace, isCatalogPackage, isFromMarketplace, plugin_id])
 
   const handleSetTargetVersion = useCallback((version: VersionTarget) => {
     setTargetVersion(version)
