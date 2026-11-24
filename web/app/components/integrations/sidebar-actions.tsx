@@ -15,6 +15,7 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import DebugInfo from '@/app/components/plugins/plugin-page/debug-info'
 import InstallPluginDropdown from '@/app/components/plugins/plugin-page/install-plugin-dropdown'
+import { showPluginInstallButton } from '@/app/components/plugins/plugin-page/install-entry-visibility'
 import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
 import { PermissionQuickPanel } from './permission-quick-panel'
 import {
@@ -96,25 +97,27 @@ function IntegrationSidebarInstallActions({
 
   return (
     <div ref={actionRowRef} className="flex w-full shrink-0 items-center">
-      <PermissionTooltipWrapper
-        show={!canManagement}
-        content={permissionTooltip}
-        placement="bottom"
-        className="min-w-0 flex-1"
-      >
-        <InstallPluginDropdown
-          disabled={!canManagement}
-          rootClassName="w-full"
-          triggerVariant="primary"
-          triggerClassName="h-8 min-w-0 justify-start gap-2 px-2.5 py-2 system-sm-medium transition-[width]"
-          triggerLabel={installLabel}
-          triggerOpenClassName="bg-components-button-primary-bg-hover"
-          popupClassName="w-[200px]"
-          installContextCategory={installContextCategory}
-          showTriggerArrow={false}
-          onSwitchToMarketplaceTab={onSwitchToMarketplace}
-        />
-      </PermissionTooltipWrapper>
+      {showPluginInstallButton && (
+        <PermissionTooltipWrapper
+          show={!canManagement}
+          content={permissionTooltip}
+          placement="bottom"
+          className="min-w-0 flex-1"
+        >
+          <InstallPluginDropdown
+            disabled={!canManagement}
+            rootClassName="w-full"
+            triggerVariant="primary"
+            triggerClassName="h-8 min-w-0 justify-start gap-2 px-2.5 py-2 system-sm-medium transition-[width]"
+            triggerLabel={installLabel}
+            triggerOpenClassName="bg-components-button-primary-bg-hover"
+            popupClassName="w-[200px]"
+            installContextCategory={installContextCategory}
+            showTriggerArrow={false}
+            onSwitchToMarketplaceTab={onSwitchToMarketplace}
+          />
+        </PermissionTooltipWrapper>
+      )}
       <PluginTasks
         animatedSlot
         dropdownAnchor={() => actionRowRef.current}

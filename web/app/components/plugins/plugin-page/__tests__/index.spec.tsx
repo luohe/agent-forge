@@ -11,8 +11,15 @@ import { renderWithConsoleQuery } from '@/test/console/query-data'
 import PluginPageWithContext from '../index'
 
 let mockEnableMarketplace = true
-const { mockRouterReplace } = vi.hoisted(() => ({
+const { mockRouterReplace, installVisibility } = vi.hoisted(() => ({
   mockRouterReplace: vi.fn(),
+  installVisibility: { showPluginInstallButton: false },
+}))
+
+vi.mock('../install-entry-visibility', () => ({
+  get showPluginInstallButton() {
+    return installVisibility.showPluginInstallButton
+  },
 }))
 
 const render = (ui: ReactElement, options: Parameters<typeof renderWithConsoleQuery>[1] = {}) =>
@@ -234,12 +241,17 @@ const createDefaultProps = (): PluginPageProps => ({
   marketplace: <div data-testid="marketplace-content">Marketplace Content</div>,
 })
 
+beforeEach(() => {
+  installVisibility.showPluginInstallButton = false
+})
+
 // ============================================================================
 // PluginPage Component Tests
 // ============================================================================
 describe('PluginPage Component', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    installVisibility.showPluginInstallButton = false
     mockEnableMarketplace = true
     // Reset to default mock values
     vi.mocked(usePluginInstallation).mockReturnValue([
@@ -302,11 +314,18 @@ describe('PluginPage Component', () => {
       expect(document.querySelector('.flex-1')).toBeInTheDocument()
     })
 
-    it('should render drag and drop hint when on plugins tab', () => {
+    it('should hide drag-and-drop install while workspace install is turned off', () => {
       vi.mocked(useQueryState).mockReturnValue(['plugins', vi.fn()])
 
       render(<PluginPageWithContext {...createDefaultProps()} />)
-      expect(screen.getByText(/dropPluginToInstall/i)).toBeInTheDocument()
+      expect(screen.queryByText(/dropPluginToInstall/i)).not.toBeInTheDocument()
+
+      const fileInput = document.getElementById('fileUploader') as HTMLInputElement
+      const file = new File(['content'], 'plugin.difypkg', { type: 'application/octet-stream' })
+      Object.defineProperty(fileInput, 'files', { value: [file] })
+      fireEvent.change(fileInput)
+
+      expect(screen.queryByTestId('install-local-modal')).not.toBeInTheDocument()
     })
 
     it('should render file input for plugin upload', () => {
@@ -351,9 +370,9 @@ describe('PluginPage Component', () => {
   // Permission-based Rendering Tests
   // ============================================================================
   describe('Permission-based Rendering', () => {
-    it('should render InstallPluginDropdown when canManagement is true', () => {
+    it('should hide the install button while workspace install is turned off', () => {
       render(<PluginPageWithContext {...createDefaultProps()} />)
-      expect(screen.getByTestId('install-dropdown')).toBeInTheDocument()
+      expect(screen.queryByTestId('install-dropdown')).not.toBeInTheDocument()
     })
 
     it('should render DebugInfo when canDebugger is true', () => {
@@ -368,19 +387,14 @@ describe('PluginPage Component', () => {
       expect(settingsButtons.length).toBeGreaterThan(0)
     })
 
-    it('should call setActiveTab when onSwitchToMarketplaceTab is called', async () => {
+    it('should not offer the install button while workspace install is turned off', () => {
       const mockSetActiveTab = vi.fn()
       vi.mocked(useQueryState).mockReturnValue(['plugins', mockSetActiveTab])
 
       render(<PluginPageWithContext {...createDefaultProps()} />)
 
-      // Click the install dropdown button which triggers onSwitchToMarketplaceTab
-      fireEvent.click(screen.getByTestId('install-dropdown'))
-
-      // The mock onSwitchToMarketplaceTab calls setActiveTab('discover')
-      // Since our mock InstallPluginDropdown calls onSwitchToMarketplaceTab on click
-      // we verify that setActiveTab was called with 'discover'.
-      expect(mockSetActiveTab).toHaveBeenCalledWith('discover')
+      expect(screen.queryByTestId('install-dropdown')).not.toBeInTheDocument()
+      expect(mockSetActiveTab).not.toHaveBeenCalled()
     })
 
     it('should use noop for file handlers when canManagement is false', () => {
@@ -452,6 +466,10 @@ describe('PluginPage Component', () => {
   // File Upload Tests
   // ============================================================================
   describe('File Upload', () => {
+    beforeEach(() => {
+      installVisibility.showPluginInstallButton = true
+    })
+
     it('should have hidden file input', () => {
       vi.mocked(useQueryState).mockReturnValue(['plugins', vi.fn()])
 
@@ -653,6 +671,10 @@ describe('PluginPage Component', () => {
   // Drag and Drop Tests
   // ============================================================================
   describe('Drag and Drop', () => {
+    beforeEach(() => {
+      installVisibility.showPluginInstallButton = true
+    })
+
     it('should show dragging overlay when dragging files over container', () => {
       vi.mocked(useQueryState).mockReturnValue(['plugins', vi.fn()])
 
@@ -874,6 +896,7 @@ describe('PluginPage Component', () => {
 describe('Uploader Hook Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    installVisibility.showPluginInstallButton = true
     vi.mocked(useQueryState).mockReturnValue(['plugins', vi.fn()])
   })
 
@@ -1043,9 +1066,9 @@ describe('Uploader Hook Integration', () => {
 // ============================================================================
 describe('Reference Setting Hook Integration', () => {
   describe('Permission Handling', () => {
-    it('should render InstallPluginDropdown when permission is everyone', () => {
+    it('should hide the install button when permission is everyone', () => {
       render(<PluginPageWithContext {...createDefaultProps()} />)
-      expect(screen.getByTestId('install-dropdown')).toBeInTheDocument()
+      expect(screen.queryByTestId('install-dropdown')).not.toBeInTheDocument()
     })
 
     it('should render DebugInfo when permission is admins and user is manager', () => {
@@ -1059,9 +1082,9 @@ describe('Reference Setting Hook Integration', () => {
 // Marketplace Installation Permission Tests
 // ============================================================================
 describe('Marketplace Installation Permission', () => {
-  it('should show InstallPluginDropdown when marketplace is enabled and has permission', () => {
+  it('should hide the install button when marketplace is enabled and has permission', () => {
     render(<PluginPageWithContext {...createDefaultProps()} />)
-    expect(screen.getByTestId('install-dropdown')).toBeInTheDocument()
+    expect(screen.queryByTestId('install-dropdown')).not.toBeInTheDocument()
   })
 })
 
@@ -1071,6 +1094,7 @@ describe('Marketplace Installation Permission', () => {
 describe('PluginPage Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    installVisibility.showPluginInstallButton = false
     vi.mocked(usePluginInstallation).mockReturnValue([
       { packageId: null, bundleInfo: null },
       vi.fn(),
@@ -1084,7 +1108,7 @@ describe('PluginPage Integration', () => {
     // Check all major elements are present
     expect(document.getElementById('marketplace-container')).toBeInTheDocument()
     expect(screen.getByTestId('plugin-tasks')).toBeInTheDocument()
-    expect(screen.getByTestId('install-dropdown')).toBeInTheDocument()
+    expect(screen.queryByTestId('install-dropdown')).not.toBeInTheDocument()
     expect(screen.getByTestId('debug-info')).toBeInTheDocument()
     expect(screen.getByTestId('plugins-content')).toBeInTheDocument()
   })
@@ -1128,6 +1152,7 @@ describe('PluginPage Integration', () => {
   })
 
   it('should handle full local plugin install flow', async () => {
+    installVisibility.showPluginInstallButton = true
     vi.mocked(useQueryState).mockReturnValue(['plugins', vi.fn()])
 
     render(<PluginPageWithContext {...createDefaultProps()} />)

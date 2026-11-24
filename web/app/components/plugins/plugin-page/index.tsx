@@ -29,6 +29,7 @@ import { usePluginPageContext } from './context'
 import { PluginPageContextProvider } from './context-provider'
 import DebugInfo from './debug-info'
 import InstallPluginDropdown from './install-plugin-dropdown'
+import { showPluginInstallButton } from './install-entry-visibility'
 import PluginTasks from './plugin-tasks'
 import useReferenceSetting from './use-reference-setting'
 import { useUploader } from './use-uploader'
@@ -133,8 +134,9 @@ const PluginPage = ({ plugins, marketplace }: PluginPageProps) => {
       : t(($) => $['metadata.title'], { ns: 'plugin' }),
   )
 
+  const workspaceInstallEnabled = showPluginInstallButton && canInstallPlugin
   const handleFileChange = (file: File | null) => {
-    if (!canInstallPlugin) {
+    if (!workspaceInstallEnabled) {
       setCurrentFile(null)
       return
     }
@@ -149,7 +151,7 @@ const PluginPage = ({ plugins, marketplace }: PluginPageProps) => {
   const uploaderProps = useUploader({
     onFileChange: handleFileChange,
     containerRef,
-    enabled: isPluginsTab && canInstallPlugin,
+    enabled: showPluginInstallButton && isPluginsTab && canInstallPlugin,
   })
 
   const { dragging, fileUploader, fileChangeHandle, removeFile } = uploaderProps
@@ -215,7 +217,7 @@ const PluginPage = ({ plugins, marketplace }: PluginPageProps) => {
               </>
             )}
             <PluginTasks />
-            {(canInstallPlugin || isPermissionLoading) && (
+            {showPluginInstallButton && (canInstallPlugin || isPermissionLoading) && (
               <InstallPluginDropdown
                 disabled={isPermissionLoading || !canInstallPlugin}
                 onSwitchToMarketplaceTab={() => setActiveTab('discover')}
@@ -264,7 +266,7 @@ const PluginPage = ({ plugins, marketplace }: PluginPageProps) => {
           {dragging && (
             <div className="absolute inset-0 m-0.5 rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2"></div>
           )}
-          {canInstallPlugin && (
+          {workspaceInstallEnabled && (
             <div
               className={`flex items-center justify-center gap-2 py-4 ${dragging ? 'text-text-accent' : 'text-text-quaternary'}`}
             >
@@ -274,7 +276,7 @@ const PluginPage = ({ plugins, marketplace }: PluginPageProps) => {
               </span>
             </div>
           )}
-          {currentFile && (
+          {workspaceInstallEnabled && currentFile && (
             <InstallFromLocalPackage
               file={currentFile}
               onClose={removeFile ?? noop}
