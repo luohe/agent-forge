@@ -12,6 +12,7 @@ import {
   type PluginCatalogCategory,
   type PluginCatalogEntry,
 } from '@/service/plugin-catalog'
+import { CatalogDeleteConfirm, type CatalogDeleteTarget } from './catalog-delete-confirm'
 import { CatalogIcon } from './catalog-icon'
 import { DetailModal } from './detail-modal'
 import { UploadDialog } from './upload-dialog'
@@ -31,6 +32,7 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
   const [category, setCategory] = useState<PluginCatalogCategory | undefined>(undefined)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<CatalogDeleteTarget | null>(null)
 
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage, isPending } = useMyCatalogInfinite(category)
   const { unlist, relist, remove } = useCatalogMutations()
@@ -38,6 +40,17 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
   const entries = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data])
 
   const stats = data?.pages[0]?.summary ?? { total: 0, tool: 0, trigger: 0, unlisted: 0 }
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return
+    const { id, closeDetail } = pendingDelete
+    remove.mutate(id, {
+      onSuccess: () => {
+        setPendingDelete(null)
+        if (closeDetail) setDetailId(null)
+      },
+    })
+  }
 
   return (
     <>
@@ -126,8 +139,7 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
                             onDetail={() => setDetailId(entry.id)}
                             onUnlist={() => unlist.mutate(entry.id)}
                             onRelist={() => relist.mutate(entry.id)}
-                            onDelete={() => remove.mutate(entry.id)}
-                            deleting={remove.isPending}
+                            onDelete={setPendingDelete}
                           />
                         ))}
                       </div>
@@ -140,6 +152,26 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
             </div>
           </div>
         </DialogContent>
+        <DetailModal
+          entryId={detailId}
+          allowDelete
+          onAskDelete={setPendingDelete}
+          onClose={() => setDetailId(null)}
+          deleteConfirm={(
+            <CatalogDeleteConfirm
+              target={pendingDelete?.closeDetail ? pendingDelete : null}
+              deleting={remove.isPending}
+              onClose={() => setPendingDelete(null)}
+              onConfirm={confirmDelete}
+            />
+          )}
+        />
+        <CatalogDeleteConfirm
+          target={pendingDelete && !pendingDelete.closeDetail ? pendingDelete : null}
+          deleting={remove.isPending}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={confirmDelete}
+        />
       </Dialog>
 
       <UploadDialog
@@ -151,17 +183,9 @@ export function MyPluginsDialog({ open, onClose }: MyPluginsDialogProps) {
             setCategory(uploadedCategory)
         }}
       />
-      <DetailModal
-        entryId={detailId}
-        allowDelete
-        onDelete={(id) => remove.mutate(id, { onSuccess: () => setDetailId(null) })}
-        onClose={() => setDetailId(null)}
-      />
     </>
   )
 }
-
-const DELETE_CONFIRM = '删除后这个版本会从内部目录移除。已经安装到工作空间的插件不会卸掉。确认删除？'
 
 function CatalogCard({
   entry,
@@ -169,14 +193,12 @@ function CatalogCard({
   onUnlist,
   onRelist,
   onDelete,
-  deleting,
 }: {
   entry: PluginCatalogEntry
   onDetail: () => void
   onUnlist: () => void
   onRelist: () => void
-  onDelete: () => void
-  deleting: boolean
+  onDelete: (target: CatalogDeleteTarget) => void
 }) {
   const unlisted = entry.status === 'unlisted'
   const getI18n = useRenderI18nObject()
@@ -209,10 +231,7 @@ function CatalogCard({
                     variant="secondary"
                     tone="destructive"
                     size="small"
-                    loading={deleting}
-                    onClick={() => {
-                      if (window.confirm(DELETE_CONFIRM)) onDelete()
-                    }}
+                    onClick={() => onDelete({ id: entry.id, label, version: entry.version })}
                   >
                     删除
                   </Button>

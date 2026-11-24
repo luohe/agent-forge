@@ -1,28 +1,29 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Markdown } from '@/app/components/base/markdown'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
+import { useCatalogDetail } from '@/service/plugin-catalog'
 import { CapabilityList } from './capability-list'
+import type { CatalogDeleteTarget } from './catalog-delete-confirm'
 import { CatalogIcon } from './catalog-icon'
 import { MetaList } from './meta-list'
-import { useCatalogDetail } from '@/service/plugin-catalog'
-
-const DELETE_CONFIRM = '删除后这个版本会从内部目录移除。已经安装到工作空间的插件不会卸掉。确认删除？'
 
 type DetailModalProps = {
   entryId: string | null
   onClose: () => void
   /** 只在「我的插件」里打开时允许删已下架版本。内部市场不传。 */
   allowDelete?: boolean
-  onDelete?: (id: string) => void
+  onAskDelete?: (target: CatalogDeleteTarget) => void
+  /** 放在本弹窗里，Esc 只关确认，不会把详情和外层列表一起关掉。 */
+  deleteConfirm?: ReactNode
 }
 
 /** 详情大弹窗：头部 + 左侧 README 文章 + 右侧侧栏（元信息 / 能力）。 */
-export function DetailModal({ entryId, onClose, allowDelete = false, onDelete }: DetailModalProps) {
+export function DetailModal({ entryId, onClose, allowDelete = false, onAskDelete, deleteConfirm }: DetailModalProps) {
   const [selectedId, setSelectedId] = useState(entryId)
   const [openedEntryId, setOpenedEntryId] = useState(entryId)
   if (entryId !== openedEntryId) {
@@ -97,13 +98,16 @@ export function DetailModal({ entryId, onClose, allowDelete = false, onDelete }:
                   ))}
                 </div>
                 <p className="mt-2 system-xs-regular text-text-quaternary">已上架的版本不能覆盖，也不能删除。下架后可以删除。</p>
-                {allowDelete && !listed && onDelete && detail && (
+                {allowDelete && !listed && onAskDelete && (
                   <button
                     type="button"
                     className="mt-2 system-xs-regular text-text-destructive"
-                    onClick={() => {
-                      if (window.confirm(DELETE_CONFIRM)) onDelete(detail.id)
-                    }}
+                    onClick={() => onAskDelete({
+                      id: detail.id,
+                      label,
+                      version: detail.version,
+                      closeDetail: true,
+                    })}
                   >
                     删除此版本
                   </button>
@@ -123,6 +127,7 @@ export function DetailModal({ entryId, onClose, allowDelete = false, onDelete }:
           </>
         )}
       </DialogContent>
+      {deleteConfirm}
     </Dialog>
   )
 }
