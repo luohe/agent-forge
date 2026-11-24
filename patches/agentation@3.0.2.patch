@@ -11,30 +11,7 @@ index 07036659fc11b8a3c9d300536631056ec3f58297..4494113457ea38ab3ee497aa20e030f0
        if (isTyping) return;
        if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
          e.preventDefault();
-@@ -10431,7 +10431,21 @@ function PageFeedbackToolbarCSS({
-     }
-     if (copyToClipboard) {
-       try {
--        await navigator.clipboard.writeText(output);
-+        if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
-+          await navigator.clipboard.writeText(output);
-+        } else {
-+          const textarea = document.createElement("textarea");
-+          textarea.value = output;
-+          textarea.setAttribute("readonly", "");
-+          textarea.style.position = "fixed";
-+          textarea.style.top = "0";
-+          textarea.style.left = "-9999px";
-+          textarea.style.opacity = "0";
-+          document.body.appendChild(textarea);
-+          textarea.select();
-+          document.execCommand("copy");
-+          textarea.remove();
-+        }
-       } catch {
-       }
-     }
-@@ -10597,7 +10611,7 @@ function PageFeedbackToolbarCSS({
+@@ -10597,7 +10597,7 @@ function PageFeedbackToolbarCSS({
    (0, import_react8.useEffect)(() => {
      const handleKeyDown = (e) => {
        const target = e.target;
@@ -56,30 +33,7 @@ index b6662bd6b8bcc9555e22a4d1a0de99198e0c11b5..5e804d8d016b47840e9126eba40f1fbb
        if (isTyping) return;
        if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
          e.preventDefault();
-@@ -10347,7 +10347,21 @@ function PageFeedbackToolbarCSS({
-     }
-     if (copyToClipboard) {
-       try {
--        await navigator.clipboard.writeText(output);
-+        if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
-+          await navigator.clipboard.writeText(output);
-+        } else {
-+          const textarea = document.createElement("textarea");
-+          textarea.value = output;
-+          textarea.setAttribute("readonly", "");
-+          textarea.style.position = "fixed";
-+          textarea.style.top = "0";
-+          textarea.style.left = "-9999px";
-+          textarea.style.opacity = "0";
-+          document.body.appendChild(textarea);
-+          textarea.select();
-+          document.execCommand("copy");
-+          textarea.remove();
-+        }
-       } catch {
-       }
-     }
-@@ -10513,7 +10527,7 @@ function PageFeedbackToolbarCSS({
+@@ -10513,7 +10513,7 @@ function PageFeedbackToolbarCSS({
    useEffect6(() => {
      const handleKeyDown = (e) => {
        const target = e.target;
