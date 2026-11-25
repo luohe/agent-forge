@@ -1,7 +1,7 @@
 #!/bin/bash
 # logwrap:进程输出双写 —— stdout(行云「日志」页照常可见)+ 追加到日志文件。
 # 用法:logwrap.sh <日志文件路径> <命令...>
-#   supervisord 调用:command=/app/bin/logwrap.sh /app-data/logs/api.log /bin/bash /app/bin/wait-bootstrap.sh ...
+#   supervisord 调用:command=/app/bin/logwrap.sh /export/logs/api.log /bin/bash /app/bin/wait-bootstrap.sh ...
 #
 # 设计要点:
 #   - pipefail:管道退出码取失败方,保证 mysql-init/bootstrap/runner-import 这类

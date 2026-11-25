@@ -20,8 +20,8 @@ export PIP_INDEX_URL="${PIP_INDEX_URL:-$UV_DEFAULT_INDEX}"
 export PIP_MIRROR_URL="${PIP_MIRROR_URL:-$UV_DEFAULT_INDEX}"
 export TIKTOKEN_CACHE_DIR="${TIKTOKEN_CACHE_DIR:-/app/plugin_daemon/.tiktoken}"
 
-mkdir -p "${PLUGIN_WORKING_PATH:-/app-data/plugin_daemon/cwd}" \
-         "${PLUGIN_STORAGE_LOCAL_ROOT:-/app-data/plugin_daemon/storage}"
+mkdir -p "${PLUGIN_WORKING_PATH:-/export/plugin_daemon/cwd}" \
+         "${PLUGIN_STORAGE_LOCAL_ROOT:-/export/plugin_daemon/storage}"
 
 cd /app/plugin_daemon
 ./commandline migrate

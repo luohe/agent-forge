@@ -24,8 +24,8 @@ _CATALOG_SQL = text(
     """
 )
 _TENANT_SQL = text("SELECT id FROM tenants")
-_DEFAULT_WORKING_PATH = "/app-data/plugin_daemon/cwd"
-_DEFAULT_STORAGE_ROOT = "/app-data/plugin_daemon/storage"
+_DEFAULT_WORKING_PATH = "/export/plugin_daemon/cwd"
+_DEFAULT_STORAGE_ROOT = "/export/plugin_daemon/storage"
 
 
 class _CatalogMarketplacePackages:

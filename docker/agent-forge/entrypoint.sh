@@ -91,8 +91,8 @@ export INNER_API_KEY_FOR_PLUGIN=${INNER_API_KEY_FOR_PLUGIN:-$PLUGIN_DIFY_INNER_A
 export DIFY_INNER_API_KEY=${DIFY_INNER_API_KEY:-$PLUGIN_DIFY_INNER_API_KEY}
 export DIFY_INNER_API_URL=${DIFY_INNER_API_URL:-http://127.0.0.1:5001}
 export PLUGIN_STORAGE_TYPE=${PLUGIN_STORAGE_TYPE:-local}
-export PLUGIN_STORAGE_LOCAL_ROOT=${PLUGIN_STORAGE_LOCAL_ROOT:-/app-data/plugin_daemon/storage}
-export PLUGIN_WORKING_PATH=${PLUGIN_WORKING_PATH:-/app-data/plugin_daemon/cwd}
+export PLUGIN_STORAGE_LOCAL_ROOT=${PLUGIN_STORAGE_LOCAL_ROOT:-/export/plugin_daemon/storage}
+export PLUGIN_WORKING_PATH=${PLUGIN_WORKING_PATH:-/export/plugin_daemon/cwd}
 export PLUGIN_INSTALLED_PATH=${PLUGIN_INSTALLED_PATH:-plugin}
 export PLUGIN_PACKAGE_CACHE_PATH=${PLUGIN_PACKAGE_CACHE_PATH:-plugin_packages}
 export PLUGIN_MEDIA_CACHE_PATH=${PLUGIN_MEDIA_CACHE_PATH:-assets}
@@ -120,9 +120,9 @@ export MIGRATION_ENABLED=false
 mkdir -p /app/api/storage /app-data
 chown -R dify:dify /app/api/storage /app-data 2>/dev/null || true
 
-# 日志双写目录(supervisord 各程序经 logwrap.sh 追加落盘;777 让 mysql/dify/root
-# 等不同 user 身份的 program 都能写,持久卷上跨重启保留)
-mkdir -p /app-data/logs && chmod 777 /app-data/logs
+# 日志双写目录(supervisord 各程序经 logwrap.sh 追加到平台观测目录 /export;
+# 777 让 dify/root 等不同 user 身份的 program 都能写。/export 不是持久卷。)
+mkdir -p /export/logs && chmod 777 /export/logs
 
 # 渲染单容器 nginx 配置
 export NGINX_PORT=${NGINX_PORT:-80}
