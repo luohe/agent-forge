@@ -285,6 +285,7 @@ COPY docker/agent-forge/entrypoint.sh          /app/bin/entrypoint.sh
 COPY docker/agent-forge/bootstrap.sh           /app/bin/bootstrap.sh
 COPY docker/agent-forge/wait-bootstrap.sh      /app/bin/wait-bootstrap.sh
 COPY docker/agent-forge/start-plugin-daemon.sh /app/bin/start-plugin-daemon.sh
+COPY docker/agent-forge/plugin-runtime-reconcile.sh /app/bin/plugin-runtime-reconcile.sh
 COPY docker/agent-forge/load-env-file.sh      /app/bin/load-env-file.sh
 COPY docker/agent-forge/start-squid.sh         /app/bin/start-squid.sh
 COPY docker/agent-forge/logwrap.sh             /app/bin/logwrap.sh
