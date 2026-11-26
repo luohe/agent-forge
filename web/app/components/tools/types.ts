@@ -28,6 +28,7 @@ export type Credential = {
   api_key_value?: string
   api_key_header_prefix?: AuthHeaderPrefix
   api_key_query_param?: string
+  headers?: Record<string, string>
 }
 
 export const CollectionType = {

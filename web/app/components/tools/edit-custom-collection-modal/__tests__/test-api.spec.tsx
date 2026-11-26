@@ -166,6 +166,7 @@ describe('TestApi', () => {
           api_key_header: 'X-Api-Key',
           api_key_header_prefix: AuthHeaderPrefix.bearer,
           api_key_value: 'secret',
+          headers: { 'X-Token': 'secret' },
         },
       }
 

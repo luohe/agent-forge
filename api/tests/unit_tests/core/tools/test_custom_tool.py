@@ -95,6 +95,16 @@ def test_assembling_request_auth_header_assembly():
     tool.runtime.credentials = {"auth_type": "api_key_query", "api_key_value": "abc"}
     assert tool.assembling_request(parameters={}) == {}
 
+    tool.runtime.credentials = {
+        "auth_type": "api_key_header",
+        "headers": {"X-Caller-Id": "ms-knight", "X-Token": "token-value"},
+    }
+    assert tool.assembling_request(parameters={}) == {"X-Caller-Id": "ms-knight", "X-Token": "token-value"}
+
+    tool.runtime.credentials = {"auth_type": "api_key_header", "headers": {"X-Token": ""}}
+    with pytest.raises(ToolProviderCredentialValidationError, match="Missing value for header X-Token"):
+        tool.assembling_request(parameters={})
+
 
 def test_assembling_request_runtime_auth_errors():
     tool = _build_tool()

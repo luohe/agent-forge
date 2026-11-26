@@ -56,6 +56,7 @@ const TestApi: FC<Props> = ({ positionCenter, customCollection, tool, onHide }) 
       delete credentials.api_key_header_prefix
       delete credentials.api_key_header
       delete credentials.api_key_value
+      delete credentials.headers
     }
     const data = {
       provider_name: customCollection.provider,

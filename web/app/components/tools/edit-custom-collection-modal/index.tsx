@@ -157,6 +157,7 @@ const EditCustomCollectionModal: FC<Props> = ({
         delete draft.credentials.api_key_header
         delete draft.credentials.api_key_header_prefix
         delete draft.credentials.api_key_value
+        delete draft.credentials.headers
       }
 
       draft.labels = labels

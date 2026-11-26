@@ -14,6 +14,7 @@ from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.custom_tool.header_credentials import present_api_credentials
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity, ToolProviderCredentialApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -324,7 +325,7 @@ class ToolTransformService:
             decrypted_credentials = encrypter.decrypt(data=credentials)
             masked_credentials = encrypter.mask_plugin_credentials(data=decrypted_credentials)
 
-            result.masked_credentials = masked_credentials
+            result.masked_credentials = present_api_credentials(dict(masked_credentials))
 
         return result
 

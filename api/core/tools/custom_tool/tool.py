@@ -93,27 +93,38 @@ class ApiTool(Tool):
             raise ToolProviderCredentialValidationError("Missing auth_type")
 
         if credentials["auth_type"] in ("api_key_header", "api_key"):  # backward compatibility:
-            api_key_header = "Authorization"
+            configured_headers = credentials.get("headers")
+            if isinstance(configured_headers, dict) and configured_headers:
+                for header_name, header_value in configured_headers.items():
+                    if not isinstance(header_name, str) or not header_name:
+                        continue
+                    if not isinstance(header_value, str):
+                        raise ToolProviderCredentialValidationError(f"header {header_name} value must be a string")
+                    if header_value == "":
+                        raise ToolProviderCredentialValidationError(f"Missing value for header {header_name}")
+                    headers[header_name] = header_value
+            else:
+                api_key_header = "Authorization"
 
-            if "api_key_header" in credentials:
-                api_key_header = credentials["api_key_header"]
+                if "api_key_header" in credentials:
+                    api_key_header = credentials["api_key_header"]
 
-            if "api_key_value" not in credentials:
-                raise ToolProviderCredentialValidationError("Missing api_key_value")
-            elif not isinstance(credentials["api_key_value"], str):
-                raise ToolProviderCredentialValidationError("api_key_value must be a string")
+                if "api_key_value" not in credentials:
+                    raise ToolProviderCredentialValidationError("Missing api_key_value")
+                elif not isinstance(credentials["api_key_value"], str):
+                    raise ToolProviderCredentialValidationError("api_key_value must be a string")
 
-            api_key_value = credentials["api_key_value"]
-            if "api_key_header_prefix" in credentials:
-                api_key_header_prefix = credentials["api_key_header_prefix"]
-                if api_key_header_prefix == "basic" and api_key_value:
-                    api_key_value = f"Basic {api_key_value}"
-                elif api_key_header_prefix == "bearer" and api_key_value:
-                    api_key_value = f"Bearer {api_key_value}"
-                elif api_key_header_prefix == "custom":
-                    pass
+                api_key_value = credentials["api_key_value"]
+                if "api_key_header_prefix" in credentials:
+                    api_key_header_prefix = credentials["api_key_header_prefix"]
+                    if api_key_header_prefix == "basic" and api_key_value:
+                        api_key_value = f"Basic {api_key_value}"
+                    elif api_key_header_prefix == "bearer" and api_key_value:
+                        api_key_value = f"Bearer {api_key_value}"
+                    elif api_key_header_prefix == "custom":
+                        pass
 
-            headers[api_key_header] = api_key_value
+                headers[api_key_header] = api_key_value
 
         elif credentials["auth_type"] == "api_key_query":
             # For query parameter authentication, we don't add anything to headers

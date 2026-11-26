@@ -42,6 +42,14 @@ def test_api_tool_provider_from_db_and_parse_tool_bundle():
     assert tool.entity.identity.provider == "provider-id"
 
 
+def test_api_tool_provider_from_db_registers_stored_header_secrets():
+    provider = _db_provider()
+    provider.credentials = {"auth_type": "api_key_header", "header::X-Token": "encrypted"}
+    controller = ApiToolProviderController.from_db(provider, ApiProviderAuthType.API_KEY_HEADER, session=Mock())
+    secret = next(item for item in controller.entity.credentials_schema if item.name == "header::X-Token")
+    assert secret.required is False
+
+
 def test_api_tool_provider_from_db_query_auth_and_none_auth():
     query_controller = ApiToolProviderController.from_db(
         _db_provider(), ApiProviderAuthType.API_KEY_QUERY, session=Mock()

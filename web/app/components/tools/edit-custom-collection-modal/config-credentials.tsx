@@ -19,8 +19,11 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio'
 import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuid } from 'uuid'
 import { Infotip } from '@/app/components/base/infotip'
-import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
+import type { HeaderItem } from '@/app/components/tools/mcp/headers-input'
+import HeadersInput from '@/app/components/tools/mcp/headers-input'
+import { AuthType } from '@/app/components/tools/types'
 
 type Props = Readonly<{
   positionCenter?: boolean
@@ -33,6 +36,70 @@ type ItemProps<Value = string> = {
   text: string
   value: Value
   isChecked: boolean
+}
+
+function isHeaderAuth(authType: AuthType) {
+  return authType === AuthType.apiKeyHeader || authType === AuthType.apiKey
+}
+
+function emptyHeaderItem(): HeaderItem {
+  return { id: uuid(), key: '', value: '' }
+}
+
+function headerItemsFromCredential(credential: Credential): HeaderItem[] {
+  const headers = credential.headers
+  if (headers && Object.keys(headers).length > 0) {
+    return Object.entries(headers).map(([key, value]) => ({
+      id: uuid(),
+      key,
+      value,
+    }))
+  }
+  if (credential.auth_type === AuthType.apiKeyQuery)
+    return [emptyHeaderItem()]
+  if (credential.api_key_header || credential.api_key_value) {
+    return [
+      {
+        id: uuid(),
+        key: credential.api_key_header || 'Authorization',
+        value: credential.api_key_value || '',
+      },
+    ]
+  }
+  return [emptyHeaderItem()]
+}
+
+function headersFromItems(items: HeaderItem[]): Record<string, string> {
+  const headers: Record<string, string> = {}
+  const seen = new Set<string>()
+  for (const item of items) {
+    const key = item.key.trim()
+    const identity = key.toLowerCase()
+    if (!key || item.value === '' || seen.has(identity)) continue
+    seen.add(identity)
+    headers[key] = item.value
+  }
+  return headers
+}
+
+function headerFormError(
+  items: HeaderItem[],
+  translate: (key: 'headerRequired' | 'headerIncomplete' | 'headerDuplicate') => string,
+): string | null {
+  const active = items.filter((item) => item.key.trim() !== '' || item.value !== '')
+  if (active.length === 0) return translate('headerRequired')
+
+  const seen = new Set<string>()
+  for (const item of active) {
+    const key = item.key.trim()
+    const identity = key.toLowerCase()
+    if (!key || item.value === '') {
+      return key ? `${key}: ${translate('headerIncomplete')}` : translate('headerIncomplete')
+    }
+    if (seen.has(identity)) return `${key}: ${translate('headerDuplicate')}`
+    seen.add(identity)
+  }
+  return null
 }
 
 function SelectItem<Value = string>({ text, value, isChecked }: ItemProps<Value>) {
@@ -55,7 +122,30 @@ function SelectItem<Value = string>({ text, value, isChecked }: ItemProps<Value>
 
 export default function ConfigCredential({ positionCenter, credential, onChange, onHide }: Props) {
   const { t } = useTranslation()
-  const [tempCredential, setTempCredential] = useState<Credential>(credential)
+  const [tempCredential, setTempCredential] = useState<Credential>(() =>
+    credential.auth_type === AuthType.apiKey
+      ? { ...credential, auth_type: AuthType.apiKeyHeader }
+      : credential,
+  )
+  const [headerItems, setHeaderItems] = useState<HeaderItem[]>(() =>
+    headerItemsFromCredential(credential),
+  )
+  const [headerError, setHeaderError] = useState<string | null>(null)
+  const [queryParam, setQueryParam] = useState(credential.api_key_query_param || 'key')
+  const [queryValue, setQueryValue] = useState(() =>
+    isHeaderAuth(credential.auth_type) ? '' : credential.api_key_value || '',
+  )
+  const translateHeaderError = (key: 'headerRequired' | 'headerIncomplete' | 'headerDuplicate') => {
+    if (key === 'headerRequired')
+      return t(($) => $['createTool.authMethod.headerRequired'], { ns: 'tools' })
+    if (key === 'headerIncomplete')
+      return t(($) => $['createTool.authMethod.headerIncomplete'], { ns: 'tools' })
+    return t(($) => $['createTool.authMethod.headerDuplicate'], { ns: 'tools' })
+  }
+  const updateHeaderItems = (items: HeaderItem[]) => {
+    setHeaderItems(items)
+    setHeaderError(null)
+  }
   const handleAuthTypeChange = (value: AuthType) => {
     if (value === AuthType.none) {
       setTempCredential({ auth_type: value })
@@ -63,19 +153,15 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
     }
 
     if (value === AuthType.apiKeyHeader) {
-      setTempCredential({
-        auth_type: value,
-        api_key_header: tempCredential.api_key_header || 'Authorization',
-        api_key_value: tempCredential.api_key_value || '',
-        api_key_header_prefix: tempCredential.api_key_header_prefix || AuthHeaderPrefix.custom,
-      })
+      setHeaderError(null)
+      setTempCredential({ auth_type: value })
       return
     }
 
     setTempCredential({
       auth_type: value,
-      api_key_query_param: tempCredential.api_key_query_param || 'key',
-      api_key_value: tempCredential.api_key_value || '',
+      api_key_query_param: queryParam || 'key',
+      api_key_value: queryValue,
     })
   }
 
@@ -154,92 +240,21 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                   </Fieldset>
                 </Field>
                 {tempCredential.auth_type === AuthType.apiKeyHeader && (
-                  <>
-                    <Field name="api_key_header_prefix" className="contents">
-                      <Fieldset
-                        render={
-                          <RadioGroup<AuthHeaderPrefix>
-                            className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2"
-                            value={tempCredential.api_key_header_prefix}
-                            onValueChange={(value) =>
-                              setTempCredential({ ...tempCredential, api_key_header_prefix: value })
-                            }
-                          />
-                        }
-                      >
-                        <FieldsetLegend className="col-span-full py-2 system-sm-medium text-text-primary">
-                          {t(($) => $['createTool.authHeaderPrefix.title'], { ns: 'tools' })}
-                        </FieldsetLegend>
-                        <SelectItem<AuthHeaderPrefix>
-                          text={t(($) => $['createTool.authHeaderPrefix.types.basic'], {
-                            ns: 'tools',
-                          })}
-                          value={AuthHeaderPrefix.basic}
-                          isChecked={
-                            tempCredential.api_key_header_prefix === AuthHeaderPrefix.basic
-                          }
-                        />
-                        <SelectItem<AuthHeaderPrefix>
-                          text={t(($) => $['createTool.authHeaderPrefix.types.bearer'], {
-                            ns: 'tools',
-                          })}
-                          value={AuthHeaderPrefix.bearer}
-                          isChecked={
-                            tempCredential.api_key_header_prefix === AuthHeaderPrefix.bearer
-                          }
-                        />
-                        <SelectItem<AuthHeaderPrefix>
-                          text={t(($) => $['createTool.authHeaderPrefix.types.custom'], {
-                            ns: 'tools',
-                          })}
-                          value={AuthHeaderPrefix.custom}
-                          isChecked={
-                            tempCredential.api_key_header_prefix === AuthHeaderPrefix.custom
-                          }
-                        />
-                      </Fieldset>
-                    </Field>
-                    <div>
-                      <div className="flex items-center py-2 system-sm-medium text-text-primary">
-                        {t(($) => $['createTool.authMethod.key'], { ns: 'tools' })}
-                        <Infotip
-                          aria-label={t(($) => $['createTool.authMethod.keyTooltip'], {
-                            ns: 'tools',
-                          })}
-                          className="ml-0.5 size-4"
-                          popupClassName="w-[261px] text-text-tertiary"
-                        >
-                          {t(($) => $['createTool.authMethod.keyTooltip'], { ns: 'tools' })}
-                        </Infotip>
-                      </div>
-                      <Input
-                        value={tempCredential.api_key_header}
-                        onChange={(e) =>
-                          setTempCredential({ ...tempCredential, api_key_header: e.target.value })
-                        }
-                        placeholder={t(($) => $['createTool.authMethod.types.apiKeyPlaceholder'], {
-                          ns: 'tools',
-                        })!}
-                      />
+                  <div>
+                    <div className="py-2 system-sm-medium text-text-primary">
+                      {t(($) => $['mcp.modal.headers'], { ns: 'tools' })}
                     </div>
-                    <div>
-                      <div className="py-2 system-sm-medium text-text-primary">
-                        {t(($) => $['createTool.authMethod.value'], { ns: 'tools' })}
+                    <HeadersInput
+                      headersItems={headerItems}
+                      onChange={updateHeaderItems}
+                      isMasked={headerItems.some((item) => item.value.includes('*'))}
+                    />
+                    {headerError && (
+                      <div className="system-xs-regular text-text-destructive" role="alert">
+                        {headerError}
                       </div>
-                      <Input
-                        value={tempCredential.api_key_value}
-                        onChange={(e) =>
-                          setTempCredential({ ...tempCredential, api_key_value: e.target.value })
-                        }
-                        placeholder={t(
-                          ($) => $['createTool.authMethod.types.apiValuePlaceholder'],
-                          {
-                            ns: 'tools',
-                          },
-                        )!}
-                      />
-                    </div>
-                  </>
+                    )}
+                  </div>
                 )}
                 {tempCredential.auth_type === AuthType.apiKeyQuery && (
                   <>
@@ -257,13 +272,8 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                         </Infotip>
                       </div>
                       <Input
-                        value={tempCredential.api_key_query_param}
-                        onChange={(e) =>
-                          setTempCredential({
-                            ...tempCredential,
-                            api_key_query_param: e.target.value,
-                          })
-                        }
+                        value={queryParam}
+                        onChange={(e) => setQueryParam(e.target.value)}
                         placeholder={t(
                           ($) => $['createTool.authMethod.types.queryParamPlaceholder'],
                           {
@@ -277,10 +287,8 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                         {t(($) => $['createTool.authMethod.value'], { ns: 'tools' })}
                       </div>
                       <Input
-                        value={tempCredential.api_key_value}
-                        onChange={(e) =>
-                          setTempCredential({ ...tempCredential, api_key_value: e.target.value })
-                        }
+                        value={queryValue}
+                        onChange={(e) => setQueryValue(e.target.value)}
                         placeholder={t(
                           ($) => $['createTool.authMethod.types.apiValuePlaceholder'],
                           {
@@ -299,7 +307,29 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                 <Button
                   variant="primary"
                   onClick={() => {
-                    onChange(tempCredential)
+                    if (tempCredential.auth_type === AuthType.apiKeyHeader) {
+                      const error = headerFormError(headerItems, translateHeaderError)
+                      if (error) {
+                        setHeaderError(error)
+                        return
+                      }
+                      onChange({
+                        auth_type: AuthType.apiKeyHeader,
+                        headers: headersFromItems(headerItems),
+                      })
+                      onHide()
+                      return
+                    }
+                    if (tempCredential.auth_type === AuthType.apiKeyQuery) {
+                      onChange({
+                        auth_type: AuthType.apiKeyQuery,
+                        api_key_query_param: queryParam || 'key',
+                        api_key_value: queryValue,
+                      })
+                      onHide()
+                      return
+                    }
+                    onChange({ auth_type: AuthType.none })
                     onHide()
                   }}
                 >

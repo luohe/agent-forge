@@ -29,6 +29,7 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.tool import BuiltinTool
+from core.tools.custom_tool.header_credentials import attach_runtime_headers, present_api_credentials
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.agent_tool_entity import AgentToolEntity
@@ -372,7 +373,7 @@ class ToolManager:
                     runtime=ToolRuntime(
                         tenant_id=tenant_id,
                         user_id=user_id,
-                        credentials=dict(encrypter.decrypt(credentials)),
+                        credentials=attach_runtime_headers(dict(encrypter.decrypt(credentials))),
                         invoke_from=invoke_from,
                         tool_invoke_from=tool_invoke_from,
                     )
@@ -898,9 +899,10 @@ class ToolManager:
             controller=controller,
         )
         if mask:
-            masked_credentials = encrypter.mask_plugin_credentials(encrypter.decrypt(credentials))
+            revealed_credentials = encrypter.mask_plugin_credentials(encrypter.decrypt(credentials))
         else:
-            masked_credentials = encrypter.decrypt(credentials)
+            revealed_credentials = encrypter.decrypt(credentials)
+        masked_credentials = present_api_credentials(dict(revealed_credentials))
 
         try:
             icon = emoji_icon_adapter.validate_json(provider_obj.icon)

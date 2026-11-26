@@ -309,6 +309,7 @@ describe('EditCustomCollectionModal', () => {
           api_key_header: 'should-be-removed',
           api_key_header_prefix: AuthHeaderPrefix.bearer,
           api_key_value: 'should-be-removed',
+          headers: { 'X-Token': 'should-be-removed' },
         },
       }
 
@@ -331,6 +332,7 @@ describe('EditCustomCollectionModal', () => {
         expect(callArg.credentials.api_key_header).toBeUndefined()
         expect(callArg.credentials.api_key_header_prefix).toBeUndefined()
         expect(callArg.credentials.api_key_value).toBeUndefined()
+        expect(callArg.credentials.headers).toBeUndefined()
       })
     })
   })

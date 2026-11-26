@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.custom_tool.header_credentials import bind_header_secret_schema
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
@@ -110,7 +111,7 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
         user = db_provider.user(session=session)
         user_name = user.name if user else ""
 
-        return ApiToolProviderController(
+        controller = ApiToolProviderController(
             entity=ToolProviderEntity(
                 identity=ToolProviderIdentity(
                     author=user_name,
@@ -125,6 +126,10 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
             provider_id=db_provider.id or "",
             tenant_id=db_provider.tenant_id or "",
         )
+        stored_credentials = getattr(db_provider, "credentials", None)
+        if isinstance(stored_credentials, dict):
+            bind_header_secret_schema(controller, stored_credentials)
+        return controller
 
     @property
     @override

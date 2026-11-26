@@ -9,6 +9,13 @@ from sqlalchemy.orm import sessionmaker
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.custom_tool.header_credentials import (
+    attach_runtime_headers,
+    bind_header_secret_schema,
+    credential_schema_names,
+    prepare_api_credentials_for_storage,
+    relax_single_header_secret,
+)
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -205,6 +212,9 @@ class ApiToolManageService:
             # load tools into provider entity
             provider_controller.load_bundled_tools(tool_bundles)
 
+            credentials = prepare_api_credentials_for_storage(credentials)
+            bind_header_secret_schema(provider_controller, credentials)
+
             # encrypt credentials
             encrypter, _ = create_tool_provider_encrypter(
                 tenant_id=tenant_id,
@@ -362,8 +372,16 @@ class ApiToolManageService:
                 controller=provider_controller,
             )
 
-            original_credentials = encrypter.decrypt(provider.credentials)
+            original_credentials = dict(encrypter.decrypt(provider.credentials))
             masked_credentials = encrypter.mask_plugin_credentials(original_credentials)
+            credentials = prepare_api_credentials_for_storage(credentials, original_credentials)
+            schema_before = credential_schema_names(provider_controller)
+            bind_header_secret_schema(provider_controller, credentials)
+            if credential_schema_names(provider_controller) != schema_before:
+                encrypter, cache = create_tool_provider_encrypter(
+                    tenant_id=tenant_id,
+                    controller=provider_controller,
+                )
 
             # check if the credential has changed, save the original credential
             for name, value in credentials.items():
@@ -499,29 +517,29 @@ class ApiToolManageService:
         provider_controller.load_bundled_tools(tool_bundles)
 
         # decrypt credentials
+        original_credentials = None
         if provider.id:
             encrypter, _ = create_tool_provider_encrypter(
                 tenant_id=tenant_id,
                 controller=provider_controller,
             )
-            decrypted_credentials = encrypter.decrypt(credentials)
-            # check if the credential has changed, save the original credential
-            masked_credentials = encrypter.mask_plugin_credentials(decrypted_credentials)
-            for name, value in credentials.items():
-                if name in masked_credentials and value == masked_credentials[name]:
-                    credentials[name] = decrypted_credentials[name]
+            original_credentials = dict(encrypter.decrypt(provider.credentials))
+        credentials = prepare_api_credentials_for_storage(credentials, original_credentials)
+        bind_header_secret_schema(provider_controller, credentials)
+        relax_single_header_secret(provider_controller, credentials)
 
         try:
             provider_controller.validate_credentials_format(credentials)
+            runtime_credentials = attach_runtime_headers(credentials)
             # get tool
             tool = provider_controller.get_tool(tool_name)
             tool = tool.fork_tool_runtime(
                 runtime=ToolRuntime(
-                    credentials=credentials,
+                    credentials=runtime_credentials,
                     tenant_id=tenant_id,
                 )
             )
-            result = tool.validate_credentials(credentials, parameters)
+            result = tool.validate_credentials(runtime_credentials, parameters)
         except Exception as e:
             return {"error": str(e)}
 
