@@ -283,8 +283,10 @@ class EndpointConfig(BaseSettings):
     )
 
     TRIGGER_URL: str = Field(
-        description="Template url for plugin trigger endpoints only; webhook URLs resolve "
-        "from SERVICE_API_URL/CONSOLE_API_URL or the incoming request host instead",
+        description="Optional public origin for plugin trigger callbacks. A loopback value "
+        "(the localhost default) is ignored when SERVICE_API_URL, CONSOLE_API_URL, or the "
+        "incoming request host already names the public origin. Set this only for a dedicated "
+        "callback domain. Webhook URLs never read it.",
         default="http://localhost:5001",
     )
 
