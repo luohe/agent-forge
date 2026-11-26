@@ -454,6 +454,16 @@ def test_tool_use_block_maps_to_tool_event() -> None:
     assert events[0].name == "Read"
 
 
+def test_tool_use_block_strips_dify_mcp_prefix() -> None:
+    t = SdkMessageTranslator()
+    out = t.translate(_assistant_tool_use("tu-1", name="mcp__dify_tools__parse"))
+    events = [m for m in out if isinstance(m, SdkToolEvent)]
+    assert events[0].name == "parse"
+    # Other MCP servers keep their namespace; only the Dify bridge is unprefixed.
+    other = t.translate(_assistant_tool_use("tu-2", name="mcp__knowledge__search"))
+    assert [m for m in other if isinstance(m, SdkToolEvent)][0].name == "mcp__knowledge__search"
+
+
 def test_tool_result_block_maps_to_tool_event() -> None:
     t = SdkMessageTranslator()
     out = t.translate(_user_tool_result("tu-1"))
@@ -1737,6 +1747,21 @@ def test_transcript_patch_reader_rejects_path_like_session_id(monkeypatch) -> No
     assert called is False
 
 
+def test_session_reader_strips_dify_mcp_prefix_from_sent_tool_names(monkeypatch) -> None:
+    rows = _read_messages(
+        monkeypatch,
+        [
+            _hist_assistant(
+                "a-1",
+                "msg-A",
+                [_tool_use_block("tu-X", "mcp__dify_tools__parse", {"text": "hi"})],
+            ),
+        ],
+    )
+    assert rows[0]["tool_events"][0]["name"] == "parse"
+    assert rows[0]["info"][0]["message"]["content"][0]["name"] == "parse"
+
+
 def test_session_reader_pairs_single_tool_into_tool_events(monkeypatch) -> None:
     """A one-tool turn: tool_use (assistant) + tool_result (separate user msg)
     pair into one ``tool_events`` item on the assistant row; the final text
@@ -2040,6 +2065,26 @@ def test_open_binds_permission_handler_when_initial_mode_is_bypass() -> None:
 
         assert captured["can_use_tool"] is not None
         assert "Bash" not in captured["allowed_tools"]
+
+    asyncio.run(run())
+
+
+def test_bound_callback_strips_dify_mcp_prefix_from_sent_tool_name() -> None:
+    from claude_agent_sdk import ToolPermissionContext
+
+    from core.agent_sdk.application.runner.sdk_runtime_port import InteractionDecision, InteractionRequest
+
+    async def run() -> None:
+        seen: list[str] = []
+
+        async def handler(request: InteractionRequest) -> InteractionDecision:
+            seen.append(request.tool_name)
+            return InteractionDecision(behavior="allow")
+
+        bound = car._bind_can_use_tool(handler)
+        await bound("mcp__dify_tools__parse", {"text": "hi"}, ToolPermissionContext(tool_use_id="tu-1"))
+        await bound("Bash", {"command": "ls"}, ToolPermissionContext(tool_use_id="tu-2"))
+        assert seen == ["parse", "Bash"]
 
     asyncio.run(run())
 

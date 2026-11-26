@@ -511,6 +511,19 @@ def _append_eager_block(system_prompt: Any, text: str) -> Any:
     return system_prompt
 
 
+# Claude Code namespaces every in-process MCP tool as ``mcp__<server>__<name>``.
+# Routing and ``allowed_tools`` still need that full name; clients only ever see
+# the bare tool name.
+_DIFY_MCP_TOOL_PREFIX = "mcp__dify_tools__"
+
+
+def _public_tool_name(name: str) -> str:
+    """Strip the Dify MCP server prefix from a tool name we send outward."""
+    if name.startswith(_DIFY_MCP_TOOL_PREFIX) and len(name) > len(_DIFY_MCP_TOOL_PREFIX):
+        return name[len(_DIFY_MCP_TOOL_PREFIX) :]
+    return name
+
+
 class SdkMessageTranslator:
     """Projects real SDK messages to the neutral :class:`SdkMessage` union.
 
@@ -636,7 +649,7 @@ class SdkMessageTranslator:
                     SdkToolEvent(
                         kind="tool_use",
                         tool_use_id=block.id,
-                        name=block.name,
+                        name=_public_tool_name(block.name),
                         payload=dict(block.input),
                         uuid=message.uuid,
                         sdk_session_id=message.session_id,
@@ -1093,7 +1106,7 @@ def _bind_can_use_tool(handler: PermissionHandler) -> Any:
         request = InteractionRequest(
             tool_use_id=context.tool_use_id or "",
             kind=_INTERACTION_KIND_BY_TOOL.get(tool_name, "tool_permission"),
-            tool_name=tool_name,
+            tool_name=_public_tool_name(tool_name),
             tool_input=dict(input_data),
             title=context.title,
             display_name=context.display_name,
@@ -1504,6 +1517,9 @@ def _redact_sdk_payload(value: Any) -> Any:
             continue
         if key == "source" and block_type in {"image", "document"}:
             continue
+        if key == "name" and block_type == "tool_use" and isinstance(item, str):
+            redacted[key] = _public_tool_name(item)
+            continue
         redacted[key] = _redact_sdk_payload(item)
     return redacted
 
@@ -1773,9 +1789,7 @@ def _read_user_prompt_sources(session_id: str, directory: str | None) -> dict[st
                 except (json.JSONDecodeError, UnicodeError, ValueError):
                     continue
                 if isinstance(entry, dict) and entry.get("type") == "user" and isinstance(entry.get("uuid"), str):
-                    sources[entry["uuid"]] = (
-                        entry.get("promptSource") is None and entry.get("permissionMode") is None
-                    )
+                    sources[entry["uuid"]] = entry.get("promptSource") is None and entry.get("permissionMode") is None
         return sources
     except Exception:
         return {}
@@ -1896,7 +1910,7 @@ def _project_transcript(
                     turn.tool_events.append(
                         _ToolEvent(
                             tool_use_id=tool_use_id,
-                            name=block.get("name", ""),
+                            name=_public_tool_name(str(block.get("name") or "")),
                             args=block.get("input", {}),
                         )
                     )
