@@ -75,6 +75,7 @@ def main() -> int:
         storage_root=os.environ.get("PLUGIN_STORAGE_LOCAL_ROOT", _DEFAULT_STORAGE_ROOT),
         installed_path=os.environ.get("PLUGIN_INSTALLED_PATH", "plugin"),
         package_path=os.environ.get("PLUGIN_PACKAGE_CACHE_PATH", "plugin_packages"),
+        media_path=os.environ.get("PLUGIN_MEDIA_CACHE_PATH", "assets"),
     )
     daemon.bind_tenants(lambda: _tenant_ids(engine))
     packages = _CatalogMarketplacePackages(engine)

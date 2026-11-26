@@ -179,6 +179,35 @@ def test_marketplace_error_body_is_not_written():
     assert any("reason=package-not-zip" in line for line in lines)
 
 
+def test_running_plugin_gets_icons_only_when_the_asset_directory_is_missing():
+    plugin = _plugin()
+    package = _zip(b"icon-bytes")
+    lines: list[str] = []
+
+    class _UpDaemon(_Daemon):
+        def __init__(self, missing: bool):
+            super().__init__([plugin], {plugin.identity: "up"})
+            self._missing = missing
+            self.restored: list[bytes] = []
+
+        def assets_missing(self) -> bool:
+            return self._missing
+
+        def restore_assets(self, body: bytes) -> None:
+            self.restored.append(body)
+
+    missing = _UpDaemon(True)
+    report = reconcile(missing, _Packages(catalog={plugin.identity: package}), lines.append)
+    assert report.up == 1
+    assert missing.restored == [package]
+    assert missing.relaunch_calls == []
+    assert any("skip" in line and "runtime=up" in line for line in lines)
+
+    present = _UpDaemon(False)
+    reconcile(present, _Packages(catalog={plugin.identity: package}), lines.append)
+    assert present.restored == []
+
+
 def test_execute_logs_start_wait_and_aborts_when_daemon_stays_down():
     lines: list[str] = []
 

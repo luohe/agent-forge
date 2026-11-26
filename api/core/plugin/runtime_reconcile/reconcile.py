@@ -1,7 +1,7 @@
 """控制面重新部署后，把已经安装、但进程不在的插件沙箱重新拉起。
 
 只读目录里的包字节。沙箱不在时，把包写回 daemon 的 plugin_packages 和 plugin 目录，
-由它自己的看门狗启动进程。不卸载、不重装，因此不改安装记录和凭据。
+并把包内图标按 daemon 的哈希写到 assets，由它自己的看门狗启动进程。不卸载、不重装，因此不改安装记录和凭据。
 """
 
 from __future__ import annotations
@@ -66,9 +66,11 @@ def reconcile(daemon: Daemon, packages: Packages, log: Log) -> ReconcileReport:
     plugins = sorted(daemon.list_installed(), key=lambda plugin: (plugin.tenant_id, plugin.identity))
     total = len(plugins)
     log(f"{LOG_PREFIX} plan total={total}")
+    # 沙箱已经起来时不会重写包。assets 整目录还没有时，用同一份包把图标补上。
+    backfill_assets = bool(getattr(daemon, "assets_missing", lambda: False)())
     up = restarted = skipped = failed = 0
     for index, plugin in enumerate(plugins, start=1):
-        outcome = _one(daemon, packages, plugin)
+        outcome = _one(daemon, packages, plugin, backfill_assets)
         line = f"{LOG_PREFIX} {index}/{total} {outcome.action} {plugin.identity}"
         if outcome.detail:
             line = f"{line} {outcome.detail}"
@@ -92,7 +94,7 @@ class _Outcome:
     detail: str
 
 
-def _one(daemon: Daemon, packages: Packages, plugin: InstalledPlugin) -> _Outcome:
+def _one(daemon: Daemon, packages: Packages, plugin: InstalledPlugin, backfill_assets: bool) -> _Outcome:
     if plugin.source == "remote":
         return _Outcome("skipped", "skip", "reason=remote")
     if not plugin.installation_id:
@@ -104,6 +106,8 @@ def _one(daemon: Daemon, packages: Packages, plugin: InstalledPlugin) -> _Outcom
     except Exception as exc:
         return _Outcome("failed", "fail", f"reason={_short_reason(exc)}")
     if state == "up":
+        if backfill_assets:
+            _backfill_assets(daemon, packages, plugin)
         return _Outcome("up", "skip", "runtime=up")
     try:
         loaded = _load_package(packages, plugin)
@@ -123,6 +127,21 @@ def _one(daemon: Daemon, packages: Packages, plugin: InstalledPlugin) -> _Outcom
     except Exception as exc:
         return _Outcome("failed", "fail", f"reason={_short_reason(exc)}")
     return _Outcome("restarted", "restart", f"source={source}")
+
+
+def _backfill_assets(daemon: Daemon, packages: Packages, plugin: InstalledPlugin) -> None:
+    restore = getattr(daemon, "restore_assets", None)
+    if restore is None:
+        return
+    try:
+        loaded = _load_package(packages, plugin)
+        if loaded is None:
+            return
+        _, package = loaded
+        if package.startswith(b"PK"):
+            restore(package)
+    except Exception:
+        return
 
 
 def _load_package(packages: Packages, plugin: InstalledPlugin) -> tuple[str, bytes] | None:

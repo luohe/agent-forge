@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import re
 import time
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,6 +20,8 @@ _PAGE_SIZE = 100
 _READY_PARTS = (".venv", "dify", "plugin.json")
 _DEFAULT_INSTALLED_PATH = "plugin"
 _DEFAULT_PACKAGE_PATH = "plugin_packages"
+_DEFAULT_MEDIA_PATH = "assets"
+_ASSET_EXT = re.compile(r"\.[A-Za-z0-9]{1,8}")
 
 
 class DaemonCallError(Exception):
@@ -29,6 +35,13 @@ def runtime_ready_path(working_path: str, plugin: InstalledPlugin) -> Path:
     return Path(working_path) / plugin.org / folder / Path(*_READY_PARTS)
 
 
+def asset_filename(name: str, content: bytes) -> str:
+    """与 daemon 0.6.3 MediaBucket.Upload 相同：sha256(内容 + 原始文件名) + 扩展名。"""
+    ext = _asset_ext(name)
+    digest = hashlib.sha256(content + name.encode("utf-8")).hexdigest()
+    return digest + ext
+
+
 class HttpDaemon:
     def __init__(
         self,
@@ -39,6 +52,7 @@ class HttpDaemon:
         storage_root: str = "",
         installed_path: str = _DEFAULT_INSTALLED_PATH,
         package_path: str = _DEFAULT_PACKAGE_PATH,
+        media_path: str = _DEFAULT_MEDIA_PATH,
         sleep: Callable[[], None] | None = None,
         clock: Callable[[], float] | None = None,
         install_timeout: float = 900.0,
@@ -51,6 +65,7 @@ class HttpDaemon:
         self._storage_root = storage_root
         self._installed_path = installed_path
         self._package_path = package_path
+        self._media_path = media_path
         self._sleep = sleep or (lambda: time.sleep(2))
         self._clock = clock or time.monotonic
         self._install_timeout = install_timeout
@@ -77,10 +92,22 @@ class HttpDaemon:
             return "up"
         return "down"
 
+    def assets_missing(self) -> bool:
+        if not self._storage_root or not self._media_path:
+            return False
+        root = Path(self._storage_root) / self._media_path
+        if not root.is_dir():
+            return True
+        return not any(path.is_file() for path in root.iterdir())
+
+    def restore_assets(self, package: bytes) -> None:
+        self._write_assets(package)
+
     def relaunch(self, plugin: InstalledPlugin, package: bytes) -> str:
         # 看门狗先读 plugin_packages 里的包，再根据 plugin 目录决定要不要启动。
         # 包写完再放已安装标记，避免它读到半截文件。
         self._write_bucket(self._package_path, plugin.plugin_unique_identifier, package)
+        self._write_assets(package)
         self._write_bucket(self._installed_path, plugin.plugin_unique_identifier, package)
         self._wait_until_ready(plugin)
         return "restarted"
@@ -102,6 +129,27 @@ class HttpDaemon:
         if root not in target.parents:
             raise DaemonCallError("invalid-identifier")
         return target
+
+    def _write_assets(self, package: bytes) -> None:
+        # 图标不在包目录里。控制台按安装时的哈希文件名来取，缺文件只是图片 404，不阻止沙箱启动。
+        try:
+            assets = _package_assets(package)
+        except (zipfile.BadZipFile, OSError, ValueError):
+            return
+        for name, content in assets:
+            self._write_asset(asset_filename(name, content), content)
+
+    def _write_asset(self, filename: str, content: bytes) -> None:
+        if not self._storage_root or not self._media_path or not filename:
+            return
+        root = (Path(self._storage_root) / self._media_path).resolve()
+        target = (root / filename).resolve()
+        if root != target.parent:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_bytes(content)
+        temporary.replace(target)
 
     def _wait_until_ready(self, plugin: InstalledPlugin) -> None:
         if not self._working_path:
@@ -153,6 +201,42 @@ class HttpDaemon:
 
     def _headers(self) -> dict[str, str]:
         return {"X-Api-Key": self._api_key, "Accept": "application/json"}
+
+
+def _asset_ext(name: str) -> str:
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    dot = base.rfind(".")
+    if dot <= 0:
+        return ""
+    ext = base[dot:]
+    if _ASSET_EXT.fullmatch(ext):
+        return ext
+    return ""
+
+
+def _package_assets(package: bytes) -> list[tuple[str, bytes]]:
+    assets: list[tuple[str, bytes]] = []
+    with zipfile.ZipFile(io.BytesIO(package)) as archive:
+        for info in archive.infolist():
+            key = _asset_key(info.filename)
+            if key is None or info.is_dir():
+                continue
+            assets.append((key, archive.read(info)))
+    return assets
+
+
+def _asset_key(filename: str) -> str | None:
+    name = filename.replace("\\", "/")
+    while name.startswith("./"):
+        name = name[2:]
+    prefix = "_assets/"
+    if not name.startswith(prefix):
+        return None
+    key = name[len(prefix) :]
+    parts = Path(key).parts
+    if not key or key.endswith("/") or not parts or ".." in parts:
+        return None
+    return key
 
 
 def _safe_identifier(identifier: str) -> bool:

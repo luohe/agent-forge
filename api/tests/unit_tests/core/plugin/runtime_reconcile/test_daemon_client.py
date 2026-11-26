@@ -1,7 +1,16 @@
+import hashlib
+import io
+import zipfile
+
 import httpx
 import pytest
 
-from core.plugin.runtime_reconcile.daemon_client import DaemonCallError, HttpDaemon, runtime_ready_path
+from core.plugin.runtime_reconcile.daemon_client import (
+    DaemonCallError,
+    HttpDaemon,
+    asset_filename,
+    runtime_ready_path,
+)
 from core.plugin.runtime_reconcile.reconcile import DaemonUnreachableError, InstalledPlugin
 
 
@@ -112,6 +121,52 @@ def test_relaunch_rejects_an_identifier_that_leaves_the_storage_root(tmp_path):
     assert not (tmp_path / "storage").exists()
 
 
+def test_relaunch_writes_icons_with_the_daemon_asset_hash(tmp_path):
+    icon = b"<svg>icon</svg>"
+    dark = b"\x89PNG\r\n"
+    package = _package({"_assets/icon.svg": icon, "_assets/icons/dark.png": dark, "README.md": b"hi"})
+    plugin = _plugin()
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).parent.mkdir(parents=True)
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).write_bytes(b"{}")
+    daemon = _client(lambda request: _ok({}), working_path=str(tmp_path / "cwd"))
+    daemon._storage_root = str(tmp_path / "storage")
+
+    assert daemon.relaunch(plugin, package) == "restarted"
+
+    icon_path = tmp_path / "storage" / "assets" / asset_filename("icon.svg", icon)
+    dark_path = tmp_path / "storage" / "assets" / asset_filename("icons/dark.png", dark)
+    assert icon_path.read_bytes() == icon
+    assert dark_path.read_bytes() == dark
+    assert asset_filename("icon.svg", icon) == hashlib.sha256(icon + b"icon.svg").hexdigest() + ".svg"
+    assert not (tmp_path / "storage" / "assets" / "README.md").exists()
+    assert not list((tmp_path / "storage").rglob("*.tmp"))
+
+
+def test_relaunch_still_starts_when_the_package_has_no_icons(tmp_path):
+    plugin = _plugin()
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).parent.mkdir(parents=True)
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).write_bytes(b"{}")
+    daemon = _client(lambda request: _ok({}), working_path=str(tmp_path / "cwd"))
+    daemon._storage_root = str(tmp_path / "storage")
+
+    assert daemon.relaunch(plugin, b"not-a-zip") == "restarted"
+    assert daemon.relaunch(plugin, _package({"manifest.yaml": b"icon: icon.svg\n"})) == "restarted"
+    assert not (tmp_path / "storage" / "assets").exists()
+
+
+def test_relaunch_ignores_an_asset_path_that_leaves_the_package(tmp_path):
+    plugin = _plugin()
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).parent.mkdir(parents=True)
+    runtime_ready_path(str(tmp_path / "cwd"), plugin).write_bytes(b"{}")
+    daemon = _client(lambda request: _ok({}), working_path=str(tmp_path / "cwd"))
+    daemon._storage_root = str(tmp_path / "storage")
+
+    daemon.relaunch(plugin, _package({"_assets/../../outside.svg": b"nope", "_assets/icon.svg": b"<svg/>"}))
+
+    assert not (tmp_path / "outside.svg").exists()
+    assert (tmp_path / "storage" / "assets" / asset_filename("icon.svg", b"<svg/>")).is_file()
+
+
 def test_relaunch_fails_when_the_runtime_never_starts(tmp_path):
     ticks = iter([0, 11])
 
@@ -150,6 +205,14 @@ def test_health_uses_the_existing_daemon_check():
         return httpx.Response(200, json={"platform": "local"})
 
     assert _client(handler).healthy() is True
+
+
+def _package(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
 
 
 def test_health_is_false_when_the_daemon_refuses_the_connection():
