@@ -558,7 +558,8 @@ class TestAdvisoryLock:
         # session conn to the pool and RELEASE_LOCK lands on a different conn, leaking
         # the lock (GET_LOCK is connection-scoped).
         session_lock_calls = [
-            c for c in db_session.execute.call_args_list
+            c
+            for c in db_session.execute.call_args_list
             if "GET_LOCK" in str(c.args[0]) or "RELEASE_LOCK" in str(c.args[0])
         ]
         assert not session_lock_calls, "lock must not use the session's pooled connection"
@@ -763,3 +764,66 @@ class TestRuntimeInputShape:
         runtime_input = facade.execute_run.call_args.args[2]
         assert runtime_input.ephemeral is False
         assert runtime_input.response_mode == "blocking"
+
+    def test_resumed_session_sends_resume_text_without_the_prompt(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+        ctx = TriggerContext(
+            trigger_type="webhook",
+            text='总结本次事件。\n\n{"body": 1}',
+            resume_text='{"body": 1}',
+            metadata={"trigger_id": "tid-1"},
+            conversation_key="webhook:tid-1:1",
+            timeout=60.0,
+        )
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-prev",
+        ):
+            service.run(_app(), _account(), ctx)
+
+        assert facade.execute_run.call_args.args[2].text == '{"body": 1}'
+
+    def test_new_session_keeps_the_prompt_even_when_resume_text_is_set(self):
+        facade = _facade([event("terminal", {"code": "completed"})])
+        factory, _ = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+        ctx = TriggerContext(
+            trigger_type="schedule",
+            text="每小时汇总销售。",
+            resume_text="触发器再次触发。",
+            metadata={},
+            timeout=60.0,
+        )
+
+        service.run(_app(), _account(), ctx)
+
+        assert facade.execute_run.call_args.args[2].text == "每小时汇总销售。"
+
+    def test_resume_fallback_restores_the_full_prompt(self):
+        first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
+        second = Execution([event("terminal", {"code": "completed"})], run_id="run-new")
+        facade = Mock()
+        facade.create_session.return_value = SimpleNamespace(session_id="session-new")
+        facade.execute_run.side_effect = [first, second]
+        factory, _ = _session_factory()
+        service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
+        ctx = TriggerContext(
+            trigger_type="webhook",
+            text='总结本次事件。\n\n{"body": 1}',
+            resume_text='{"body": 1}',
+            metadata={"trigger_id": "tid-1"},
+            conversation_key="webhook:tid-1:1",
+            timeout=60.0,
+        )
+
+        with patch(
+            "services.system_triggered_session_service.find_session_by_conversation_key",
+            return_value="sess-old",
+        ):
+            service.run(_app(), _account(), ctx)
+
+        assert facade.execute_run.call_args_list[0].args[2].text == '{"body": 1}'
+        assert facade.execute_run.call_args_list[1].args[2].text == '总结本次事件。\n\n{"body": 1}'

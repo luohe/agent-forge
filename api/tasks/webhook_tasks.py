@@ -36,6 +36,7 @@ from services.system_triggered_session_service import (
     CeleryMeta,
     TriggerContext,
     _resolve_tenant_owner,
+    trigger_messages,
 )
 
 logger = logging.getLogger(__name__)
@@ -80,9 +81,10 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
         trigger, body=body, query_params=query_params
     )
 
-    prompt = webhook_trigger.prompt or ""
-    text = f"{prompt}\n\n" if prompt else ""
-    text += json.dumps({"query": dict(query_params), "body": body}, ensure_ascii=False)
+    prompt = webhook_trigger.prompt if isinstance(webhook_trigger.prompt, str) else ""
+    payload = json.dumps({"query": dict(query_params), "body": body}, ensure_ascii=False)
+    # 提示词只进新 session 的首条消息；同一 session 续接时只带本次请求体。
+    text, resume_text = trigger_messages(instruction=prompt, payload=payload)
     metadata: dict[str, Any] = {
         "webhook_id": webhook_id,
         "query_params": query_params,
@@ -98,6 +100,7 @@ def run_webhook_trigger(self, webhook_id: str, body: dict[str, Any], query_param
         conversation_key=conversation_key,
         continuity_window_seconds=continuity_window,
         timeout=dify_config.WEBHOOK_TRIGGER_TIMEOUT,
+        resume_text=resume_text,
     )
     celery_meta = CeleryMeta(
         task_id=self.request.id,

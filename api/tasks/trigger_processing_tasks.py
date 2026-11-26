@@ -32,6 +32,7 @@ from services.conversation_key_resolver import resolver as conversation_key_reso
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaService, unlimited
 from services.system_triggered_session_service import (
+    TRIGGER_RESUME_CONTINUATION,
     AgentServiceRunError,
     TriggerContext,
     _resolve_tenant_owner,
@@ -109,6 +110,47 @@ def _render_prompt_template(template: str, variables: Mapping[str, Any]) -> str:
         return str(value)
 
     return _EVENT_TEMPLATE_RE.sub(_replace, template)
+
+
+def _referenced_event_snapshot(template: str, variables: Mapping[str, Any]) -> str:
+    """JSON of the ``{{event.xxx}}`` values this template actually substitutes."""
+    seen: list[str] = []
+    for key in _EVENT_TEMPLATE_RE.findall(template):
+        if key in variables and key not in seen:
+            seen.append(key)
+    if not seen:
+        return ""
+    return json.dumps({key: variables[key] for key in seen}, ensure_ascii=False)
+
+
+def _plugin_trigger_messages(
+    template: str,
+    variables: Mapping[str, Any],
+    event_text: Any,
+) -> tuple[str, str | None]:
+    """Build the plugin user message and the resume-only message.
+
+    The rendered prompt is the instruction and is sent on the first message of
+    a session. A later fire sends the event body. When the template references
+    ``{{event.xxx}}`` keys, those current values ride along on the resume
+    message so a later fire does not keep the first fire's substitutions.
+    A static prompt with no event body resumes with a short continuation cue.
+    """
+    rendered = _render_prompt_template(template, variables).strip()
+    body = event_text.strip() if isinstance(event_text, str) else ""
+    snapshot = _referenced_event_snapshot(template, variables)
+    if rendered and body:
+        resume = f"{body}\n\n{snapshot}" if snapshot else body
+        return f"{rendered}\n\n{body}", resume
+    if body:
+        return body, None
+    if rendered:
+        if snapshot:
+            return rendered, snapshot
+        return rendered, TRIGGER_RESUME_CONTINUATION
+    # A bound agent without a prompt falls back to the raw event payload,
+    # so a blank template never yields an empty Agent input.
+    return json.dumps(dict(variables), ensure_ascii=False), None
 
 
 def dispatch_triggered_workflow(
@@ -220,13 +262,11 @@ def dispatch_triggered_workflow(
         # 事件正文",这里在模板渲染后拼接于末尾——提示词保持纯指令文本,不需要
         # 手写 {{event.xxx}} 占位符;pop 保证不进 event_variables 元数据。
         plugin_event_text = variables.pop("__event_text__", None)
-        text = _render_prompt_template(app_trigger.prompt or "", variables)
-        if isinstance(plugin_event_text, str) and plugin_event_text.strip():
-            text = f"{text}\n\n{plugin_event_text}" if text.strip() else plugin_event_text
-        if not text.strip():
-            # A bound agent without a prompt falls back to the raw event payload,
-            # so a blank template never yields an empty Agent input.
-            text = json.dumps(variables, ensure_ascii=False)
+        text, resume_text = _plugin_trigger_messages(
+            app_trigger.prompt or "",
+            variables,
+            plugin_event_text,
+        )
 
         # trigger-session-continuity P1: 由 ConversationKeyResolver 统一仲裁
         # 优先级: plugin 自治 > webhook extractor > trigger 主线 > None。
@@ -264,6 +304,7 @@ def dispatch_triggered_workflow(
             conversation_key=conversation_key,
             continuity_window_seconds=continuity_window,
             timeout=dify_config.PLUGIN_TRIGGER_TIMEOUT,
+            resume_text=resume_text,
         )
 
         try:

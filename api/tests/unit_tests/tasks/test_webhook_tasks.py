@@ -7,7 +7,10 @@ final attempt, where ``log_failure=True`` arms the FAILED audit row. The bridge
 itself is mocked out; we assert the ``run`` args and the retry/terminate decision.
 """
 
+import json
 from unittest.mock import MagicMock
+
+from services.system_triggered_session_service import TRIGGER_RESUME_CONTINUATION
 
 
 class _RetryError(Exception):
@@ -139,12 +142,12 @@ def test_failed_last_attempt_logs_failure(monkeypatch):
     self.retry.assert_not_called()
 
 
-def _setup_resolved_with_trigger(monkeypatch, task_module, trigger_row):
+def _setup_resolved_with_trigger(monkeypatch, task_module, trigger_row, *, prompt=""):
     """scalar side_effect:webhook_trigger 命中;再返回 binding trigger_row。"""
     session = MagicMock()
     app = MagicMock(tenant_id="tenant-1")
     owner = MagicMock()
-    webhook_trigger = MagicMock(app_id="app-1", webhook_id="webhook-1", prompt="")
+    webhook_trigger = MagicMock(app_id="app-1", webhook_id="webhook-1", prompt=prompt)
     session.scalar.side_effect = [webhook_trigger, trigger_row]
     session.get.return_value = app
     monkeypatch.setattr(task_module, "session_factory", _mock_session_factory(session))
@@ -209,3 +212,35 @@ def test_run_webhook_no_trigger_binding_yields_none_conversation_key(monkeypatch
     assert context.conversation_key is None
     assert context.continuity_window_seconds == 1800
     assert context.metadata["trigger_id"] == ""  # metadata 兜底空字符串
+
+
+def test_run_webhook_prompt_is_first_message_only(monkeypatch):
+    """提示词与请求体拼进首条消息；续接同一 session 时只保留请求体。"""
+    import tasks.webhook_tasks as task_module
+
+    _setup_resolved_with_trigger(monkeypatch, task_module, None, prompt="总结本次回调并给出后续动作。")
+    service = _mock_service(monkeypatch, task_module, status="succeeded")
+
+    fn = task_module.run_webhook_trigger.run.__func__
+    fn(_make_self(_make_request()), "webhook-1", {"key": "value"}, {"q": "1"})
+
+    context = service.run.call_args.args[2]
+    payload = json.dumps({"query": {"q": "1"}, "body": {"key": "value"}}, ensure_ascii=False)
+    assert context.text == f"总结本次回调并给出后续动作。\n\n{payload}"
+    assert context.resume_text == payload
+    assert "总结本次回调" not in context.resume_text
+
+
+def test_run_webhook_without_prompt_has_no_resume_override(monkeypatch):
+    import tasks.webhook_tasks as task_module
+
+    _setup_resolved_with_trigger(monkeypatch, task_module, None, prompt="")
+    service = _mock_service(monkeypatch, task_module, status="succeeded")
+
+    fn = task_module.run_webhook_trigger.run.__func__
+    fn(_make_self(_make_request()), "webhook-1", {"key": "value"}, {})
+
+    context = service.run.call_args.args[2]
+    assert context.resume_text is None
+    assert context.text == json.dumps({"query": {}, "body": {"key": "value"}}, ensure_ascii=False)
+    assert TRIGGER_RESUME_CONTINUATION not in context.text

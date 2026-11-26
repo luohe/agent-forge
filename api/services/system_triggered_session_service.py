@@ -64,6 +64,11 @@ class TriggerContext:
     bridge attempts to find the latest succeeded session for this key within
     ``continuity_window_seconds`` and resume it; failures are categorised and
     fall back to a fresh session.
+
+    ``text`` is the first message of a session and includes the trigger prompt.
+    ``resume_text``, when set, replaces it on a resumed session so that prompt
+    is not copied into the transcript on every subsequent fire. A resume that
+    falls back to a new session uses ``text`` again.
     """
 
     trigger_type: Literal["schedule", "webhook", "plugin"]
@@ -73,6 +78,36 @@ class TriggerContext:
     conversation_key: str | None = None
     continuity_window_seconds: int = 1800
     timeout: float = 0.0
+    resume_text: str | None = None
+
+
+# Short user turn used when a resumed session has no new event payload
+# (schedule ticks, or a plugin prompt with no event body). The original
+# instruction is already in the transcript.
+TRIGGER_RESUME_CONTINUATION = "触发器再次触发。请沿用本会话中已经给出的指令继续执行，不要复述指令。"
+
+
+def trigger_messages(*, instruction: str, payload: str) -> tuple[str, str | None]:
+    """Split a trigger fire into the first-session message and the resume message.
+
+    The instruction prompt is prepended only for a new session. A resumed
+    session receives ``payload`` alone. When the fire has no separate payload,
+    the resume message is a short continuation cue. No instruction means every
+    fire sends ``payload`` (``resume_text`` stays unset).
+    """
+    instruction = instruction.strip()
+    payload = payload.strip()
+    if instruction and payload:
+        return f"{instruction}\n\n{payload}", payload
+    if instruction:
+        return instruction, TRIGGER_RESUME_CONTINUATION
+    return payload, None
+
+
+def _run_text(trigger_context: TriggerContext, *, resumed: bool) -> str:
+    if resumed and trigger_context.resume_text:
+        return trigger_context.resume_text
+    return trigger_context.text
 
 
 @dataclass(frozen=True)
@@ -370,7 +405,9 @@ class SystemTriggeredSessionService:
         """执行一次 run;resume 可行性失败时降级新建 session 重跑一次。"""
         deadline = start + trigger_context.timeout
         try:
-            return self._execute_and_consume(runtime_request, session_id, trigger_context, deadline, start)
+            return self._execute_and_consume(
+                runtime_request, session_id, trigger_context, deadline, start, resumed=did_resume
+            )
         except AgentServiceRunTimeoutError as exc:
             # _execute_and_consume 内已 stop(execution.run_id);此处不再重复 stop。
             return self._failed_result(session_id, "", exc, self._clock() - start)
@@ -398,7 +435,10 @@ class SystemTriggeredSessionService:
                 ),
             )
             try:
-                return self._execute_and_consume(runtime_request, new_session_id, trigger_context, deadline, start)
+                # 新 session 没有历史，必须重新带上提示词。
+                return self._execute_and_consume(
+                    runtime_request, new_session_id, trigger_context, deadline, start, resumed=False
+                )
             except AgentServiceRunTimeoutError as inner_timeout:
                 return self._failed_result(new_session_id, "", inner_timeout, self._clock() - start)
             except AgentServiceRunError as inner:
@@ -416,6 +456,8 @@ class SystemTriggeredSessionService:
         trigger_context: TriggerContext,
         deadline: float,
         start: float,
+        *,
+        resumed: bool,
     ) -> TriggerRunResult:
         """执行一次 run 并消费到 terminal。跟随原 run() 的核心路径。"""
         execution = self._facade.execute_run(
@@ -423,7 +465,7 @@ class SystemTriggeredSessionService:
             session_id,
             RuntimeInput(
                 client_message_id=str(uuid4()),
-                text=trigger_context.text,
+                text=_run_text(trigger_context, resumed=resumed),
                 response_mode="blocking",
                 # 不再 ephemeral=True:actor terminal 自回收(杀 CLI)与紧随其后的
                 # resume(T1 并发模型)冲突 —— 回收竞态会让 next run 命中
