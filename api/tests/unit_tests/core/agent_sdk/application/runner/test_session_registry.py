@@ -20,6 +20,7 @@ import pytest
 from core.agent_sdk.application.runner import session_registry as registry_module
 from core.agent_sdk.application.runner.app_event_bus import AppRuntimeEvent
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
+from core.agent_sdk.application.runner.trigger_instruction_store import TriggerInstructionStore
 
 
 class FakeActor:
@@ -215,6 +216,33 @@ class TestDeleteTranscript:
 
         asyncio.run(run())
 
+    def test_delete_discards_the_stored_trigger_instruction(self, unlink_recorder, tmp_path):
+        async def run() -> None:
+            store = TriggerInstructionStore(str(tmp_path))
+            store.write("s1", "只做巡检。")
+            registry = SessionRegistry(
+                runtime_factory=lambda _sid: object(),
+                trigger_instruction_store=store,
+            )
+            assert await registry.delete("s1") == "deleted"
+            assert store.read("s1") is None
+
+        asyncio.run(run())
+
+    def test_delete_busy_actor_keeps_the_stored_trigger_instruction(self, unlink_recorder, tmp_path):
+        async def run() -> None:
+            store = TriggerInstructionStore(str(tmp_path))
+            store.write("s1", "只做巡检。")
+            registry = SessionRegistry(
+                runtime_factory=lambda _sid: object(),
+                trigger_instruction_store=store,
+            )
+            registry._actors["s1"] = DeleteActor(idle=False)
+            assert await registry.delete("s1") == "busy"
+            assert store.read("s1") == "只做巡检。"
+
+        asyncio.run(run())
+
     def test_delete_busy_actor_returns_busy_and_leaves_actor(self, unlink_recorder):
         """在途 run 的 actor → busy,不摘表、不 unlink,下一次重试再删。"""
 
@@ -297,9 +325,42 @@ class TestDeleteTranscript:
 
             result = await registry.delete_many(["s1", "s2", "s3", "s4"])
 
-            # s3 的 unlink 失败被跳过(既不 deleted 也不 busy),留给下次重试
+            # s3 的 unlink 失败被跳过(既不 deleted 也不 busy),留给下次重试。
+            # 并发 unlink 不保证 calls 的先后,结果列表仍按输入顺序。
             assert result == {"deleted": ["s1", "s4"], "busy": ["s2"]}
-            assert calls == ["s1", "s4"]
+            assert sorted(calls) == ["s1", "s4"]
+
+        asyncio.run(run())
+
+    def test_delete_many_timeout_skips_hung_session(self, monkeypatch, unlink_recorder):
+        monkeypatch.setattr(registry_module, "_DELETE_MANY_SESSION_TIMEOUT_SECONDS", 0.05)
+
+        class SlowActor(DeleteActor):
+            async def close_if_idle(self) -> bool:
+                await asyncio.sleep(5)
+                return True
+
+        async def run() -> None:
+            registry = _plain_registry()
+            registry._actors["slow"] = SlowActor()
+
+            result = await registry.delete_many(["s1", "slow"])
+
+            assert result == {"deleted": ["s1"], "busy": []}
+            assert unlink_recorder == ["s1"]
+
+        asyncio.run(run())
+
+    def test_delete_many_budget_skips_without_unlinking(self, monkeypatch, unlink_recorder):
+        monkeypatch.setattr(registry_module, "_DELETE_MANY_BUDGET_SECONDS", 0.0)
+
+        async def run() -> None:
+            registry = _plain_registry()
+
+            result = await registry.delete_many(["s1"])
+
+            assert result == {"deleted": [], "busy": []}
+            assert unlink_recorder == []
 
         asyncio.run(run())
 

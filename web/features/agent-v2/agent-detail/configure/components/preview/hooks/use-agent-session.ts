@@ -24,6 +24,7 @@ import type { SessionStreamEvent, SessionUserMessage } from '../session-stream-a
 import type {
   ProjectedMessage,
   ResolveInteractionBody,
+  SessionDetail,
   SessionTransport,
 } from '../session-transport'
 import type { PreviewTask } from '../task-list-state'
@@ -107,6 +108,10 @@ export type UseAgentSessionResult = {
   setPermissionMode: (mode: string) => Promise<void>
   setModel: (model: string | null) => Promise<void>
   refresh: () => Promise<void>
+  // Re-read the session detail and adopt a run the client did not start itself
+  // (webhook / schedule). History shows that turn immediately; without this the
+  // composer stays idle because SSE does not replay `message_accepted`.
+  reloadDetail: () => Promise<void>
   onEvent: (event: SessionStreamEvent) => void
 }
 
@@ -178,6 +183,30 @@ function projectMessage(
 
 function projectHistory(messages: ProjectedMessage[]): PreviewChatMessage[] {
   return messages.map((message) => projectMessage(message))
+}
+
+// Stand-in assistant row for a run the server already started (webhook, schedule,
+// or a refresh that missed `message_accepted`). An empty streaming assistant is
+// what the thread renders as the germinating indicator. Live fragments replace it.
+const SERVER_INFLIGHT_ASSISTANT_ID = 'server-inflight-assistant'
+
+function withServerInFlightPlaceholder(
+  messages: PreviewChatMessage[],
+  serverRunning: boolean,
+): PreviewChatMessage[] {
+  const without = messages.filter((message) => message.id !== SERVER_INFLIGHT_ASSISTANT_ID)
+  if (!serverRunning) return without
+  const last = without[without.length - 1]
+  if (last?.role === 'assistant') return without
+  return [
+    ...without,
+    {
+      id: SERVER_INFLIGHT_ASSISTANT_ID,
+      role: 'assistant',
+      content: '',
+      status: 'streaming',
+    },
+  ]
 }
 
 // Rebuild the run→user anchor from committed history. Live insertion places an
@@ -310,6 +339,11 @@ export function useAgentSession({
   // so on the backend's absorbed `message_end` its bubble moves back here
   // instead of sitting under later assistant output that leapfrogged it.
   const sendAnchorsRef = useRef(new Map<string, string | null>())
+  // True while isRunning was inferred from the session detail's run_status
+  // rather than a live SSE frame. An idle detail may clear only that case.
+  const serverAdoptedRef = useRef(false)
+  // Monotonic token so a slow detail response cannot overwrite a newer one.
+  const detailEpochRef = useRef(0)
 
   useEffect(() => {
     const ownedUrls = messageObjectUrlsRef.current
@@ -334,6 +368,18 @@ export function useAgentSession({
     if (next === prev) return
     runStateRef.current = next
     setRunState(next)
+    // A live frame owns the run from here. A later idle catalog read must not
+    // clear it; only a run we adopted from the server (no frames yet) yields to
+    // a newer idle snapshot.
+    if (
+      next.isRunning &&
+      (event.event === 'message_accepted' ||
+        event.event === 'message' ||
+        event.event === 'thinking' ||
+        event.event === 'agent_thought' ||
+        event.event === 'interaction_required')
+    )
+      serverAdoptedRef.current = false
     // Keep one ordered transcript. The first visible fragment inserts its
     // Assistant message at that point; later fragments update it in place, so
     // a user message queued mid-run remains after the Assistant output already
@@ -401,7 +447,10 @@ export function useAgentSession({
         }
         changed = true
       }
-      return changed ? merged : items
+      if (!changed) return items
+      // The server-adopted placeholder only covers the gap before the first
+      // live fragment. Once a real assistant row exists, drop it.
+      return merged.filter((item) => item.id !== SERVER_INFLIGHT_ASSISTANT_ID)
     })
 
     switch (event.event) {
@@ -681,10 +730,62 @@ export function useAgentSession({
     setSystemNotices([])
     hasLocalActivityRef.current = false
     sendAnchorsRef.current.clear()
+    serverAdoptedRef.current = false
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
     setRunState(fresh)
   }, [transport, onSessionIdChange])
+
+  // Fold one session detail into history + the composer running flag. A webhook
+  // or schedule run is already in the transcript and in `session.run_status`,
+  // but its `message_accepted` frame is not replayed on the events channel.
+  const applyLoadedDetail = useCallback((res: SessionDetail, preserveLocalOnly: boolean) => {
+    runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
+    const serverRunning = res.session?.run_status === 'running'
+    setHistory((items) =>
+      withServerInFlightPlaceholder(
+        replaceWithAuthoritativeHistory(
+          items,
+          projectHistory(res.messages),
+          preserveLocalOnly,
+          (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+        ),
+        serverRunning,
+      ),
+    )
+    const current = runStateRef.current
+    if (serverRunning) {
+      if (current.isRunning) return
+      serverAdoptedRef.current = true
+      const next = { ...current, isRunning: true }
+      runStateRef.current = next
+      setRunState(next)
+      return
+    }
+    if (!serverAdoptedRef.current || !current.isRunning) {
+      serverAdoptedRef.current = false
+      return
+    }
+    serverAdoptedRef.current = false
+    const next = { ...current, isRunning: false, currentRunId: null, queuedRunIds: [] }
+    runStateRef.current = next
+    setRunState(next)
+  }, [])
+
+  const reloadDetail = useCallback(() => {
+    const activeSessionId = sessionIdRef.current
+    if (!activeSessionId) return Promise.resolve()
+    const epoch = ++detailEpochRef.current
+    return transport
+      .getSession(activeSessionId)
+      .then((res) => {
+        if (epoch !== detailEpochRef.current) return
+        if (sessionIdRef.current !== activeSessionId) return
+        setInstanceStatus('ready')
+        applyLoadedDetail(res, true)
+      })
+      .catch(() => {})
+  }, [transport, applyLoadedDetail])
 
   // Probe once per session + list sessions, and load the selected session's
   // stored history. Re-runs when sessionId changes (session switch). There is no
@@ -697,6 +798,7 @@ export function useAgentSession({
       lastProbedSessionIdRef.current = sessionId
       hasLocalActivityRef.current = false
       sendAnchorsRef.current.clear()
+      serverAdoptedRef.current = false
       const fresh = createInitialSessionState()
       runStateRef.current = fresh
       setRunState(fresh)
@@ -729,26 +831,19 @@ export function useAgentSession({
     }
     void transport.listSessions().catch(() => [])
 
+    const epoch = ++detailEpochRef.current
     transport
       .getSession(sessionId)
       .then((res) => {
-        if (cancelled) return
+        if (cancelled || epoch !== detailEpochRef.current) return
         // A successful detail read means the runtime is addressable; the detail
         // no longer reports container readiness, so treat it as ready and let
         // fault codes degrade it reactively from here.
         setInstanceStatus('ready')
         // History is authoritative for committed messages, while active local
         // optimistic turns survive a late hydrate until their commit arrives.
-        runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
-        const authoritative = projectHistory(res.messages)
-        setHistory((items) =>
-          replaceWithAuthoritativeHistory(
-            items,
-            authoritative,
-            hasLocalActivityRef.current,
-            (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
-          ),
-        )
+        // `run_status` covers a run this client did not start (webhook).
+        applyLoadedDetail(res, hasLocalActivityRef.current)
       })
       .catch((probeError) => {
         if (cancelled) return
@@ -758,7 +853,7 @@ export function useAgentSession({
     return () => {
       cancelled = true
     }
-  }, [sessionId, transport])
+  }, [sessionId, transport, applyLoadedDetail])
 
   // Subscribe to the session-level events channel once a session is selected.
   // One long-lived SSE carries ALL runs' events + system notices (broadcast on
@@ -789,24 +884,18 @@ export function useAgentSession({
       attempts += 1
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null
+        const epoch = ++detailEpochRef.current
         void transport
           .getSession(activeSessionId)
           .then((res) => {
-            if (!cancelled) {
-              // A successful detail read means the runtime is addressable again
-              // (cold start finished / rebuild completed). Without flipping back
-              // to `ready` here, a panel that entered `initializing` on the first
-              // 409 would stay on "正在准备预览" forever: no message can be sent
-              // (composer closed), so the `message_accepted` recovery never fires.
-              setInstanceStatus('ready')
-              runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
-              const authoritative = projectHistory(res.messages)
-              setHistory((items) =>
-                replaceWithAuthoritativeHistory(items, authoritative, true, (message) =>
-                  releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
-                ),
-              )
-            }
+            if (cancelled || epoch !== detailEpochRef.current) return
+            // A successful detail read means the runtime is addressable again
+            // (cold start finished / rebuild completed). Without flipping back
+            // to `ready` here, a panel that entered `initializing` on the first
+            // 409 would stay on "正在准备预览" forever: no message can be sent
+            // (composer closed), so the `message_accepted` recovery never fires.
+            setInstanceStatus('ready')
+            applyLoadedDetail(res, true)
           })
           .catch(() => {})
           .finally(subscribe)
@@ -843,7 +932,7 @@ export function useAgentSession({
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
       handle?.abort()
     }
-  }, [sessionId, transport])
+  }, [sessionId, transport, applyLoadedDetail])
 
   const messages = history
 
@@ -866,6 +955,7 @@ export function useAgentSession({
     setPermissionMode,
     setModel,
     refresh,
+    reloadDetail,
     onEvent,
   }
 }

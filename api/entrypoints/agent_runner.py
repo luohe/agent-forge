@@ -35,8 +35,20 @@ from core.agent_sdk.adapters.node_knowledge_invoker import NodeKnowledgeInvoker
 from core.agent_sdk.application.runner.http_surface import create_runner_app
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_registry import SessionRegistry
+from core.agent_sdk.application.runner.trigger_instruction_store import TriggerInstructionStore
 
 logger = logging.getLogger(__name__)
+
+
+def _merge_system_prompt(persona: object, trigger_instruction: str | None) -> str | None:
+    """Join the agent persona and a session's standing trigger prompt."""
+    parts: list[str] = []
+    if isinstance(persona, str) and persona.strip():
+        parts.append(persona.strip())
+    if trigger_instruction and trigger_instruction.strip():
+        parts.append(trigger_instruction.strip())
+    return "\n\n".join(parts) or None
+
 
 _DEFAULT_WORKSPACE = "/app-data/workspace"
 _DEFAULT_CLAUDE_CONFIG = "/app-data/claude"
@@ -102,6 +114,8 @@ def build_registry(
     """Wire a SessionRegistry whose actors open real SDK sessions for this App."""
     runtime = ClaudeAgentSdkRuntime()
     launch = launch_config or {}
+    # Read on every actor open, including /events and chat after a restart.
+    trigger_instructions = TriggerInstructionStore(claude_config_dir)
 
     def runtime_factory(_session_id: str) -> SdkRuntimePort:
         return runtime
@@ -113,7 +127,10 @@ def build_registry(
                 model=model,
                 cwd=workspace,
                 claude_config_dir=claude_config_dir,
-                system_prompt_append=launch.get("system_prompt_append"),
+                system_prompt_append=_merge_system_prompt(
+                    launch.get("system_prompt_append"),
+                    trigger_instructions.read(session_id),
+                ),
                 allowed_tools=launch.get("allowed_tools"),
                 auto_approved_tools=launch.get("auto_approved_tools"),
                 max_turns=launch.get("max_turns"),
@@ -131,6 +148,7 @@ def build_registry(
     return SessionRegistry(
         runtime_factory=runtime_factory,
         options_factory=options_factory,
+        trigger_instruction_store=trigger_instructions,
         completion_callback=completion_callback,
         idle_reclaim_seconds=idle_reclaim_seconds,
         stuck_reclaim_seconds=stuck_reclaim_seconds,

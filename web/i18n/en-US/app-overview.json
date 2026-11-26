@@ -235,7 +235,7 @@
   "overview.triggerInfo.promptLabel": "Prompt",
   "overview.triggerInfo.promptPlaceholder": "e.g. Summarize this event and draft a follow-up action.",
   "overview.triggerInfo.promptRequired": "Prompt is required",
-  "overview.triggerInfo.promptTip": "Instruction for the Agent when this trigger fires. It is sent only on the first message of a session; later triggers in that session send the new event content only.",
+  "overview.triggerInfo.promptTip": "Instruction for the Agent when this trigger fires. It stays in the system prompt whenever the session opens, and is not repeated in the conversation.",
   "overview.triggerInfo.scheduleTitle": "Name",
   "overview.triggerInfo.scheduleTitlePlaceholder": "e.g. Daily sales report",
   "overview.triggerInfo.timezone": "Timezone",

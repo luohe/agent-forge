@@ -55,6 +55,61 @@ def test_registry_applies_launch_config_to_options() -> None:
     assert options.permission_mode == "bypassPermissions"
 
 
+def _registry(tmp_path, **kwargs):
+    return build_registry(
+        workspace=str(tmp_path / "workspace"),
+        claude_config_dir=str(tmp_path / "claude"),
+        model="claude-opus-4-5",
+        **kwargs,
+    )
+
+
+def test_trigger_instruction_appends_to_persona_for_that_session(tmp_path) -> None:
+    registry = _registry(tmp_path, launch_config={"system_prompt_append": "You are a payroll expert."})
+    registry.note_trigger_instruction("s1", "总结本次事件。")
+    noted = registry._options_factory("s1")  # type: ignore[attr-defined]
+    other = registry._options_factory("s2")  # type: ignore[attr-defined]
+    assert noted.system_prompt["append"] == "You are a payroll expert.\n\n总结本次事件。"
+    assert other.system_prompt["append"] == "You are a payroll expert."
+
+
+def test_trigger_instruction_is_the_system_prompt_when_persona_is_empty(tmp_path) -> None:
+    registry = _registry(tmp_path)
+    registry.note_trigger_instruction("s1", "只做巡检。")
+    options = registry._options_factory("s1")  # type: ignore[attr-defined]
+    assert options.system_prompt["append"] == "只做巡检。"
+
+
+def test_trigger_instruction_is_read_by_a_fresh_registry(tmp_path) -> None:
+    """A restart drops the process. The next open still reads the file."""
+    launch = {"system_prompt_append": "You are a payroll expert."}
+    first = _registry(tmp_path, launch_config=launch)
+    first.note_trigger_instruction("s1", "总结本次事件。")
+
+    second = _registry(tmp_path, launch_config=launch)
+    options = second._options_factory("s1")  # type: ignore[attr-defined]
+    assert options.system_prompt["append"] == "You are a payroll expert.\n\n总结本次事件。"
+
+
+def test_blank_trigger_instruction_deletes_the_stored_prompt(tmp_path) -> None:
+    launch = {"system_prompt_append": "You are a payroll expert."}
+    registry = _registry(tmp_path, launch_config=launch)
+    registry.note_trigger_instruction("s1", "总结本次事件。")
+    registry.note_trigger_instruction("s1", "   ")
+
+    fresh = _registry(tmp_path, launch_config=launch)
+    options = fresh._options_factory("s1")  # type: ignore[attr-defined]
+    assert options.system_prompt["append"] == "You are a payroll expert."
+
+
+def test_missing_trigger_instruction_leaves_the_stored_prompt(tmp_path) -> None:
+    registry = _registry(tmp_path)
+    registry.note_trigger_instruction("s1", "只做巡检。")
+    registry.note_trigger_instruction("s1", None)
+    options = registry._options_factory("s1")  # type: ignore[attr-defined]
+    assert options.system_prompt["append"] == "只做巡检。"
+
+
 def test_load_launch_config_parses_env_json() -> None:
     raw = '{"system_prompt_append": "hi", "allowed_tools": ["Read"], "max_turns": 10, "effort": "high"}'
     launch = load_launch_config(raw)

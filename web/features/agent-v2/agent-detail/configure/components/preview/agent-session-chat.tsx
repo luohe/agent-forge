@@ -249,12 +249,6 @@ export function AgentSessionChat({
     useAppRuntimeEvents(subscribeAppEvents)
 
   useEffect(() => {
-    return onAppEvent((event) => {
-      if (event.type === 'session_run_state_changed') setCatalogRevision((value) => value + 1)
-    })
-  }, [onAppEvent])
-
-  useEffect(() => {
     return onAppLifecycle(() => setCatalogRevision((value) => value + 1))
   }, [onAppLifecycle])
 
@@ -276,6 +270,7 @@ export function AgentSessionChat({
     sendMessage,
     stop,
     refresh,
+    reloadDetail,
     systemNotices,
     pendingInteractions,
     runtimeState,
@@ -283,6 +278,23 @@ export function AgentSessionChat({
     setPermissionMode,
     setModel,
   } = session
+
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
+  const reloadDetailRef = useRef(reloadDetail)
+  reloadDetailRef.current = reloadDetail
+
+  useEffect(() => {
+    return onAppEvent((event) => {
+      if (event.type !== 'session_run_state_changed') return
+      setCatalogRevision((value) => value + 1)
+      // A webhook/schedule run starts outside this composer. Refresh the open
+      // session so its transcript and executing state catch up when the events
+      // channel missed `message_accepted`. Other sessions only need the catalog.
+      if (event.session_id && event.session_id !== sessionIdRef.current) return
+      void reloadDetailRef.current()
+    })
+  }, [onAppEvent])
 
   // `run_status` is a read-only projection the sidebar reads from the catalog,
   // and `catalogRevision` is otherwise bumped only after a send — so without

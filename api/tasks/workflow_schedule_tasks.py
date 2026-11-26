@@ -31,7 +31,7 @@ from services.system_triggered_session_service import (
     CeleryMeta,
     TriggerContext,
     _resolve_tenant_owner,
-    trigger_messages,
+    trigger_turn,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,8 +76,8 @@ def run_schedule_trigger(self, schedule_id: str) -> None:
         "trigger_id": trigger.id if trigger else "",
     }
     prompt = plan.prompt if isinstance(plan.prompt, str) else ""
-    # 定时触发没有独立事件体：首条消息是提示词，同一 session 后续只发一句续接提示。
-    text, resume_text = trigger_messages(instruction=prompt, payload="")
+    # 定时触发没有独立事件体：提示词进系统提示词，用户消息是一句触发提示。
+    text, instruction = trigger_turn(instruction=prompt, payload="")
     context = TriggerContext(
         trigger_type="schedule",
         text=text,
@@ -86,7 +86,7 @@ def run_schedule_trigger(self, schedule_id: str) -> None:
         conversation_key=conversation_key,
         continuity_window_seconds=continuity_window,
         timeout=dify_config.SCHEDULE_TRIGGER_TIMEOUT,
-        resume_text=resume_text,
+        instruction=instruction,
     )
     celery_meta = CeleryMeta(
         task_id=self.request.id,

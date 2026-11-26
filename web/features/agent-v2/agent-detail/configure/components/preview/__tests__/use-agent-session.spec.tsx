@@ -1,8 +1,10 @@
+import type { SessionSummary } from '../session-management/types'
 import type { SessionStreamEvent } from '../session-stream-adapter'
 import type {
   LegacySessionListSummary,
   ProjectedMessage,
   SendMessageArgs,
+  SessionDetail,
   SessionTransport,
   SubscribeEventsArgs,
 } from '../session-transport'
@@ -57,6 +59,34 @@ type Captured = {
   onDone: () => void
   // The last injected message body (sendMessage), for send assertions.
   sent: SendMessageArgs | null
+}
+
+function sessionDetail(
+  messages: ProjectedMessage[],
+  runStatus: SessionSummary['run_status'] | null = null,
+): SessionDetail {
+  return {
+    session_id: 's',
+    session:
+      runStatus === null
+        ? null
+        : {
+            id: 's',
+            title: 'webhook',
+            status: 'active',
+            run_status: runStatus,
+            group_id: null,
+            unread: false,
+            revision: '1',
+            last_activity_at: '2026-11-27T00:00:00Z',
+            created_at: '2026-11-27T00:00:00Z',
+            updated_at: '2026-11-27T00:00:00Z',
+            archived_at: null,
+            auto_archived: null,
+            transcript_status: 'available',
+          },
+    messages,
+  }
 }
 
 function createFakeTransport(overrides: Partial<SessionTransport> = {}): {
@@ -1309,6 +1339,62 @@ describe('useAgentSession', () => {
       { role: 'assistant', content: 'earlier answer' },
     ])
     expect(getSession).toHaveBeenCalledWith('prior-session')
+  })
+
+  it('adopts a webhook run that is already executing so the composer shows the running state', async () => {
+    const getSession = vi.fn(async () =>
+      sessionDetail([{ id: 'u-5005', role: 'user', content: '{"msg":"proxy-retest"}' }], 'running'),
+    )
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await waitFor(() => expect(result.current.isRunning).toBe(true))
+    expect(result.current.messages).toMatchObject([
+      { role: 'user', content: '{"msg":"proxy-retest"}' },
+      { role: 'assistant', content: '', status: 'streaming' },
+    ])
+  })
+
+  it('clears a server-adopted run once the session detail is idle again', async () => {
+    let detail = sessionDetail(
+      [{ id: 'u-5005', role: 'user', content: '{"msg":"proxy-retest"}' }],
+      'running',
+    )
+    const getSession = vi.fn(async () => detail)
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await waitFor(() => expect(result.current.isRunning).toBe(true))
+    detail = sessionDetail(
+      [
+        { id: 'u-5005', role: 'user', content: '{"msg":"proxy-retest"}' },
+        { id: 'a-5005', role: 'assistant', content: 'done' },
+      ],
+      'idle',
+    )
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+    expect(result.current.isRunning).toBe(false)
+    expect(result.current.messages.map((message) => message.role)).toEqual(['user', 'assistant'])
+    expect(result.current.messages[1]).toMatchObject({ content: 'done', status: 'done' })
+  })
+
+  it('does not clear a live run when a later detail snapshot is idle', async () => {
+    let detail = sessionDetail([], null)
+    const getSession = vi.fn(async () => detail)
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await waitFor(() => expect(getSession).toHaveBeenCalled())
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0 })))
+    expect(result.current.isRunning).toBe(true)
+
+    detail = sessionDetail([], 'idle')
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+    expect(result.current.isRunning).toBe(true)
   })
 
   it('renders a CLI-written (synthetic) user row as a system note, not a user bubble', async () => {

@@ -113,9 +113,13 @@ class FakeRegistry:
 
     def __init__(self) -> None:
         self.actors: dict[str, FakeActor] = {}
+        self.instructions: dict[str, str | None] = {}
         self.drain_calls: list[float] = []
         self.drained_count = 0
         self.app_events = InProcessAppEventBus()
+
+    def note_trigger_instruction(self, session_id: str, instruction: str | None) -> None:
+        self.instructions[session_id] = instruction
 
     async def get_or_create(self, session_id: str) -> FakeActor:
         actor = self.actors.get(session_id)
@@ -258,6 +262,7 @@ def test_runs_endpoint_streams_only_started_run_and_exposes_run_id() -> None:
                 "message_end",
             ]
             assert all(event["run_id"] == "service-run" for event in events)
+            assert registry.instructions["s1"] is None
         finally:
             await client.close()
 

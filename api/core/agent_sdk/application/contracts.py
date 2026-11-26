@@ -131,6 +131,8 @@ class ExecuteRunCommand(SendMessageCommand):
     """Internal atomic Run request carrying its response and execution policy."""
 
     execution_policy: RunExecutionPolicy = Field(default_factory=RunExecutionPolicy)
+    # None leaves the stored instruction unchanged. "" deletes it.
+    trigger_instruction: str | None = None
 
 
 class StopCommand(BaseModel):

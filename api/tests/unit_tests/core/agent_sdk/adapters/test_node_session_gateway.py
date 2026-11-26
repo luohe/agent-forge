@@ -682,3 +682,36 @@ def test_execute_run_stamps_requesting_actor_into_run_body() -> None:
             "ephemeral": False,
         },
     )
+
+
+def test_execute_run_forwards_trigger_instruction() -> None:
+    client = FakeNodeClient([b": ping\n\n"])
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text='{"body": 1}',
+        trigger_instruction="总结本次事件。",
+        response_mode="blocking",
+    )
+
+    gateway.execute_run(_key(), "session-a", runtime_input)
+
+    body = client.open_run.call_args.args[2]
+    assert body["trigger_instruction"] == "总结本次事件。"
+    assert body["text"] == '{"body": 1}'
+
+
+def test_execute_run_forwards_blank_trigger_instruction() -> None:
+    client = FakeNodeClient([b": ping\n\n"])
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text='{"body": 1}',
+        trigger_instruction="",
+        response_mode="blocking",
+    )
+
+    gateway.execute_run(_key(), "session-a", runtime_input)
+
+    body = client.open_run.call_args.args[2]
+    assert body["trigger_instruction"] == ""

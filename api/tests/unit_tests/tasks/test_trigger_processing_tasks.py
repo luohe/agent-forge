@@ -4,8 +4,8 @@ import pytest
 
 import tasks.trigger_processing_tasks as trigger_processing_tasks_module
 from services.errors.app import QuotaExceededError
-from services.system_triggered_session_service import TRIGGER_RESUME_CONTINUATION
-from tasks.trigger_processing_tasks import dispatch_triggered_workflow
+from services.system_triggered_session_service import TRIGGER_FIRE_CUE
+from tasks.trigger_processing_tasks import _PLACEHOLDER_NOTE, dispatch_triggered_workflow
 
 
 class TestDispatchTriggeredWorkflow:
@@ -203,9 +203,8 @@ class TestDispatchTriggeredWorkflow:
         run.assert_called_once()
         context = run.call_args.args[2]
         assert context.trigger_type == "plugin"
-        assert context.text == "Hello world"
-        # 模板里的事件值在续接时单独发送，不再重复整段提示词。
-        assert context.resume_text == '{"name": "world"}'
+        assert context.text == '{"name": "world"}'
+        assert context.instruction == f"Hello {{{{event.name}}}}\n\n{_PLACEHOLDER_NOTE}"
         dispatch_mocks["quota_charge"].refund.assert_not_called()
 
     def test_dispatch_appends_plugin_event_text_after_prompt(self, subscription, app_trigger, dispatch_mocks):
@@ -223,9 +222,8 @@ class TestDispatchTriggeredWorkflow:
 
         assert dispatched == 1
         context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
-        assert context.text == "Hello world\n\n[京ME 群:g1] 用户a:你好"
-        # 续接不再重复提示词，但模板引用的字段必须用本次的值，不能停在首条消息里。
-        assert context.resume_text == '[京ME 群:g1] 用户a:你好\n\n{"name": "world"}'
+        assert context.text == '[京ME 群:g1] 用户a:你好\n\n{"name": "world"}'
+        assert context.instruction == f"Hello {{{{event.name}}}}\n\n{_PLACEHOLDER_NOTE}"
         assert "__event_text__" not in context.metadata["event_variables"]
 
     def test_dispatch_event_text_alone_when_prompt_blank(self, subscription, app_trigger, dispatch_mocks):
@@ -243,7 +241,7 @@ class TestDispatchTriggeredWorkflow:
         assert dispatched == 1
         context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
         assert context.text == "事件正文"
-        assert context.resume_text is None
+        assert context.instruction == ""
 
     def test_dispatch_static_prompt_resumes_without_repeating_it(self, subscription, app_trigger, dispatch_mocks):
         """A prompt with no event placeholders is the instruction. Resume sends a short cue."""
@@ -258,8 +256,8 @@ class TestDispatchTriggeredWorkflow:
         )
 
         context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
-        assert context.text == "每小时巡检告警，按既定格式汇总。"
-        assert context.resume_text == TRIGGER_RESUME_CONTINUATION
+        assert context.instruction == "每小时巡检告警，按既定格式汇总。"
+        assert context.text == TRIGGER_FIRE_CUE
 
     def test_dispatch_static_prompt_with_body_does_not_dump_unreferenced_fields(
         self, subscription, app_trigger, dispatch_mocks
@@ -276,8 +274,8 @@ class TestDispatchTriggeredWorkflow:
         )
 
         context = dispatch_mocks["build_svc"].return_value.run.call_args.args[2]
-        assert context.text == "每小时巡检告警，按既定格式汇总。\n\ncpu 99%"
-        assert context.resume_text == "cpu 99%"
+        assert context.text == "cpu 99%"
+        assert context.instruction == "每小时巡检告警，按既定格式汇总。"
 
     def test_dispatch_passes_event_name_to_subscriber_lookup(self, subscription, dispatch_mocks):
         """The incoming event name is forwarded to the reverse-subscriber lookup so it

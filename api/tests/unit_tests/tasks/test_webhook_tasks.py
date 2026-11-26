@@ -10,7 +10,7 @@ itself is mocked out; we assert the ``run`` args and the retry/terminate decisio
 import json
 from unittest.mock import MagicMock
 
-from services.system_triggered_session_service import TRIGGER_RESUME_CONTINUATION
+from services.system_triggered_session_service import TRIGGER_FIRE_CUE
 
 
 class _RetryError(Exception):
@@ -226,9 +226,9 @@ def test_run_webhook_prompt_is_first_message_only(monkeypatch):
 
     context = service.run.call_args.args[2]
     payload = json.dumps({"query": {"q": "1"}, "body": {"key": "value"}}, ensure_ascii=False)
-    assert context.text == f"总结本次回调并给出后续动作。\n\n{payload}"
-    assert context.resume_text == payload
-    assert "总结本次回调" not in context.resume_text
+    assert context.text == payload
+    assert context.instruction == "总结本次回调并给出后续动作。"
+    assert "总结本次回调" not in context.text
 
 
 def test_run_webhook_without_prompt_has_no_resume_override(monkeypatch):
@@ -241,6 +241,6 @@ def test_run_webhook_without_prompt_has_no_resume_override(monkeypatch):
     fn(_make_self(_make_request()), "webhook-1", {"key": "value"}, {})
 
     context = service.run.call_args.args[2]
-    assert context.resume_text is None
+    assert context.instruction == ""
     assert context.text == json.dumps({"query": {}, "body": {"key": "value"}}, ensure_ascii=False)
-    assert TRIGGER_RESUME_CONTINUATION not in context.text
+    assert TRIGGER_FIRE_CUE not in context.text

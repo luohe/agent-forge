@@ -112,6 +112,7 @@ function makeSession(overrides: Partial<UseAgentSessionResult> = {}): UseAgentSe
     setPermissionMode: vi.fn(async () => {}),
     setModel: vi.fn(async () => {}),
     refresh: vi.fn(async () => {}),
+    reloadDetail: vi.fn(async () => {}),
     onEvent: vi.fn(),
     ...overrides,
   }
@@ -160,17 +161,30 @@ describe('AgentPreviewSessionChat', () => {
   })
 
   it('bumps the catalog revision when a background run state-change event arrives', () => {
-    sessionState.current = makeSession()
+    const reloadDetail = vi.fn(async () => {})
+    sessionState.current = makeSession({ reloadDetail })
     render(<AgentPreviewSessionChat agentId="a" sessionId="s" />)
     expect(screen.getByRole('button', { name: /rev:0/ })).toBeInTheDocument()
 
     // A run finishing in a BACKGROUNDED session emits an app-scoped
     // `session_run_state_changed`; the consumer bumps once so the sidebar
     // re-fetches and clears the stale "running" dot without a user action.
+    // The open session also reloads, so a webhook turn missed by the events
+    // channel still flips the composer into the executing state.
     act(() => {
       appEventSink.sink.eventHandler?.({ type: 'session_run_state_changed' })
     })
     expect(screen.getByRole('button', { name: /rev:1/ })).toBeInTheDocument()
+    expect(reloadDetail).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      appEventSink.sink.eventHandler?.({
+        type: 'session_run_state_changed',
+        session_id: 'other-session',
+      })
+    })
+    expect(screen.getByRole('button', { name: /rev:2/ })).toBeInTheDocument()
+    expect(reloadDetail).toHaveBeenCalledTimes(1)
   })
 
   it('ignores app events that are not session_run_state_changed', () => {

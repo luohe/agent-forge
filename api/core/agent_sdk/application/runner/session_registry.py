@@ -26,8 +26,18 @@ from core.agent_sdk.application.runner.app_event_bus import (
 )
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
 from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor, unlink_transcripts
+from core.agent_sdk.application.runner.trigger_instruction_store import TriggerInstructionStore
 
 logger = logging.getLogger(__name__)
+
+# A sequential close of every live actor in a freshly archived partition (SDK CLI
+# disconnect per session) exceeds the node→runner JSON budget and the control
+# plane then answers 500. Deletes run concurrently, each capped, and the batch
+# stops taking new work before that budget so a hung disconnect is skipped for
+# the maintenance retry instead of failing the whole clear.
+_DELETE_MANY_CONCURRENCY = 8
+_DELETE_MANY_SESSION_TIMEOUT_SECONDS = 6.0
+_DELETE_MANY_BUDGET_SECONDS = 18.0
 
 
 class SessionRegistry:
@@ -52,9 +62,14 @@ class SessionRegistry:
         app_id: str | None = None,
         runtime_role: AppRuntimeRole | None = None,
         app_event_reporter: AppEventReporter | None = None,
+        trigger_instruction_store: TriggerInstructionStore | None = None,
     ) -> None:
         self._runtime_factory = runtime_factory
         self._options_factory = options_factory or (lambda _session_id: None)
+        # Trigger runs write the standing prompt here before the actor opens.
+        # The options factory reads the same files on every open. A live CLI
+        # keeps the prompt from the open that created it.
+        self._trigger_instruction_store = trigger_instruction_store
         self._completion_callback = completion_callback
         self._idle_reclaim_seconds = idle_reclaim_seconds
         self._stuck_reclaim_seconds = stuck_reclaim_seconds
@@ -74,6 +89,24 @@ class SessionRegistry:
         # Detached T2 retry tasks (spawned by ``_emit_app_event`` after a failed
         # first attempt) are tracked so ``close_all`` can drain them on teardown.
         self._retry_report_tasks: set[asyncio.Task[None]] = set()
+
+    def note_trigger_instruction(self, session_id: str, instruction: str | None) -> None:
+        """Persist the standing trigger prompt for the next CLI open of this session.
+
+        ``None`` leaves the file unchanged, so a chat run neither writes nor
+        clears it. A blank string deletes it. The write happens before
+        ``get_or_create``; an already-open CLI is unchanged until the next open.
+        """
+        store = self._trigger_instruction_store
+        if instruction is None or store is None:
+            return
+        store.write(session_id, instruction)
+
+    def _unlink_session_files(self, session_id: str) -> None:
+        unlink_transcripts(session_id)
+        store = self._trigger_instruction_store
+        if store is not None:
+            store.discard(session_id)
 
     @property
     def app_events(self) -> AppEventBus:
@@ -398,7 +431,7 @@ class SessionRegistry:
         async with self._lock:
             actor = self._actors.get(session_id)
         if actor is None:
-            await asyncio.to_thread(unlink_transcripts, session_id)
+            await asyncio.to_thread(self._unlink_session_files, session_id)
             return "deleted"
         if not await actor.close_if_idle():
             return "busy"
@@ -408,7 +441,7 @@ class SessionRegistry:
                 # live again — do not unlink its transcript.
                 return "busy"
             self._actors.pop(session_id, None)
-        await asyncio.to_thread(unlink_transcripts, session_id)
+        await asyncio.to_thread(self._unlink_session_files, session_id)
         return "deleted"
 
     async def delete(self, session_id: str) -> str:
@@ -426,20 +459,36 @@ class SessionRegistry:
         """Batch-delete transcripts; busy sessions skipped, unlink failures logged.
 
         Applies the single-delete busy/idempotency rules per id and returns
-        ``{"deleted": [...], "busy": [...]}``. An id whose unlink raised is in
-        neither list (left for the next retry, where a missing file counts as
-        success), so the Catalog is never told to drop a row whose transcript
-        delete did not confirm.
+        ``{"deleted": [...], "busy": [...]}`` in input order. An id whose unlink
+        raised, whose close exceeded the per-session cap, or that was not started
+        before the batch budget elapsed is in neither list (left for the next
+        retry, where a missing file counts as success), so the Catalog is never
+        told to drop a row whose transcript delete did not confirm.
         """
-        deleted: list[str] = []
-        busy: list[str] = []
-        for sid in session_ids:
-            try:
-                verdict = await self._delete_transcript_if_idle(sid)
-            except OSError:
-                logger.exception("transcript unlink failed sid=%s; skipped for retry", sid)
-                continue
-            (deleted if verdict == "deleted" else busy).append(sid)
+        semaphore = asyncio.Semaphore(_DELETE_MANY_CONCURRENCY)
+        deadline = time.monotonic() + _DELETE_MANY_BUDGET_SECONDS
+
+        async def _one(sid: str) -> str | None:
+            async with semaphore:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    logger.info("transcript delete skipped sid=%s; batch budget elapsed", sid)
+                    return None
+                try:
+                    return await asyncio.wait_for(
+                        self._delete_transcript_if_idle(sid),
+                        timeout=min(_DELETE_MANY_SESSION_TIMEOUT_SECONDS, remaining),
+                    )
+                except TimeoutError:
+                    logger.warning("transcript delete timed out sid=%s; skipped for retry", sid)
+                    return None
+                except OSError:
+                    logger.exception("transcript unlink failed sid=%s; skipped for retry", sid)
+                    return None
+
+        verdicts = await asyncio.gather(*(_one(sid) for sid in session_ids))
+        deleted = [sid for sid, verdict in zip(session_ids, verdicts) if verdict == "deleted"]
+        busy = [sid for sid, verdict in zip(session_ids, verdicts) if verdict == "busy"]
         return {"deleted": deleted, "busy": busy}
 
     def run_statuses(self, session_ids: list[str]) -> dict[str, str]:

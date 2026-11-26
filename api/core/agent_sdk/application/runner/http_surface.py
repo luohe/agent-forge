@@ -124,6 +124,7 @@ class _RegistryLike(Protocol):
     app_events: AppEventBus
 
     async def get_or_create(self, session_id: str) -> _ActorLike: ...
+    def note_trigger_instruction(self, session_id: str, instruction: str | None) -> None: ...
     def get(self, session_id: str) -> _ActorLike | None: ...
     async def close(self, session_id: str) -> None: ...
     async def drain_all(self, timeout: float) -> int: ...
@@ -181,6 +182,8 @@ async def _post_run(request: web.Request) -> web.StreamResponse:
     session_id = request.match_info["session_id"]
     command = ExecuteRunCommand.model_validate(await request.json())
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
+    # Must land before the actor opens: the system prompt is fixed at CLI start.
+    registry.note_trigger_instruction(session_id, command.trigger_instruction)
     actor = await registry.get_or_create(session_id)
     try:
         execution = await actor.start_run(command)

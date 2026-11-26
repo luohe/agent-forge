@@ -917,6 +917,25 @@ describe('PreviewThread tool-call IN/OUT panes', () => {
 })
 
 describe('PreviewThread timeline', () => {
+  it('shows the executing indicator and stop action for a user turn that has not answered yet', () => {
+    render(
+      <ThreadHarness
+        messages={[
+          { id: 'u1', role: 'user', content: '{"msg":"proxy-retest"}' },
+          { id: 'a1', role: 'assistant', content: '', status: 'streaming' },
+        ]}
+        isRunning
+        threadProps={{ onStop: async () => {} }}
+      />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'agentV2.agentDetail.configure.preview.germinating',
+    )
+    expect(screen.getByRole('button', { name: 'Stop response' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
+  })
+
   it('shows a waiting animation until the assistant produces its first part', () => {
     render(<ThreadHarness messages={[{ id: 'a1', role: 'assistant', content: '' }]} isRunning />)
 

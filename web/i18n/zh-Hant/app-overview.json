@@ -189,7 +189,7 @@
   "overview.triggerInfo.promptLabel": "提示詞",
   "overview.triggerInfo.promptPlaceholder": "例如：總結本次事件並生成後續行動建議。",
   "overview.triggerInfo.promptRequired": "提示詞不能為空",
-  "overview.triggerInfo.promptTip": "觸發時告訴 Agent 的指令。同一會話只在第一次觸發時發送，之後的觸發只帶新的事件內容。",
+  "overview.triggerInfo.promptTip": "觸發時告訴 Agent 的指令。它寫在系統提示裡，每次打開會話都會帶上，不會在對話記錄裡重複。",
   "overview.triggerInfo.scheduleTitle": "名稱",
   "overview.triggerInfo.scheduleTitlePlaceholder": "例如：每日銷售報表",
   "overview.triggerInfo.timezone": "Timezone",

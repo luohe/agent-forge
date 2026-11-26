@@ -764,15 +764,16 @@ class TestRuntimeInputShape:
         runtime_input = facade.execute_run.call_args.args[2]
         assert runtime_input.ephemeral is False
         assert runtime_input.response_mode == "blocking"
+        assert runtime_input.trigger_instruction is None
 
-    def test_resumed_session_sends_resume_text_without_the_prompt(self):
+    def test_run_sends_event_text_and_standing_instruction(self):
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, _ = _session_factory()
         service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
         ctx = TriggerContext(
             trigger_type="webhook",
-            text='总结本次事件。\n\n{"body": 1}',
-            resume_text='{"body": 1}',
+            text='{"body": 1}',
+            instruction="总结本次事件。",
             metadata={"trigger_id": "tid-1"},
             conversation_key="webhook:tid-1:1",
             timeout=60.0,
@@ -784,25 +785,25 @@ class TestRuntimeInputShape:
         ):
             service.run(_app(), _account(), ctx)
 
-        assert facade.execute_run.call_args.args[2].text == '{"body": 1}'
+        runtime_input = facade.execute_run.call_args.args[2]
+        assert runtime_input.text == '{"body": 1}'
+        assert runtime_input.trigger_instruction == "总结本次事件。"
 
-    def test_new_session_keeps_the_prompt_even_when_resume_text_is_set(self):
+    def test_blank_instruction_is_forwarded_so_the_runner_can_clear_it(self):
         facade = _facade([event("terminal", {"code": "completed"})])
         factory, _ = _session_factory()
         service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
-        ctx = TriggerContext(
-            trigger_type="schedule",
-            text="每小时汇总销售。",
-            resume_text="触发器再次触发。",
-            metadata={},
-            timeout=60.0,
+
+        service.run(
+            _app(),
+            _account(),
+            TriggerContext(trigger_type="schedule", text="", instruction="", metadata={}, timeout=60.0),
         )
 
-        service.run(_app(), _account(), ctx)
+        runtime_input = facade.execute_run.call_args.args[2]
+        assert runtime_input.trigger_instruction == ""
 
-        assert facade.execute_run.call_args.args[2].text == "每小时汇总销售。"
-
-    def test_resume_fallback_restores_the_full_prompt(self):
+    def test_resume_fallback_keeps_instruction_on_the_new_session(self):
         first = Execution([event("terminal", {"code": "session_not_found", "status": 404})], run_id="run-old")
         second = Execution([event("terminal", {"code": "completed"})], run_id="run-new")
         facade = Mock()
@@ -812,8 +813,8 @@ class TestRuntimeInputShape:
         service = SystemTriggeredSessionService(facade=facade, session_factory=factory, clock=Mock(return_value=0))
         ctx = TriggerContext(
             trigger_type="webhook",
-            text='总结本次事件。\n\n{"body": 1}',
-            resume_text='{"body": 1}',
+            text='{"body": 1}',
+            instruction="总结本次事件。",
             metadata={"trigger_id": "tid-1"},
             conversation_key="webhook:tid-1:1",
             timeout=60.0,
@@ -825,5 +826,9 @@ class TestRuntimeInputShape:
         ):
             service.run(_app(), _account(), ctx)
 
-        assert facade.execute_run.call_args_list[0].args[2].text == '{"body": 1}'
-        assert facade.execute_run.call_args_list[1].args[2].text == '总结本次事件。\n\n{"body": 1}'
+        first_input = facade.execute_run.call_args_list[0].args[2]
+        second_input = facade.execute_run.call_args_list[1].args[2]
+        assert first_input.text == '{"body": 1}'
+        assert second_input.text == '{"body": 1}'
+        assert first_input.trigger_instruction == "总结本次事件。"
+        assert second_input.trigger_instruction == "总结本次事件。"

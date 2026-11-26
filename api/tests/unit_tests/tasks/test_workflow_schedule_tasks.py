@@ -9,7 +9,7 @@ at handing it the right arguments.
 
 from unittest.mock import MagicMock
 
-from services.system_triggered_session_service import TRIGGER_RESUME_CONTINUATION
+from services.system_triggered_session_service import TRIGGER_FIRE_CUE
 
 
 def _run(task_module, *, schedule_id, request):
@@ -100,7 +100,7 @@ def test_run_schedule_trigger_runs_once_with_expected_context(monkeypatch):
     context = args[2]
     assert context.trigger_type == "schedule"
     assert context.text == ""
-    assert context.resume_text is None
+    assert context.instruction == ""
     # P1: session_id 不在 task 入口预生成, 由 bridge 决定 (resume / 新建)
     assert context.session_id is None
     # 无 binding trigger (scalar side_effect 第二个返回 None) → resolver 兜底 None
@@ -145,8 +145,8 @@ def test_run_schedule_trigger_resolves_conversation_key_from_binding(monkeypatch
     context = service.run.call_args.args[2]
     assert context.conversation_key == "trigger:trigger-9"
     assert context.continuity_window_seconds == 900
-    assert context.text == "hi"
-    assert context.resume_text == TRIGGER_RESUME_CONTINUATION
+    assert context.text == TRIGGER_FIRE_CUE
+    assert context.instruction == "hi"
     assert context.metadata["trigger_id"] == "trigger-9"
 
 

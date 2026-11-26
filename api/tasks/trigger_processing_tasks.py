@@ -32,7 +32,7 @@ from services.conversation_key_resolver import resolver as conversation_key_reso
 from services.errors.app import QuotaExceededError
 from services.quota_service import QuotaService, unlimited
 from services.system_triggered_session_service import (
-    TRIGGER_RESUME_CONTINUATION,
+    TRIGGER_FIRE_CUE,
     AgentServiceRunError,
     TriggerContext,
     _resolve_tenant_owner,
@@ -43,6 +43,8 @@ from services.trigger.trigger_request_service import TriggerHttpRequestCachingSe
 from services.trigger.trigger_subscription_operator_service import TriggerSubscriptionOperatorService
 
 logger = logging.getLogger(__name__)
+
+_PLACEHOLDER_NOTE = "用户消息中的 JSON 是本次 event 字段，对应指令里的 {{event.字段名}}。"
 
 # Use workflow queue for trigger processing
 TRIGGER_QUEUE = "triggered_workflow_dispatcher"
@@ -123,34 +125,41 @@ def _referenced_event_snapshot(template: str, variables: Mapping[str, Any]) -> s
     return json.dumps({key: variables[key] for key in seen}, ensure_ascii=False)
 
 
+def _standing_instruction(template: str) -> str:
+    text = template.strip()
+    if not text:
+        return ""
+    if _EVENT_TEMPLATE_RE.search(text):
+        return f"{text}\n\n{_PLACEHOLDER_NOTE}"
+    return text
+
+
 def _plugin_trigger_messages(
     template: str,
     variables: Mapping[str, Any],
     event_text: Any,
-) -> tuple[str, str | None]:
-    """Build the plugin user message and the resume-only message.
+) -> tuple[str, str]:
+    """Return ``(user_message, system_instruction)`` for one plugin fire.
 
-    The rendered prompt is the instruction and is sent on the first message of
-    a session. A later fire sends the event body. When the template references
-    ``{{event.xxx}}`` keys, those current values ride along on the resume
-    message so a later fire does not keep the first fire's substitutions.
-    A static prompt with no event body resumes with a short continuation cue.
+    The configured prompt stays on the system prompt. A blank template is
+    ``""`` so a previously stored instruction is cleared. The user message
+    carries the event body and the current ``{{event.xxx}}`` values, so a
+    later fire does not depend on the first message surviving compaction.
     """
-    rendered = _render_prompt_template(template, variables).strip()
+    instruction = _standing_instruction(template)
     body = event_text.strip() if isinstance(event_text, str) else ""
     snapshot = _referenced_event_snapshot(template, variables)
-    if rendered and body:
-        resume = f"{body}\n\n{snapshot}" if snapshot else body
-        return f"{rendered}\n\n{body}", resume
+    if body and snapshot:
+        return f"{body}\n\n{snapshot}", instruction
     if body:
-        return body, None
-    if rendered:
-        if snapshot:
-            return rendered, snapshot
-        return rendered, TRIGGER_RESUME_CONTINUATION
+        return body, instruction
+    if snapshot:
+        return snapshot, instruction
+    if instruction:
+        return TRIGGER_FIRE_CUE, instruction
     # A bound agent without a prompt falls back to the raw event payload,
     # so a blank template never yields an empty Agent input.
-    return json.dumps(dict(variables), ensure_ascii=False), None
+    return json.dumps(dict(variables), ensure_ascii=False), ""
 
 
 def dispatch_triggered_workflow(
@@ -262,7 +271,7 @@ def dispatch_triggered_workflow(
         # 事件正文",这里在模板渲染后拼接于末尾——提示词保持纯指令文本,不需要
         # 手写 {{event.xxx}} 占位符;pop 保证不进 event_variables 元数据。
         plugin_event_text = variables.pop("__event_text__", None)
-        text, resume_text = _plugin_trigger_messages(
+        text, instruction = _plugin_trigger_messages(
             app_trigger.prompt or "",
             variables,
             plugin_event_text,
@@ -304,7 +313,7 @@ def dispatch_triggered_workflow(
             conversation_key=conversation_key,
             continuity_window_seconds=continuity_window,
             timeout=dify_config.PLUGIN_TRIGGER_TIMEOUT,
-            resume_text=resume_text,
+            instruction=instruction,
         )
 
         try:

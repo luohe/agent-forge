@@ -235,7 +235,7 @@
   "overview.triggerInfo.promptLabel": "提示词",
   "overview.triggerInfo.promptPlaceholder": "例如：总结本次事件并生成后续行动建议。",
   "overview.triggerInfo.promptRequired": "提示词不能为空",
-  "overview.triggerInfo.promptTip": "触发时告诉 Agent 的指令。同一会话只在第一次触发时发送，之后的触发只带新的事件内容。",
+  "overview.triggerInfo.promptTip": "触发时告诉 Agent 的指令。它写在系统提示里，每次打开会话都会带上，不会在对话记录里重复。",
   "overview.triggerInfo.scheduleTitle": "名称",
   "overview.triggerInfo.scheduleTitlePlaceholder": "例如：每日销售报表",
   "overview.triggerInfo.timezone": "Timezone",

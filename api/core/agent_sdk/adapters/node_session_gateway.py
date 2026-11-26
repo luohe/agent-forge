@@ -198,6 +198,10 @@ class NodeSessionGateway:
             "ephemeral": runtime_input.ephemeral,
             **self._actor_fields(runtime_input),
         }
+        # None omits the field so chat neither writes nor clears. "" is sent
+        # so a trigger fire with a blank prompt deletes the stored instruction.
+        if runtime_input.trigger_instruction is not None:
+            body["trigger_instruction"] = runtime_input.trigger_instruction
         stream = _call_node(lambda: self._client.open_run(key, session_id, body))
         run_id = stream.run_id
         if not isinstance(run_id, str) or not run_id:

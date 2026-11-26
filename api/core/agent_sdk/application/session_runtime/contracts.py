@@ -73,6 +73,9 @@ class RuntimeInput(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)
     response_mode: Literal["streaming", "blocking"] = "streaming"
     ephemeral: bool = False
+    # Standing trigger prompt for this fire. None leaves the stored instruction
+    # unchanged. "" deletes it. A non-empty value replaces it for the next CLI open.
+    trigger_instruction: str | None = None
     actor_type: Literal["account", "end_user", "service_end_user"] | None = None
     actor_id: str | None = None
 
