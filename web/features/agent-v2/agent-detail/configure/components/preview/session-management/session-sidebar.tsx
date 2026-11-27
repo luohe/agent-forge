@@ -20,6 +20,7 @@
 // text-text-secondary` labels, `system-xs-semibold-uppercase text-text-secondary`
 // partition headers, `system-xs-regular text-text-tertiary` meta.
 
+import { toast } from '@langgenius/dify-ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { pickFallbackSessionId } from './active-session-fallback'
@@ -304,7 +305,14 @@ export function SessionSidebar({
 
   const confirmClearArchived = async () => {
     setModal({ kind: 'none' })
-    await mutations.clearArchived()
+    try {
+      await mutations.clearArchived()
+    }
+    catch {
+      // The confirm click is a floating promise. Surface the failure, then
+      // refresh so sessions restored to archived stay on the list.
+      toast.error(t(($) => $['agentDetail.access.actionUnavailable']))
+    }
     await refreshAll()
   }
 

@@ -61,6 +61,13 @@ def test_delete_many_unreachable_raises_runtime_unavailable() -> None:
         NodeSessionGateway(client).delete_many(_key(), ["s1"])
 
 
+def test_delete_many_http_error_raises_runtime_unavailable() -> None:
+    client = Mock()
+    client.delete_sessions.side_effect = _http_error(504, "gateway_timeout")
+    with pytest.raises(RuntimeUnavailable):
+        NodeSessionGateway(client).delete_many(_key(), ["s1"])
+
+
 def test_run_statuses_maps_to_run_status() -> None:
     client = Mock()
     client.session_run_statuses.return_value = {"s1": "running", "s2": "idle"}

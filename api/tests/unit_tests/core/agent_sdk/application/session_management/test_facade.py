@@ -24,8 +24,10 @@ from core.agent_sdk.application.session_management.contracts import (
     encode_session_cursor,
 )
 from core.agent_sdk.application.session_management.errors import (
+    ArchivedClearIncomplete,
     InvalidSessionCursor,
     InvalidSessionTitle,
+    RuntimeUnavailable,
     SessionArchived,
     SessionBusy,
     SessionDeleteFailed,
@@ -431,36 +433,55 @@ def test_clear_archived_empty_short_circuits():
     assert result.skipped_running == 0
 
 
-def test_clear_archived_freezes_then_deletes_and_skips_busy():
+def test_clear_archived_restores_unconfirmed_and_fails():
     node = _FakeNodeDeletePort()
     node.many["deleted"] = ["s1"]
     node.many["busy"] = ["s2"]
     facade, catalog, _ = _facade(delete_node=node)
-    catalog.list_archived.return_value = [_summary("s1"), _summary("s2")]
+    catalog.list_archived.return_value = [_summary("s1"), _summary("s2"), _summary("s3")]
+    catalog.delete_rows_deleting.return_value = 1
+
+    with pytest.raises(ArchivedClearIncomplete):
+        facade.clear_archived(_scope(), _principal())
+
+    # Freeze-first: every archived row is frozen before the Node is asked to
+    # delete transcripts. Confirmed ids are dropped; the rest go back to archived.
+    assert catalog.transition_to_deleting_cas.call_count == 3
+    catalog.delete_rows_deleting.assert_called_once_with(_scope(), ["s1"])
+    catalog.restore_deleting_to_archived.assert_called_once()
+    assert catalog.restore_deleting_to_archived.call_args.args[1] == ["s2", "s3"]
+
+
+def test_clear_archived_all_confirmed_does_not_restore():
+    node = _FakeNodeDeletePort()
+    node.many["deleted"] = ["s1"]
+    facade, catalog, _ = _facade(delete_node=node)
+    catalog.list_archived.return_value = [_summary("s1")]
     catalog.delete_rows_deleting.return_value = 1
 
     result = facade.clear_archived(_scope(), _principal())
 
     assert result.deleted == 1
-    assert result.skipped_running == 1
-    # Freeze-first: both rows are frozen into `deleting` before the Node is asked
-    # to delete their transcripts, so a concurrent unarchive cannot race us.
-    assert catalog.transition_to_deleting_cas.call_count == 2
-    catalog.delete_rows_deleting.assert_called_once_with(_scope(), ["s1"])
+    assert result.skipped_running == 0
+    catalog.restore_deleting_to_archived.assert_not_called()
 
 
-def test_clear_archived_all_frozen_busy_deletes_nothing():
+def test_clear_archived_node_failure_restores_frozen_rows():
     node = _FakeNodeDeletePort()
-    node.many["busy"] = ["s1"]
+
+    def _boom(_scope, _session_ids):
+        raise RuntimeUnavailable("runtime node is unreachable")
+
+    node.delete_many = _boom  # type: ignore[method-assign]
     facade, catalog, _ = _facade(delete_node=node)
-    catalog.list_archived.return_value = [_summary("s1")]
-    catalog.delete_rows_deleting.return_value = 0
+    catalog.list_archived.return_value = [_summary("s1"), _summary("s2")]
 
-    result = facade.clear_archived(_scope(), _principal())
+    with pytest.raises(RuntimeUnavailable):
+        facade.clear_archived(_scope(), _principal())
 
-    assert result.deleted == 0
-    assert result.skipped_running == 1
-    catalog.delete_rows_deleting.assert_called_once_with(_scope(), [])
+    catalog.delete_rows_deleting.assert_not_called()
+    catalog.restore_deleting_to_archived.assert_called_once()
+    assert catalog.restore_deleting_to_archived.call_args.args[1] == ["s1", "s2"]
 
 
 # --------------------------------------------------------------- auto-archive

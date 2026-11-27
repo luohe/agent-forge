@@ -228,6 +228,24 @@ def test_delete_rows_deleting_deletes_only_deleting_matches(sqlite_session_facto
     assert catalog.get(_scope(), "s2") is not None
 
 
+def test_restore_deleting_to_archived_only_moves_deleting_rows(sqlite_session_factory):
+    catalog = _catalog(sqlite_session_factory)
+    _seed(catalog, "s1")
+    _seed(catalog, "s2")
+    _seed(catalog, "s3")
+    catalog.update_cas(_scope(), "s1", 1, principal=_principal(), now=_T0, changes={"lifecycle": "archived"})
+    catalog.transition_to_deleting_cas(_scope(), "s1", 2, principal=_principal(), started_at=_T0)
+    catalog.update_cas(_scope(), "s2", 1, principal=_principal(), now=_T0, changes={"lifecycle": "archived"})
+    catalog.transition_to_deleting_cas(_scope(), "s2", 2, principal=_principal(), started_at=_T0)
+
+    restored = catalog.restore_deleting_to_archived(_scope(), ["s1", "s3"], now=_T0)
+
+    assert restored == 1
+    assert catalog.get(_scope(), "s1").status == AgentSessionStatus.ARCHIVED
+    assert catalog.get(_scope(), "s2").status == AgentSessionStatus.DELETING
+    assert catalog.get(_scope(), "s3").status == AgentSessionStatus.ACTIVE
+
+
 def test_delete_rows_deleting_empty_ids_is_noop(sqlite_session_factory):
     catalog = _catalog(sqlite_session_factory)
     _seed(catalog, "s1")

@@ -122,3 +122,10 @@ class SessionDeleteFailed(SessionManagementError):  # noqa: N818
 
     code = "session_delete_failed"
     status = 503
+
+
+class ArchivedClearIncomplete(SessionManagementError):  # noqa: N818
+    """Some archived sessions were not confirmed deleted and are archived again."""
+
+    code = "archived_clear_incomplete"
+    status = 409

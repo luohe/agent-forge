@@ -281,6 +281,28 @@ class SQLAlchemyAgentSessionCatalog:
             session.commit()
         return deleted
 
+    def restore_deleting_to_archived(self, scope: SessionScope, session_ids: list[str], *, now: datetime) -> int:
+        if not session_ids:
+            return 0
+        with self._session_factory() as session:
+            result = session.execute(
+                update(AgentSession)
+                .where(
+                    *_scope_conditions(scope),
+                    AgentSession.id.in_(session_ids),
+                    AgentSession.lifecycle == SessionLifecycle.DELETING,
+                )
+                .values(
+                    lifecycle=SessionLifecycle.ARCHIVED,
+                    delete_started_at=None,
+                    delete_last_error=None,
+                    revision=AgentSession.revision + 1,
+                    updated_at=now,
+                )
+            )
+            session.commit()
+        return int(result.rowcount or 0)
+
     def archive_expired_cas(
         self,
         scope: SessionScope,

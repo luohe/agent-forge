@@ -1249,6 +1249,12 @@ async def _session_delete_many(request: web.Request) -> web.Response:
         return _runner_starting_response()
     except RunnerNotReachableError:
         return _container_gone_response()
+    except TimeoutError:
+        # The runner JSON client budget elapsed. Answer a retryable code instead
+        # of aiohttp's bare 504, which the control plane cannot map and turns
+        # into an unhandled 500.
+        logger.warning("delete-many timed out app=%s", key.app_id)
+        return web.json_response({"code": "runtime_unavailable"}, status=503)
     return web.json_response(result)
 
 

@@ -2262,6 +2262,29 @@ def test_delete_many_proxies_to_runner(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_delete_many_timeout_is_runtime_unavailable(tmp_path) -> None:
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.delete_many_raises = TimeoutError()
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            r = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/delete-many", json={"session_ids": ["s1"]}
+            )
+            assert r.status == 503
+            assert await r.json() == {"code": "runtime_unavailable"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_delete_many_rejects_invalid_request(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)

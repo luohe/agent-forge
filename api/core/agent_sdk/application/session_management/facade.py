@@ -32,6 +32,7 @@ from core.agent_sdk.application.session_management.contracts import (
     normalize_title,
 )
 from core.agent_sdk.application.session_management.errors import (
+    ArchivedClearIncomplete,
     InvalidSessionCursor,
     InvalidSessionGroupName,
     InvalidSessionTitle,
@@ -450,7 +451,9 @@ class AgentSessionManagementFacade:
         unarchive/run moved back to ``active`` between ``list_archived`` and the
         delete step now misses the CAS (the freeze only matches ``archived``), so
         its transcript is left untouched. Frozen ids are handed to the Node, and
-        only rows still in ``deleting`` are physically removed afterwards.
+        only rows the Node confirmed are physically removed. Anything still
+        ``deleting`` afterwards — busy, timed out, or not started — is put back
+        on the archived list and the clear fails, so the same action can retry.
         """
         archived = self._catalog.list_archived(scope)
         if not archived:
@@ -472,9 +475,18 @@ class AgentSessionManagementFacade:
                 frozen_ids.append(session.id)
         if not frozen_ids:
             return ClearArchivedResult(deleted=0, skipped_running=0)
-        result = node.delete_many(scope, frozen_ids)
+        try:
+            result = node.delete_many(scope, frozen_ids)
+        except Exception:
+            self._catalog.restore_deleting_to_archived(scope, frozen_ids, now=self._clock())
+            raise
         deleted = self._catalog.delete_rows_deleting(scope, result.deleted)
-        return ClearArchivedResult(deleted=deleted, skipped_running=len(result.busy))
+        confirmed = set(result.deleted)
+        pending = [session_id for session_id in frozen_ids if session_id not in confirmed]
+        if pending:
+            self._catalog.restore_deleting_to_archived(scope, pending, now=self._clock())
+            raise ArchivedClearIncomplete()
+        return ClearArchivedResult(deleted=deleted, skipped_running=0)
 
     # --------------------------------------------------------------- auto-archive
 

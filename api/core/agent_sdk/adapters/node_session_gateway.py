@@ -306,12 +306,15 @@ class NodeSessionGateway:
     def delete_many(self, key: RuntimeInstanceKey, session_ids: list[str]) -> dict[str, list[str]]:
         """Batch-delete transcripts; the Node reports which ids it confirmed.
 
-        A transport failure raises :class:`RuntimeUnavailable` (nothing was
-        confirmed); otherwise the Node's ``deleted``/``busy`` lists are returned
-        verbatim so the Catalog only drops rows the Node actually deleted.
+        A transport failure — including an HTTP error such as the runner JSON
+        timeout — raises :class:`RuntimeUnavailable` (nothing was confirmed);
+        otherwise the Node's ``deleted``/``busy`` lists are returned verbatim so
+        the Catalog only drops rows the Node actually deleted.
         """
         try:
             result = self._client.delete_sessions(key, session_ids)
+        except httpx.HTTPStatusError as error:
+            raise RuntimeUnavailable("runtime node failed to delete sessions") from error
         except httpx.RequestError as error:
             raise RuntimeUnavailable("runtime node is unreachable") from error
         if not isinstance(result, dict):

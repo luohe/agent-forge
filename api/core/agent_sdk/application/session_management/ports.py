@@ -105,6 +105,13 @@ class SessionCatalogRepository(Protocol):
         simply skipped."""
         ...
 
+    def restore_deleting_to_archived(self, scope: SessionScope, session_ids: list[str], *, now: datetime) -> int:
+        """Put unconfirmed ``deleting`` rows back on the archived list.
+
+        Only rows still in ``deleting`` move. Returns how many were restored.
+        """
+        ...
+
     def archive_expired_cas(
         self,
         scope: SessionScope,

@@ -4,6 +4,11 @@ import { SessionSidebar } from '../session-sidebar'
 import type { SessionManagementTransport } from '../transport'
 import type { SessionGroup, SessionSummary } from '../types'
 
+const toastErrorMock = vi.fn()
+vi.mock('@langgenius/dify-ui/toast', () => ({
+  toast: { success: vi.fn(), error: (...args: unknown[]) => toastErrorMock(...args) },
+}))
+
 const label = (path: string) => `agentV2.agentDetail.configure.preview.sessionManagement.${path}`
 
 function createFakeTransport(): SessionManagementTransport {
@@ -31,6 +36,28 @@ function createFakeTransport(): SessionManagementTransport {
 }
 
 describe('SessionSidebar', () => {
+  it('toasts and keeps the list when clearing archived sessions fails', async () => {
+    const transport = createFakeTransport()
+    transport.clearArchived = vi.fn(async () => {
+      throw new Error('Internal Server Error')
+    })
+    render(
+      <SessionSidebar transport={transport} activeSessionId={null} onSelect={vi.fn()} />,
+    )
+
+    await screen.findByText(label('partition.archived'))
+    const menuButton = screen.getAllByRole('button', { name: label('partition.archived') })
+      .find(button => button.getAttribute('aria-haspopup') === 'menu')
+    expect(menuButton).toBeTruthy()
+    fireEvent.click(menuButton!)
+    fireEvent.click(screen.getByRole('menuitem', { name: label('menu.clearArchived') }))
+    fireEvent.click(screen.getByRole('button', { name: label('dialog.clearArchived.confirm') }))
+
+    await waitFor(() => expect(transport.clearArchived).toHaveBeenCalledTimes(1))
+    expect(toastErrorMock).toHaveBeenCalledWith('agentV2.agentDetail.access.actionUnavailable')
+    await waitFor(() => expect(transport.listCatalog).toHaveBeenCalledTimes(2))
+  })
+
   it('starts every partition collapsed: a single archived click expands AND fetches', async () => {
     const transport = createFakeTransport()
     render(
