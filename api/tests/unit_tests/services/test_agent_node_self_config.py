@@ -49,9 +49,19 @@ def test_platform_config_carries_ssrf_and_drops_plugin_daemon(monkeypatch) -> No
 def test_platform_config_carries_workspace_backup_and_normalized_oss(monkeypatch) -> None:
     from extensions.storage.storage_type import StorageType
 
-    monkeypatch.setattr("services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.JDCLOUD_OSS, raising=False)
+    monkeypatch.setattr(
+        "services.agent_node_self_config.dify_config.STORAGE_TYPE", StorageType.JDCLOUD_OSS, raising=False
+    )
     cfg = build_platform_config()
-    for k in ("storage_type", "oss_bucket_name", "oss_access_key", "oss_secret_key", "oss_region", "oss_endpoint", "oss_path"):
+    for k in (
+        "storage_type",
+        "oss_bucket_name",
+        "oss_access_key",
+        "oss_secret_key",
+        "oss_region",
+        "oss_endpoint",
+        "oss_path",
+    ):
         assert k in cfg, k
     for k in (
         "workspace_backup_enabled",
@@ -62,6 +72,17 @@ def test_platform_config_carries_workspace_backup_and_normalized_oss(monkeypatch
     ):
         assert k in cfg, k
     assert cfg["storage_type"] == "jdcloud-oss"
+
+
+def test_platform_config_carries_workspace_import_limits() -> None:
+    from configs import dify_config
+
+    cfg = build_platform_config()
+    assert cfg["workspace_import_max_archive_bytes"] == dify_config.AGENT_WORKSPACE_IMPORT_MAX_ARCHIVE_BYTES
+    assert cfg["workspace_import_max_extracted_bytes"] == dify_config.AGENT_WORKSPACE_IMPORT_MAX_EXTRACTED_BYTES
+    assert cfg["workspace_import_max_files"] == dify_config.AGENT_WORKSPACE_IMPORT_MAX_FILES
+    assert cfg["workspace_import_idle_seconds"] == dify_config.AGENT_WORKSPACE_IMPORT_IDLE_SECONDS
+    assert cfg["disk_min_free_gb"] == dify_config.AGENT_NODE_DISK_MIN_FREE_GB
 
 
 def test_normalize_oss_non_jdcloud_emits_none_values(monkeypatch) -> None:

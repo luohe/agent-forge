@@ -9,6 +9,7 @@ labelled containers are all asserted without Docker, Redis, or the network.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -232,6 +233,8 @@ def _make_app(
     workspace_file_max_bytes=15 * 1024 * 1024,
     runner_tokens=None,
     tool_caller=None,
+    platform_config_provider=None,
+    workspace_import_runner=None,
     service_state=None,
     self_config_applier=None,
     identity_switched_hook=None,
@@ -259,6 +262,8 @@ def _make_app(
         workspace_file_max_bytes=workspace_file_max_bytes,
         container_cleaner=cleaner,
         tool_caller=tool_caller,
+        **({"platform_config_provider": platform_config_provider} if platform_config_provider is not None else {}),
+        **({"workspace_import_runner": workspace_import_runner} if workspace_import_runner is not None else {}),
         **({"service_state": service_state} if service_state is not None else {}),
         **({"self_config_applier": self_config_applier} if self_config_applier is not None else {}),
         **({"identity_switched_hook": identity_switched_hook} if identity_switched_hook is not None else {}),
@@ -700,13 +705,10 @@ def test_derived_data_path_rejects_traversal_and_unsafe_app_id(tmp_path) -> None
 
     for bad in ("..", ".", "", "a/b", "a\\b"):
         key = RuntimeInstanceKey(app_id=bad, role=RuntimeRole.PREVIEW)
-        try:
+        with pytest.raises(web.HTTPBadRequest) as exc_info:
             http_surface._derived_data_path(_Request(app), key)
-        except web.HTTPBadRequest as error:
-            assert error.status == 400
-            assert _json.loads(error.text)["code"] == "invalid_data_path"
-        else:
-            raise AssertionError(f"app_id={bad!r} must be rejected")
+        assert exc_info.value.status == 400
+        assert _json.loads(exc_info.value.text)["code"] == "invalid_data_path"
 
     # A normal id still resolves to {apps_root}/{role}/{app_id}.
     key = RuntimeInstanceKey(app_id="app-1", role=RuntimeRole.PREVIEW)
@@ -1078,7 +1080,9 @@ def test_wipe_apps_content_allowed_when_offline_service_state(tmp_path) -> None:
     """未绑定/下线节点(service_state=None/offline)也能走 wipe 路径(allowlist 已放行)。"""
 
     async def run() -> None:
-        app, _manager, _ = _make_app(tmp_path, cleaner=FakeContainerCleaner(labelled=[]), service_state=lambda: "offline")
+        app, _manager, _ = _make_app(
+            tmp_path, cleaner=FakeContainerCleaner(labelled=[]), service_state=lambda: "offline"
+        )
         client = TestClient(
             TestServer(app),
             loop=asyncio.get_running_loop(),
@@ -1184,6 +1188,7 @@ def test_messages_accepts_runtime_identity_from_body(tmp_path) -> None:
                     "generation": 3,
                     "tenant_id": "tenant-1",
                     "client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "session_key": "browser-key-a",
                     "upload_ids": [],
                     "text": "hi",
                 },
@@ -1196,6 +1201,7 @@ def test_messages_accepts_runtime_identity_from_body(tmp_path) -> None:
             assert session_id == "s1"
             assert runner_body["client_message_id"] == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
             assert runner_body["text"] == "hi"
+            assert runner_body["session_key"] == "browser-key-a"
             assert runner_body["attachments"] == []
             assert runner_body["claim_id"] is None
         finally:
@@ -1222,6 +1228,7 @@ def test_messages_rejects_missing_runtime_identity_on_attachment_fence(tmp_path)
                 json={
                     "tenant_id": "tenant-1",
                     "client_message_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "session_key": "browser-key-a",
                     "upload_ids": [],
                     "text": "hi",
                 },
@@ -2274,9 +2281,7 @@ def test_delete_many_timeout_is_runtime_unavailable(tmp_path) -> None:
         )
         await client.start_server()
         try:
-            r = await client.post(
-                "/nodes/apps/app-1/roles/preview/sessions/delete-many", json={"session_ids": ["s1"]}
-            )
+            r = await client.post("/nodes/apps/app-1/roles/preview/sessions/delete-many", json={"session_ids": ["s1"]})
             assert r.status == 503
             assert await r.json() == {"code": "runtime_unavailable"}
         finally:
@@ -2912,7 +2917,9 @@ def test_tool_call_relays_to_console_with_session_actor(tmp_path) -> None:
     """Phase 3.2: the node forwards the call + recorded actor; response passes through."""
     caller = FakeToolCaller(body={"content": [{"type": "text", "text": "done"}]})
 
-    status, body = _tool_call_scenario(tmp_path, caller, {**_TOOL_CALL_BODY, "sets": []}, record_actor=True)
+    status, body = _tool_call_scenario(
+        tmp_path, caller, {**_TOOL_CALL_BODY, "conversation_key": "browser-key-a", "sets": []}, record_actor=True
+    )
 
     assert status == 200
     assert body == {"content": [{"type": "text", "text": "done"}]}
@@ -2924,9 +2931,122 @@ def test_tool_call_relays_to_console_with_session_actor(tmp_path) -> None:
     assert payload["tool_name"] == "tool-a"
     assert payload["tool_parameters"] == {"q": "hi"}
     assert payload["session_id"] == "s1"
+    assert payload["conversation_key"] == "browser-key-a"
     assert payload["instance_id"] == "instance-1"
     assert payload["generation"] == 3
     assert (payload["actor_type"], payload["actor_id"]) == ("account", "user-1")
+
+
+def _download_tool_call_scenario(
+    tmp_path, *, tool_use_id="tool-1", runner=None, platform=None, use_default=False, bind=True
+):
+    caller = FakeToolCaller(
+        body={
+            "workspace_download": {
+                "url": "https://download.example.test/file",
+                "dest": "imports/a.txt",
+                "unpack": "none",
+            },
+            "content": [{"type": "text", "text": "ignored"}],
+        }
+    )
+    seen = []
+
+    async def workspace_import(**kwargs):
+        seen.append(kwargs)
+        yield {"type": "progress", "bytes_written": 5, "bytes_total": None}
+        yield {
+            "type": "result",
+            "content": [{"type": "text", "text": "imports/a.txt\\nfiles=1\\nbytes=5"}],
+            "is_error": False,
+        }
+
+    async def scenario():
+        app_options = {}
+        if not use_default:
+            app_options["workspace_import_runner"] = runner or workspace_import
+        app, manager, _ = _make_app(
+            tmp_path,
+            tool_caller=caller,
+            platform_config_provider=platform or (lambda: {"workspace_import_max_archive_bytes": 1234}),
+            **app_options,
+        )
+        if bind:
+            _bind(manager, tmp_path)
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        app[http_surface._RUNNER_TOKENS_KEY] = runner_tokens
+        client = TestClient(
+            TestServer(app), loop=asyncio.get_running_loop(), headers={"Authorization": f"Bearer {token}"}
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/tool-call",
+                json={**_TOOL_CALL_BODY, "tool_use_id": tool_use_id},
+            )
+            return response.status, response.headers.get("content-type"), await response.text()
+        finally:
+            await client.close()
+
+    return (*asyncio.run(scenario()), caller, seen)
+
+
+def test_tool_call_workspace_download_streams_ndjson_and_platform_config(tmp_path, monkeypatch) -> None:
+    seen = []
+
+    async def workspace_import(**kwargs):
+        seen.append(kwargs)
+        yield {"type": "progress", "bytes_written": 5, "bytes_total": None}
+        yield {
+            "type": "result",
+            "content": [{"type": "text", "text": "imports/a.txt\\nfiles=1\\nbytes=5"}],
+            "is_error": False,
+        }
+
+    monkeypatch.setattr(http_surface, "run_workspace_import", workspace_import)
+    status, content_type, body, caller, _ = _download_tool_call_scenario(tmp_path, use_default=True)
+    frames = [json.loads(line) for line in body.splitlines()]
+    assert status == 200
+    assert content_type.startswith("application/x-ndjson")
+    assert frames == [
+        {"type": "progress", "bytes_written": 5, "bytes_total": None},
+        {
+            "type": "result",
+            "content": [{"type": "text", "text": "imports/a.txt\\nfiles=1\\nbytes=5"}],
+            "is_error": False,
+        },
+    ]
+    assert caller.calls[0]["tool_use_id"] == "tool-1"
+    assert seen[0]["tool_use_id"] == "tool-1"
+    assert seen[0]["data_path"] == tmp_path / "preview" / "app-1"
+    assert seen[0]["limits"].max_archive_bytes == 1234
+
+
+async def _failed_download(**kwargs):
+    yield {"type": "result", "content": [{"type": "text", "text": "导入未完成"}], "is_error": True}
+
+
+def test_tool_call_workspace_download_failure_remains_http_200(tmp_path) -> None:
+    status, content_type, body, _, _ = _download_tool_call_scenario(tmp_path, runner=_failed_download)
+    assert status == 200
+    assert content_type.startswith("application/x-ndjson")
+    assert json.loads(body)["is_error"] is True
+
+
+def test_tool_call_workspace_download_stale_instance_returns_409_before_streaming(tmp_path) -> None:
+    status, content_type, body, _, seen = _download_tool_call_scenario(tmp_path, bind=False)
+    assert status == 409
+    assert content_type.startswith("application/json")
+    assert json.loads(body) == {"code": "stale_runtime_instance"}
+    assert seen == []
+
+
+def test_tool_call_ordinary_tool_remains_json(tmp_path) -> None:
+    caller = FakeToolCaller()
+    status, body = _tool_call_scenario(tmp_path, caller, dict(_TOOL_CALL_BODY))
+    assert status == 200
+    assert body == {"content": [{"type": "text", "text": "ok"}]}
 
 
 def test_tool_call_omits_actor_when_session_actor_unknown(tmp_path) -> None:

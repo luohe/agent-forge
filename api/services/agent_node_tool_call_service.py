@@ -32,6 +32,7 @@ from services.entities.knowledge_retrieval_inner import (
     InnerKnowledgeRetrieveRetrievalConfig,
 )
 from services.knowledge_retrieval_inner_service import InnerKnowledgeRetrievalService
+from services.workspace_import_instruction import workspace_download_instruction
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +63,12 @@ def execute_node_tool_call(
     tool_parameters: dict[str, Any],
     sets: list[Any],
     session_id: str | None,
+    conversation_key: str | None = None,
     actor: tuple[str, str] | None,
     instance_id: str | None,
     generation: int | None,
+    runtime_role: str | None = None,
+    tool_use_id: Any = None,
 ) -> dict[str, Any]:
     """Execute one Dify tool (or knowledge retrieval) for a Node-relayed call.
 
@@ -136,6 +140,7 @@ def execute_node_tool_call(
                 session=session,
                 user_id="",
                 tool_parameters=tool_parameters,
+                conversation_id=conversation_key,
                 app_id=app_id,
             ):
                 messages.append(message)
@@ -158,6 +163,15 @@ def execute_node_tool_call(
                 "content": [{"type": "text", "text": f"tool execution failed: {exc}"}],
                 "is_error": True,
             }
+    instruction = workspace_download_instruction(
+        messages,
+        tool_use_id=tool_use_id,
+        app_id=app_id,
+        runtime_role=runtime_role,
+        tenant_id=tenant_id,
+    )
+    if instruction is not None:
+        return instruction
     return tool_result_text(messages)
 
 

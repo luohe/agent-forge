@@ -226,6 +226,11 @@ class SessionActor:
         # popleft by then — ADR D4 / TRD B-02).
         self._run_tenant_ids: dict[str, str | None] = {}
         self._aborting_run_ids: set[str] = set()
+        # tool_use_ids of workspace imports that emitted tool_progress but have not
+        # yet emitted tool_result. On Stop the SDK cancels the tool call, so no
+        # tool_result will arrive; we synthesize a failure result for these so the
+        # card turns red instead of staying "running" forever (T7).
+        self._in_flight_imports: set[str] = set()
         self._closed = False
         # ``_closed`` marks teardown (coroutines cancelled, HITL settled, stream
         # ended); ``_disconnected`` separately marks that the SDK CLI subprocess
@@ -688,7 +693,33 @@ class SessionActor:
             return
         if target_run_id is not None and target_run_id != run_id:
             return  # stale queued Stop must never interrupt a newer Run
+        # Block further reader output for this run, then atomically snapshot and
+        # clear the imports before the first await. Otherwise a tool_progress
+        # projected while we await an SSE write can add a new id which the later
+        # clear() erases without ever emitting its terminal result. Direct _emit
+        # calls below are not subject to _project's aborting-run filter.
         self._aborting_run_ids.add(run_id)
+        in_flight_imports = tuple(self._in_flight_imports)
+        self._in_flight_imports.clear()
+        # The SDK cancels these tool calls, so no tool_result will arrive.
+        for tool_use_id in in_flight_imports:
+            await self._emit(
+                sse_events.agent_thought(
+                    session_id=self._session_id,
+                    run_id=run_id,
+                    sequence=self._next_seq(),
+                    tool_event={
+                        "kind": "tool_result",
+                        "tool_use_id": tool_use_id,
+                        "name": "",
+                        "payload": {
+                            "content": [{"type": "text", "text": "导入未完成"}],
+                            "is_error": True,
+                        },
+                    },
+                    sdk_session_id=self._sdk_session_id,
+                )
+            )
         # Cancel that run's pending interactions first: their awaiting callbacks
         # get a deny(interrupt) so the SDK is not left blocked inside can_use_tool
         # while we interrupt (决策 8). Each cancellation surfaces as a resolved.
@@ -980,6 +1011,10 @@ class SessionActor:
             )
             await self._reconcile_absorbed_runs()
         elif isinstance(message, SdkToolEvent):
+            if message.kind == "tool_progress":
+                self._in_flight_imports.add(message.tool_use_id)
+            elif message.kind == "tool_result":
+                self._in_flight_imports.discard(message.tool_use_id)
             if run_id is not None:
                 self._run_output_counts[run_id] = self._run_output_counts.get(run_id, 0) + 1
             await self._emit(

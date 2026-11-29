@@ -194,6 +194,8 @@ class NodeHttpTransport:
         context = self._client.stream("GET", url, headers=merged)
         response = context.__enter__()
         try:
+            if response.is_error:
+                response.read()
             _raise_streaming_container_gone_if_signalled(response)
             response.raise_for_status()
         except BaseException:

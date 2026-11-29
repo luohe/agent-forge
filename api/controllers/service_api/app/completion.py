@@ -168,6 +168,7 @@ class ChatApi(Resource):
             else str(_translate_agent_runtime_fault(lambda: service.create_session(runtime_request)))
         )
         lease = AppInvocationGuardrail.acquire(app_model)
+        session_key = (request.headers.get("X-Session-Key") or "").strip() or None
         if payload.response_mode == "streaming":
             try:
                 stream = _translate_agent_runtime_fault(
@@ -176,6 +177,7 @@ class ChatApi(Resource):
                         session_id,
                         payload.query,
                         lease=lease,
+                        session_key=session_key,
                     )
                 )
             except Exception:
@@ -192,6 +194,7 @@ class ChatApi(Resource):
                 payload.query,
                 timeout=float(dify_config.APP_MAX_EXECUTION_TIME),
                 lease=lease,
+                session_key=session_key,
             )
         )
 
@@ -214,7 +217,9 @@ class AgentChatRunStopApi(Resource):
         return ack.model_dump(mode="json"), 200
 
 
-@service_api_ns.route("/chat-messages/<string:session_id>/runs/<string:run_id>/interactions/<string:request_id>/resolve")
+@service_api_ns.route(
+    "/chat-messages/<string:session_id>/runs/<string:run_id>/interactions/<string:request_id>/resolve"
+)
 class AgentChatInteractionResolveApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
     def post(self, app_model: App, end_user: EndUser, session_id: str, run_id: str, request_id: str):

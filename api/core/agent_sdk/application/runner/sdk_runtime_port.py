@@ -58,9 +58,14 @@ class SdkThinkingDelta:
 
 @dataclass(frozen=True)
 class SdkToolEvent:
-    """A tool call or result (maps to SSE ``agent_thought``)."""
+    """A tool call, result, or progress tick (maps to SSE ``agent_thought``).
 
-    kind: Literal["tool_use", "tool_result"]
+    ``tool_progress`` is a non-terminal progress frame correlated to an in-flight
+    ``tool_use`` by ``tool_use_id``; its ``payload`` carries ``bytes_written`` and
+    the optional ``bytes_total``. It never closes the tool card.
+    """
+
+    kind: Literal["tool_use", "tool_result", "tool_progress"]
     tool_use_id: str
     name: str = ""
     payload: dict[str, Any] = field(default_factory=dict)

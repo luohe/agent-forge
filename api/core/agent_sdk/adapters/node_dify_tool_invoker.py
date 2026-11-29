@@ -15,7 +15,9 @@ caller-supplied tenant id).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import aiohttp
@@ -48,13 +50,22 @@ class NodeDifyToolInvoker:
         self._timeout_seconds = timeout_seconds
 
     async def __call__(
-        self, descriptor: dict[str, Any], args: dict[str, Any], session_id: str | None = None
+        self,
+        descriptor: dict[str, Any],
+        args: dict[str, Any],
+        session_id: str | None = None,
+        *,
+        conversation_key: str | None = None,
+        tool_use_id: str | None = None,
+        on_progress: Callable[[str, int, int | None], None] | None = None,
     ) -> dict[str, Any]:
         """Invoke one tool; returns the SDK ``{"content":[...]}`` (or ``is_error``) payload.
 
         ``session_id`` is optional and only carried so the Node can attribute a
         login-state tool call to the real requesting actor (same mechanism as the
-        knowledge invoker). The container never sends ``tenant_id``.
+        knowledge invoker). ``conversation_key`` is a separate, caller-owned
+        identity forwarded to Dify as ``conversation_id`` for stateful tools.
+        The container never sends ``tenant_id``.
         """
         payload: dict[str, Any] = {
             "provider_type": descriptor.get("provider_type"),
@@ -68,26 +79,105 @@ class NodeDifyToolInvoker:
         }
         if session_id is not None:
             payload["session_id"] = session_id
+        if conversation_key is not None:
+            payload["conversation_key"] = conversation_key
+        if tool_use_id is not None:
+            payload["tool_use_id"] = tool_use_id
         headers = {"Authorization": f"Bearer {self._token}"}
+        # Streaming-safe timeout for every call: no total cap, per-read idle. The
+        # response content-type (NDJSON vs JSON) picks the read path, so there's no
+        # per-tool marker. Retries happen only before the response headers arrive
+        # (connection failure / 5xx); a body read after headers is never retried.
+        timeout = aiohttp.ClientTimeout(
+            total=None,
+            sock_connect=self._timeout_seconds,
+            sock_read=self._timeout_seconds,
+        )
         last_status: int | None = None
         for attempt in range(self._attempts):
+            session = aiohttp.ClientSession(timeout=timeout)
             try:
-                timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.post(self._url, json=payload, headers=headers) as response:
-                        last_status = response.status
-                        if response.status < 300:
-                            return await response.json()
-                        if response.status < 500:
-                            detail = await response.json(content_type=None)
-                            return _error_result(f"tool execution rejected (HTTP {response.status}): {detail}")
+                response = await session.post(self._url, json=payload, headers=headers)
             except (TimeoutError, aiohttp.ClientError):
-                pass
+                await session.close()
+                if attempt + 1 < self._attempts:
+                    await asyncio.sleep(0.1 * (2**attempt))
+                continue
             except Exception as exc:
+                await session.close()
                 logger.warning("tool-call failed (%s): %s", last_status, exc)
                 return _error_result(f"tool execution transport failure: {exc}")
-            await asyncio.sleep(0.1 * (2**attempt))
+            except BaseException:
+                # CancelledError (session stop / interrupt): close the connection
+                # so the node sees the disconnect, then let cancellation propagate.
+                await session.close()
+                raise
+
+            last_status = response.status
+            if response.status >= 500:
+                response.close()
+                await session.close()
+                if attempt + 1 < self._attempts:
+                    await asyncio.sleep(0.1 * (2**attempt))
+                continue
+
+            # 2xx/4xx: headers arrived, read the body once without retrying.
+            try:
+                return await self._read_response(response, tool_use_id=tool_use_id, on_progress=on_progress)
+            except Exception as exc:
+                # Body read failed (read idle timeout / mid-stream drop / bad JSON):
+                # no retry past headers, but surface a clean error instead of raising.
+                logger.warning("tool-call body read failed (%s): %s", last_status, exc)
+                return _error_result(f"tool execution failed: {exc}")
+            finally:
+                await session.close()
         return _error_result(f"tool execution unreachable after {self._attempts} attempts (HTTP {last_status})")
+
+    async def _read_response(
+        self,
+        response: aiohttp.ClientResponse,
+        *,
+        tool_use_id: str | None = None,
+        on_progress: Callable[[str, int, int | None], None] | None = None,
+    ) -> dict[str, Any]:
+        """Read one 2xx/4xx response body. Never retried past this point."""
+        if response.content_type == "application/x-ndjson":
+            return await _read_ndjson_result(response, tool_use_id=tool_use_id, on_progress=on_progress)
+        if response.status < 300:
+            return await response.json()
+        detail = await response.json(content_type=None)
+        return _error_result(f"tool execution rejected (HTTP {response.status}): {detail}")
+
+
+async def _read_ndjson_result(
+    response: aiohttp.ClientResponse,
+    *,
+    tool_use_id: str | None = None,
+    on_progress: Callable[[str, int, int | None], None] | None = None,
+) -> dict[str, Any]:
+    """Consume progress frames and return the single terminal tool result."""
+    async for raw_line in response.content:
+        line = raw_line.decode("utf-8").strip()
+        if not line:
+            continue
+        try:
+            frame = json.loads(line)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return _error_result(f"invalid tool response stream: {exc}")
+        if not isinstance(frame, dict):
+            return _error_result("invalid tool response stream: frame must be an object")
+        frame_type = frame.get("type")
+        if frame_type == "progress":
+            if on_progress is not None and tool_use_id is not None:
+                on_progress(tool_use_id, frame.get("bytes_written"), frame.get("bytes_total"))
+            continue
+        if frame_type == "result":
+            content = frame.get("content")
+            if isinstance(content, list):
+                return {"content": content, "is_error": bool(frame.get("is_error", False))}
+            return _error_result("invalid tool response stream: malformed result")
+        return _error_result(f"invalid tool response stream: unknown frame type {frame_type!r}")
+    return _error_result("tool response stream ended without a result")
 
 
 def _error_result(message: str) -> dict[str, Any]:

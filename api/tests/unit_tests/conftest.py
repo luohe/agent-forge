@@ -43,7 +43,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.base import TypeBase
 
 
-def _patch_redis_clients_on_loaded_modules():
+def _patch_redis_clients_on_loaded_modules(monkeypatch: pytest.MonkeyPatch):
     """Ensure any module-level redis_client references point to the shared redis_mock."""
 
     import sys
@@ -52,9 +52,9 @@ def _patch_redis_clients_on_loaded_modules():
         if module is None:
             continue
         if hasattr(module, "redis_client"):
-            module.redis_client = redis_mock
+            monkeypatch.setattr(module, "redis_client", redis_mock)
         if hasattr(module, "_pubsub_redis_client"):
-            module.pubsub_redis_client = redis_mock
+            monkeypatch.setattr(module, "pubsub_redis_client", redis_mock, raising=False)
 
 
 @pytest.fixture
@@ -69,19 +69,19 @@ def _provide_app_context(app: Flask):
 
 
 @pytest.fixture(autouse=True)
-def _patch_redis_clients():
+def _patch_redis_clients(monkeypatch: pytest.MonkeyPatch):
     """Patch redis_client to MagicMock only for unit test executions."""
 
     with (
         patch.object(ext_redis, "redis_client", redis_mock),
         patch.object(ext_redis, "_pubsub_redis_client", redis_mock),
     ):
-        _patch_redis_clients_on_loaded_modules()
+        _patch_redis_clients_on_loaded_modules(monkeypatch)
         yield
 
 
 @pytest.fixture(autouse=True)
-def reset_redis_mock():
+def reset_redis_mock(monkeypatch: pytest.MonkeyPatch):
     """reset the Redis mock before each test"""
     redis_mock.reset_mock()
     redis_mock.get.return_value = None
@@ -96,7 +96,7 @@ def reset_redis_mock():
     redis_mock.incr.return_value = 1
 
     # Keep any imported modules pointing at the mock between tests
-    _patch_redis_clients_on_loaded_modules()
+    _patch_redis_clients_on_loaded_modules(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

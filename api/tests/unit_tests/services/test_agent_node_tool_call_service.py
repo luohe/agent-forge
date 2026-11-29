@@ -107,6 +107,53 @@ def attach_with_spec(monkeypatch):
     return make_tool, run
 
 
+def test_execute_tool_forwards_conversation_key_without_changing_login_session(monkeypatch):
+    session = object()
+
+    class SessionContext:
+        def __enter__(self):
+            return session
+
+        def __exit__(self, *_args):
+            return False
+
+    class Tool:
+        _login_forward_ctx = None
+
+        def __init__(self):
+            self.invoke_kwargs = None
+
+        def invoke(self, **kwargs):
+            self.invoke_kwargs = kwargs
+            return iter(())
+
+    tool = Tool()
+    login_bodies = []
+    monkeypatch.setattr(svc.session_factory, "create_session", lambda: SessionContext())
+    monkeypatch.setattr(svc, "resolve_tenant_id_from_app", lambda _session, _app_id: "tenant-1")
+    monkeypatch.setattr(svc.ToolManager, "get_agent_tool_runtime", lambda **_kwargs: tool)
+    monkeypatch.setattr(svc, "attach_login_forward_context", lambda **kwargs: login_bodies.append(kwargs["body"]))
+
+    svc.execute_node_tool_call(
+        app_id="app-1",
+        provider_type="builtin",
+        provider_id="provider-a",
+        tool_name="tool-a",
+        credential_ref_id=None,
+        tool_parameters={},
+        sets=[],
+        session_id="platform-session",
+        conversation_key="browser-key-a",
+        actor=("account", "user-1"),
+        instance_id="instance-1",
+        generation=1,
+    )
+
+    assert tool.invoke_kwargs["session"] is session
+    assert tool.invoke_kwargs["conversation_id"] == "browser-key-a"
+    assert login_bodies[0]["session_id"] == "platform-session"
+
+
 class TestLoginForwardSpec:
     def test_no_declaration_returns_none(self):
         from core.tools.utils.login_forward import parse_login_forward

@@ -18,8 +18,9 @@
 
 import type { UploadedAttachment } from './attachments/types'
 import type { ProjectedToolEvent } from './session-command-state'
-import type { SessionStreamEvent } from './session-stream-adapter'
+import type { AppEventStreamHandle, SubscribeAppEventsArgs } from './session-management/app-events'
 import type { SessionSummary } from './session-management/types'
+import type { SessionStreamEvent } from './session-stream-adapter'
 import { PASSPORT_HEADER_NAME, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
 import {
   agentSessionBlobRequest,
@@ -28,11 +29,7 @@ import {
   AgentSessionRequestError,
 } from '@/service/agent-session'
 import { getWebAppPassport } from '@/service/webapp-auth'
-import {
-  subscribeAppEvents as subscribeAppEventStream,
-  type AppEventStreamHandle,
-  type SubscribeAppEventsArgs,
-} from './session-management/app-events'
+import { subscribeAppEvents as subscribeAppEventStream } from './session-management/app-events'
 import { parseSessionEvent } from './session-stream-adapter'
 
 type PreviewFileRef = {
@@ -97,6 +94,9 @@ export type ProjectedMessage = {
 
 export type SendMessageArgs = {
   sessionId: string
+  // Caller-owned Dify tool conversation identity. Optional for compatibility
+  // with transport tests and non-chat callers; the hook supplies it per session.
+  sessionKey?: string
   body: {
     client_message_id: string
     text: string
@@ -225,11 +225,14 @@ function asSessionCommandError(error: unknown): SessionCommandError {
 export function createPreviewSessionTransport(agentId: string): SessionTransport {
   const basePath = `agent/${agentId}/preview/sessions`
 
-  async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
+  async function sendMessage({ sessionId, sessionKey, body }: SendMessageArgs): Promise<void> {
     try {
       await agentSessionRawRequest('console', `${basePath}/${sessionId}/messages`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(sessionKey ? { 'X-Session-Key': sessionKey } : {}),
+        },
         body: JSON.stringify(body),
       })
     } catch (error) {
@@ -475,11 +478,15 @@ export function createPublishedSessionTransport(shareCode: string): SessionTrans
     [PASSPORT_HEADER_NAME]: getWebAppPassport(shareCode),
   })
 
-  async function sendMessage({ sessionId, body }: SendMessageArgs): Promise<void> {
+  async function sendMessage({ sessionId, sessionKey, body }: SendMessageArgs): Promise<void> {
     try {
       await agentSessionRawRequest('published', `${basePath}/${sessionId}/messages`, {
         method: 'POST',
-        headers: { ...publishedHeaders(), 'Content-Type': 'application/json' },
+        headers: {
+          ...publishedHeaders(),
+          'Content-Type': 'application/json',
+          ...(sessionKey ? { 'X-Session-Key': sessionKey } : {}),
+        },
         body: JSON.stringify({
           client_message_id: body.client_message_id,
           text: body.text,

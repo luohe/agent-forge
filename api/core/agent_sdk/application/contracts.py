@@ -107,6 +107,9 @@ class RuntimeUserInput(BaseModel):
 
     client_message_id: str
     text: str = ""
+    # Caller-owned Dify tool executor identity; never changes Claude's own
+    # create/resume session id. None preserves the platform-session fallback.
+    session_key: str | None = None
     attachments: list[RuntimeAttachment] = Field(default_factory=list)
     claim_id: str | None = None
     tenant_id: str | None = None

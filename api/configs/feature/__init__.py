@@ -1525,6 +1525,22 @@ class AgentNodeConsoleConfig(BaseSettings):
         description="Maximum content size in bytes for one Agent Workspace file",
         default=15 * 1024 * 1024,
     )
+    AGENT_WORKSPACE_IMPORT_MAX_ARCHIVE_BYTES: PositiveInt = Field(
+        description="Max compressed bytes for one workspace import download; pushed to nodes",
+        default=200 * 1024 * 1024,
+    )
+    AGENT_WORKSPACE_IMPORT_MAX_EXTRACTED_BYTES: PositiveInt = Field(
+        description="Max extracted bytes reserved before a workspace import download; pushed to nodes",
+        default=500 * 1024 * 1024,
+    )
+    AGENT_WORKSPACE_IMPORT_MAX_FILES: PositiveInt = Field(
+        description="Max file count for one workspace import unpack; pushed to nodes",
+        default=20_000,
+    )
+    AGENT_WORKSPACE_IMPORT_IDLE_SECONDS: PositiveInt = Field(
+        description="Read-idle seconds with no import progress before the download fails; pushed to nodes",
+        default=60,
+    )
     AGENT_APP_DEFAULT_LAYER_SIZE: str = Field(
         description="Container default writable layer write ceiling (docker storage-opt size)",
         default="2G",

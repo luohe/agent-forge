@@ -223,6 +223,22 @@ class TestExecuteMountsOfflineLoginBindings:
         assert calls[0]["session_id"] == "session-1"
         facade.execute_run.assert_called_once()
 
+    def test_execute_forwards_session_key_to_runtime_input(self, monkeypatch):
+        monkeypatch.setattr(
+            "services.agent_service_api_service.prepare_for_run", lambda **_kw: SimpleNamespace(skipped=[])
+        )
+        execution = Execution([event("terminal", {"code": "completed"})])
+        facade = Mock()
+        facade.execute_run.return_value = execution
+
+        service = AgentServiceApiService(facade=facade)
+        service.execute(
+            self._request(), "session-1", "hello", response_mode="blocking", session_key="external-conversation-a"
+        )
+
+        runtime_input = facade.execute_run.call_args.args[2]
+        assert runtime_input.session_key == "external-conversation-a"
+
     def test_execute_prepare_failure_does_not_block_run(self, monkeypatch):
         def _boom(**_kw):
             raise RuntimeError("redis down")

@@ -120,17 +120,21 @@ class NodeSessionGateway:
 
     @staticmethod
     def _actor_fields(runtime_input: RuntimeInput) -> dict[str, str]:
-        """Project the message's requesting actor into the Node message body.
+        """Project per-request actor and Dify executor identity into the Node body.
 
         ``actor_type``/``actor_id`` are carried as plain optional fields so the
         Node can record a ``session → actor`` link used for knowledge retrieval
         (search & eager) — the real requesting identity, never an app owner.
+        ``session_key`` is independent of the platform/Claude session id and is
+        consumed only by stateful Dify tool calls.
         """
         fields: dict[str, str] = {}
         if runtime_input.actor_type is not None:
             fields["actor_type"] = runtime_input.actor_type
         if runtime_input.actor_id is not None:
             fields["actor_id"] = runtime_input.actor_id
+        if runtime_input.session_key:
+            fields["session_key"] = runtime_input.session_key
         return fields
 
     def send(

@@ -27,6 +27,7 @@ import { createContext, use, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import { downloadBlob } from '@/utils/download'
+import { formatFileSize } from '@/utils/format'
 import { AttachmentList } from './attachments/attachment-chip'
 import { AttachmentImageDialog } from './attachments/image-dialog'
 import { buildFileDiffFromArtifact, buildFileDiffResult } from './file-diff'
@@ -176,6 +177,8 @@ function ToolPane({
 type PreviewToolArtifact = {
   previewStatus?: TimelineDot
   structuredResult?: unknown
+  bytesWritten?: number
+  bytesTotal?: number | null
 }
 
 type ToolPresentation = {
@@ -218,6 +221,9 @@ function subagentThinking(result: unknown): string {
 export function ToolCallPart(props: ToolCallMessagePartProps) {
   const { toolName, args, result, isError } = props
   const status = getToolStatus(props)
+  const artifact = props.artifact as PreviewToolArtifact | undefined
+  const bytesWritten = artifact?.bytesWritten
+  const bytesTotal = artifact?.bytesTotal
   const presentation = getToolPresentation(toolName)
   const hasArgs = !!args && Object.keys(args).length > 0
   const summary = getToolSummary(presentation, args)
@@ -238,6 +244,13 @@ export function ToolCallPart(props: ToolCallMessagePartProps) {
         <span className="shrink-0">{toolName}</span>
         {summary ? (
           <span className="truncate body-sm-regular text-text-tertiary">{summary}</span>
+        ) : null}
+        {status === 'running' && bytesWritten !== undefined ? (
+          <span className="shrink-0 body-sm-regular text-text-tertiary">
+            {bytesTotal !== undefined && bytesTotal !== null
+              ? `${formatFileSize(bytesWritten)} / ${formatFileSize(bytesTotal)}`
+              : formatFileSize(bytesWritten)}
+          </span>
         ) : null}
       </div>
       {showDetails ? (

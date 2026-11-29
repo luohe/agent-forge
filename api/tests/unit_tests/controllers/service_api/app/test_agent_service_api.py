@@ -39,6 +39,7 @@ def test_agent_blocking_uses_runtime_service_not_legacy_generator(app: Flask, mo
         "/chat-messages",
         method="POST",
         json={"query": "hi", "user": "caller", "response_mode": "blocking"},
+        headers={"X-Session-Key": "external-conversation-a"},
     ):
         result = handler(ChatApi(), app_model=app_model, end_user=end_user)
 
@@ -47,6 +48,7 @@ def test_agent_blocking_uses_runtime_service_not_legacy_generator(app: Flask, mo
     assert runtime_request.role.value == "published"
     assert runtime_request.principal.actor_type == "service_end_user"
     assert runtime_request.principal.authenticated_app_id == "app-1"
+    assert service.run_blocking.call_args.kwargs["session_key"] == "external-conversation-a"
 
 
 def test_non_agent_mode_is_rejected(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

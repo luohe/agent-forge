@@ -96,6 +96,18 @@ describe('parseSessionEvent', () => {
     })
   })
 
+  it('parses agent_thought tool_progress into bytes', () => {
+    const e = parseSessionEvent(
+      'data: {"event":"agent_thought","session_id":"s","run_id":"r","sequence":4,"kind":"tool_progress","tool_use_id":"tu-1","payload":{"bytes_written":11,"bytes_total":100}}',
+    )
+    expect(e?.tool).toEqual({
+      kind: 'tool_progress',
+      toolUseId: 'tu-1',
+      bytesWritten: 11,
+      bytesTotal: 100,
+    })
+  })
+
   it('leaves tool undefined for non-tool events', () => {
     const e = parseSessionEvent(
       'data: {"event":"message","session_id":"s","run_id":"r","sequence":1,"answer":"hi"}',

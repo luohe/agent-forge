@@ -715,3 +715,21 @@ def test_execute_run_forwards_blank_trigger_instruction() -> None:
 
     body = client.open_run.call_args.args[2]
     assert body["trigger_instruction"] == ""
+
+
+def test_session_key_is_forwarded_to_message_and_run_without_replacing_platform_id() -> None:
+    client = FakeNodeClient([b": ping\n\n"])
+    gateway = NodeSessionGateway(client)
+    runtime_input = RuntimeInput(
+        client_message_id="message-a",
+        text="hello",
+        session_key="browser-key-a",
+    )
+
+    gateway.send(_key(), "platform-session-a", runtime_input, **_send_identity())
+    gateway.execute_run(_key(), "platform-session-a", runtime_input)
+
+    assert client.inject_message.call_args.args[1] == "platform-session-a"
+    assert client.inject_message.call_args.args[2]["session_key"] == "browser-key-a"
+    assert client.open_run.call_args.args[1] == "platform-session-a"
+    assert client.open_run.call_args.args[2]["session_key"] == "browser-key-a"

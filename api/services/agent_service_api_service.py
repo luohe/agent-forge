@@ -148,6 +148,7 @@ class AgentServiceApiService:
         query: str,
         *,
         response_mode: Literal["blocking", "streaming"],
+        session_key: str | None = None,
     ) -> RuntimeRunExecution:
         self._mount_offline_login_bindings(runtime_request, session_id)
         return self._facade.execute_run(
@@ -157,6 +158,7 @@ class AgentServiceApiService:
                 client_message_id=str(uuid4()),
                 text=query,
                 response_mode=response_mode,
+                session_key=session_key,
             ),
         )
 
@@ -204,9 +206,12 @@ class AgentServiceApiService:
         query: str,
         *,
         lease: AppInvocationLease | None = None,
+        session_key: str | None = None,
     ) -> Iterator[str]:
         try:
-            execution = self.execute(runtime_request, session_id, query, response_mode="streaming")
+            execution = self.execute(
+                runtime_request, session_id, query, response_mode="streaming", session_key=session_key
+            )
         except Exception:
             if lease is not None:
                 lease.release()
@@ -285,10 +290,13 @@ class AgentServiceApiService:
         *,
         timeout: float,
         lease: AppInvocationLease | None = None,
+        session_key: str | None = None,
     ) -> dict[str, Any]:
         deadline = self._clock() + timeout
         try:
-            execution = self.execute(runtime_request, session_id, query, response_mode="blocking")
+            execution = self.execute(
+                runtime_request, session_id, query, response_mode="blocking", session_key=session_key
+            )
         except Exception:
             if lease is not None:
                 lease.release()

@@ -29,6 +29,10 @@ export type ToolInvocation = {
   structuredResult?: unknown
   isError?: boolean
   status: 'running' | 'done' | 'error'
+  // Workspace-import progress (tool_progress ticks). Only updated while the call
+  // is running; a progress tick never closes the card or flips status.
+  bytesWritten?: number
+  bytesTotal?: number | null
   // Set when this tool call itself ran inside a subagent (its parent Task/Agent
   // tool_use id); undefined/null for a main-agent tool call.
   parentToolUseId?: string | null
@@ -187,6 +191,21 @@ function reduceToolEvent(
         : existing,
     )
   }
+  if (tool.kind === 'tool_progress') {
+    // Progress tick: update bytes only, leave status untouched (never closes the
+    // card — only tool_result does). Drop the frame if the tool_use is unknown.
+    let matched = false
+    const next = invocations.map((inv) => {
+      if (inv.toolUseId !== tool.toolUseId) return inv
+      matched = true
+      return {
+        ...inv,
+        bytesWritten: tool.bytesWritten,
+        bytesTotal: tool.bytesTotal,
+      } satisfies ToolInvocation
+    })
+    return matched ? next : invocations
+  }
   // tool_result: pair onto the matching tool_use (backend leaves name empty here).
   let matched = false
   const next = invocations.map((inv) => {
@@ -225,6 +244,41 @@ function appendChildThinking(
       ? { ...inv, childThinking: (inv.childThinking ?? '') + text }
       : inv,
   )
+}
+
+// On a neutral stop (agent_stopped), any tool still running was cancelled by the
+// interrupt: mark it failed so the card turns red instead of staying "running"
+// forever. The backend also synthesizes a failure tool_result for imports, but
+// this fallback covers non-import tools and any frame that raced the stop.
+function failRunningInvocations(invocations: ToolInvocation[]): ToolInvocation[] {
+  return invocations.map((inv) => {
+    const children = inv.children ? failRunningInvocations(inv.children) : inv.children
+    const next: ToolInvocation =
+      inv.status === 'running' ? { ...inv, status: 'error', isError: true } : inv
+    return children === inv.children ? next : { ...next, children }
+  })
+}
+
+// On a neutral stop, fail any running tool inside the assistant messages too. The
+// real rendered cards live in `assistantMessages[].toolInvocations` (the top-level
+// `state.toolInvocations` field is a legacy mirror with no consumer), so this is
+// what actually turns a stuck "running" card red. Also flips the message to done.
+function failRunningInAssistantMessages(
+  messages: AssistantMessageDraft[],
+  event: SessionStreamEvent,
+): AssistantMessageDraft[] {
+  const messageId = event.messageId
+  return messages.map((message) => {
+    const matches =
+      message.status === 'streaming' &&
+      (messageId ? message.id === messageId : message.runId === event.runId)
+    if (!matches) return message
+    return {
+      ...message,
+      status: 'done',
+      toolInvocations: failRunningInvocations(message.toolInvocations),
+    }
+  })
 }
 
 function assistantMessageId(event: SessionStreamEvent): string | null {
@@ -455,18 +509,22 @@ export function reduceSessionState(state: SessionState, event: SessionStreamEven
     case 'error': {
       if (event.runId !== base.currentRunId) return base
       const [nextRunId, ...remainingRunIds] = base.queuedRunIds
+      const assistantMessages = event.neutral
+        ? failRunningInAssistantMessages(base.assistantMessages, event)
+        : finishAssistantMessages(base.assistantMessages, event, 'error')
+      const toolInvocations = nextRunId
+        ? []
+        : event.neutral
+          ? failRunningInvocations(base.toolInvocations)
+          : base.toolInvocations
       return {
         ...base,
-        assistantMessages: finishAssistantMessages(
-          base.assistantMessages,
-          event,
-          event.neutral ? 'done' : 'error',
-        ),
+        assistantMessages,
         currentRunId: nextRunId ?? null,
         queuedRunIds: remainingRunIds,
         isRunning: nextRunId !== undefined,
         answer: nextRunId ? '' : base.answer,
-        toolInvocations: nextRunId ? [] : base.toolInvocations,
+        toolInvocations,
         error: event.neutral ? null : (event.code ?? 'error'),
       }
     }

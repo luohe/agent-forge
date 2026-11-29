@@ -150,6 +150,27 @@ class FakeRuntimeSession:
             )
         )
 
+    async def emit_tool_result(self, tool_use_id: str, *, is_error: bool = False, text: str = "ok") -> None:
+        await self._queue.put(
+            SdkToolEvent(
+                kind="tool_result",
+                tool_use_id=tool_use_id,
+                name="",
+                payload={"content": [{"type": "text", "text": text}], "is_error": is_error},
+                sdk_session_id="sdk-123",
+            )
+        )
+
+    async def emit_progress(self, tool_use_id: str, bytes_written: int, bytes_total: int | None = None) -> None:
+        await self._queue.put(
+            SdkToolEvent(
+                kind="tool_progress",
+                tool_use_id=tool_use_id,
+                payload={"bytes_written": bytes_written, "bytes_total": bytes_total},
+                sdk_session_id="sdk-123",
+            )
+        )
+
     async def emit_success_result(self, text: str = "", *, origin_kind: str | None = None) -> None:
         await self._queue.put(
             SdkResult(
@@ -1110,6 +1131,106 @@ def test_tool_event_becomes_agent_thought() -> None:
         thoughts = [e for e in events if e.event == "agent_thought"]
         assert len(thoughts) == 1
         assert thoughts[0].payload["tool_use_id"] == "tu-1"
+
+    asyncio.run(run())
+
+
+def test_stop_emits_failure_result_for_in_flight_import() -> None:
+    """A workspace import cancelled by Stop gets a synthesized failure tool_result
+    so its card turns red instead of staying "running" forever (T7)."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("go"))
+        await h.runtime.emit_tool("tu-import", name="clone")
+        await h.runtime.emit_progress("tu-import", 0, None)
+        await h.drain()  # let the reader track the in-flight import before Stop
+        await h.enqueue(stop())
+        await h.runtime.emit_aborted_result()
+
+        events = await h.collect()
+        results = [e for e in events if e.event == "agent_thought" and e.payload.get("kind") == "tool_result"]
+        assert len(results) == 1
+        assert results[0].payload["tool_use_id"] == "tu-import"
+        assert results[0].payload["payload"]["is_error"] is True
+
+    asyncio.run(run())
+
+
+def test_stop_does_not_lose_import_progress_added_while_result_write_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("go"))
+        await h.runtime.emit_tool("tu-old", name="clone")
+        await h.runtime.emit_progress("tu-old", 0, None)
+        await h.drain()
+
+        original_emit = h.actor._emit
+        result_write_started = asyncio.Event()
+        release_result_write = asyncio.Event()
+
+        async def gated_emit(event: SseEvent) -> None:
+            if (
+                event.event == "agent_thought"
+                and event.payload.get("kind") == "tool_result"
+                and event.payload.get("tool_use_id") == "tu-old"
+                and event.payload.get("payload", {}).get("is_error") is True
+            ):
+                result_write_started.set()
+                await release_result_write.wait()
+            await original_emit(event)
+
+        monkeypatch.setattr(h.actor, "_emit", gated_emit)
+        await h.enqueue(stop())
+        await asyncio.wait_for(result_write_started.wait(), timeout=1)
+        # With the old ordering this was projected and inserted into the import
+        # set, then clear() erased it without a terminal result after the gate.
+        await h.runtime.emit_progress("tu-late", 1, 10)
+        await h.drain()
+        release_result_write.set()
+        await h.runtime.emit_aborted_result()
+        events = await h.collect()
+
+        progress_ids = {
+            event.payload.get("tool_use_id")
+            for event in events
+            if event.event == "agent_thought" and event.payload.get("kind") == "tool_progress"
+        }
+        result_ids = {
+            event.payload.get("tool_use_id")
+            for event in events
+            if event.event == "agent_thought" and event.payload.get("kind") == "tool_result"
+        }
+        assert progress_ids <= result_ids
+        assert h.actor._in_flight_imports == set()
+
+    asyncio.run(run())
+
+
+def test_completed_import_is_not_marked_failed_on_stop() -> None:
+    """An import that already emitted tool_result before Stop is not re-failed."""
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.enqueue(user_msg("go"))
+        await h.runtime.emit_tool("tu-import", name="clone")
+        await h.runtime.emit_progress("tu-import", 11, 11)
+        await h.runtime.emit_tool_result("tu-import", text="repo\nfiles=1\nbytes=11")
+        await h.drain()
+        await h.enqueue(stop())
+        await h.runtime.emit_aborted_result()
+
+        events = await h.collect()
+        results = [e for e in events if e.event == "agent_thought" and e.payload.get("kind") == "tool_result"]
+        assert len(results) == 1
+        assert results[0].payload["payload"]["is_error"] is False
 
     asyncio.run(run())
 

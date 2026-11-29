@@ -209,6 +209,9 @@ class NodeToolCallPayloadValidator:
         session_id = body.get("session_id")
         if session_id is not None and (not isinstance(session_id, str) or not session_id):
             raise ValueError("invalid_tool_call_request")
+        conversation_key = body.get("conversation_key")
+        if conversation_key is not None and (not isinstance(conversation_key, str) or not conversation_key):
+            raise ValueError("invalid_tool_call_request")
         instance_id = body.get("instance_id")
         if instance_id is not None and not isinstance(instance_id, str):
             raise ValueError("invalid_tool_call_request")
@@ -218,6 +221,7 @@ class NodeToolCallPayloadValidator:
         sets = body.get("sets")
         if sets is not None and not isinstance(sets, list):
             raise ValueError("invalid_tool_call_request")
+        tool_use_id = body.get("tool_use_id")
 
         actor_type = body.get("actor_type")
         actor_id = body.get("actor_id")
@@ -242,9 +246,12 @@ class NodeToolCallPayloadValidator:
             "tool_parameters": tool_parameters,
             "sets": sets or [],
             "session_id": session_id,
+            "conversation_key": conversation_key,
             "actor": actor,
             "instance_id": instance_id,
             "generation": generation,
+            "runtime_role": runtime_role,
+            "tool_use_id": tool_use_id,
         }
 
 

@@ -234,6 +234,61 @@ describe('reduceSessionState', () => {
     ])
   })
 
+  it('tool_progress updates bytes without closing the card', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'clone', input: {} },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 2,
+        tool: { kind: 'tool_progress', toolUseId: 'tu-1', bytesWritten: 11, bytesTotal: 100 },
+      }),
+    )
+    expect(s.toolInvocations).toEqual([
+      {
+        toolUseId: 'tu-1',
+        name: 'clone',
+        args: {},
+        status: 'running',
+        bytesWritten: 11,
+        bytesTotal: 100,
+      },
+    ])
+  })
+
+  it('neutral stop marks a still-running tool as failed', () => {
+    let s = reduceSessionState(
+      createInitialSessionState(),
+      evt({ event: 'message_accepted', sequence: 0 }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({
+        event: 'agent_thought',
+        sequence: 1,
+        tool: { kind: 'tool_use', toolUseId: 'tu-1', name: 'Bash', input: {} },
+      }),
+    )
+    s = reduceSessionState(
+      s,
+      evt({ event: 'error', sequence: 2, runId: 'r1', code: 'agent_stopped', neutral: true }),
+    )
+    expect(s.toolInvocations).toEqual([
+      { toolUseId: 'tu-1', name: 'Bash', args: {}, status: 'error', isError: true },
+    ])
+  })
+
   it('pairs a tool_result back onto its tool_use by tool_use_id', () => {
     let s = reduceSessionState(
       createInitialSessionState(),

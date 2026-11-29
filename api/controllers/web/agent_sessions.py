@@ -31,8 +31,8 @@ from controllers.common.agent_session_wire import (
     AttachmentErrorResponse,
     AttachmentUploadResponse,
     SessionAcceptedResponse,
-    SessionResolveResponse,
     SessionCreatedResponse,
+    SessionResolveResponse,
     WebSessionStopResponse,
     agent_session_detail_to_wire,
     encode_session_event,
@@ -78,6 +78,7 @@ from core.agent_sdk.application.attachments.errors import (
     AttachmentUploadNotFound,
     AttachmentUploadNotReady,
 )
+from core.agent_sdk.application.session_management.errors import SessionManagementError
 from core.agent_sdk.application.session_runtime.contracts import (
     RuntimeInput,
     RuntimePrincipal,
@@ -98,7 +99,6 @@ from core.agent_sdk.application.session_runtime.errors import (
     RuntimeTargetNotFound,
     UnsupportedAttachment,
 )
-from core.agent_sdk.application.session_management.errors import SessionManagementError
 from core.agent_sdk.permission_modes import SessionPermissionMode
 from models import App, EndUser
 
@@ -386,6 +386,7 @@ class PublishedSessionMessagesApi(WebApiResource):
         runtime_input = RuntimeInput(
             client_message_id=str(payload.client_message_id),
             text=payload.text,
+            session_key=(request.headers.get("X-Session-Key") or "").strip() or None,
             upload_ids=payload.upload_ids,
         )
         ack = _translate_runtime_fault(

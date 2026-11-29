@@ -25,7 +25,7 @@ type SessionStreamEventName =
 type InteractionKind = 'tool_permission' | 'ask_question' | 'exit_plan'
 
 // Tool activity carried by `agent_thought` (backend contract: kind discriminates
-// call vs result; tool_use_id pairs them; tool_result has no name).
+// call vs result vs progress; tool_use_id pairs them; tool_result has no name).
 type SessionToolEvent =
   | {
       kind: 'tool_use'
@@ -39,6 +39,12 @@ type SessionToolEvent =
       resultContent?: unknown
       structuredResult?: unknown
       isError?: boolean
+    }
+  | {
+      kind: 'tool_progress'
+      toolUseId: string
+      bytesWritten?: number
+      bytesTotal?: number | null
     }
 
 export type SessionUserMessage = {
@@ -174,6 +180,14 @@ function extractTool(payload: Record<string, unknown>): SessionToolEvent | undef
       resultContent: inner.content,
       structuredResult: inner.structured_result,
       isError: typeof inner.is_error === 'boolean' ? inner.is_error : undefined,
+    }
+  }
+  if (kind === 'tool_progress') {
+    return {
+      kind: 'tool_progress',
+      toolUseId,
+      bytesWritten: typeof inner.bytes_written === 'number' ? inner.bytes_written : undefined,
+      bytesTotal: typeof inner.bytes_total === 'number' ? inner.bytes_total : null,
     }
   }
   return undefined

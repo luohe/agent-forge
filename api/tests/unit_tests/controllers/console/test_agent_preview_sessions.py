@@ -240,6 +240,31 @@ def test_message_payload_guards_run_before_facade(app: Flask, monkeypatch) -> No
     facade.send.assert_not_called()
 
 
+def test_preview_message_forwards_session_key_header(app: Flask, monkeypatch) -> None:
+    service = _service(monkeypatch)
+    service.send.return_value = CommandAck(
+        accepted=True,
+        session_id=SESSION_ID,
+        client_message_id=CLIENT_MESSAGE_ID,
+        run_id="run-a",
+    )
+
+    with app.test_request_context(
+        f"/agent/{AGENT_ID}/preview/sessions/{SESSION_ID}/messages",
+        method="POST",
+        json={"client_message_id": CLIENT_MESSAGE_ID, "text": "hi"},
+        headers={"X-Session-Key": "browser-key-a"},
+    ):
+        body, status = unwrap(PreviewSessionMessagesApi.post)(
+            PreviewSessionMessagesApi(), current_user=_user(), agent_id=AGENT_ID, session_id=SESSION_ID
+        )
+
+    assert status == 200
+    assert body["session_id"] == SESSION_ID
+    runtime_input = service.send.call_args.args[2]
+    assert runtime_input.session_key == "browser-key-a"
+
+
 def test_preview_message_rejects_legacy_files_payload(app: Flask, monkeypatch) -> None:
     from pydantic import ValidationError
 
@@ -384,8 +409,7 @@ def test_app_events_relay_raw_frames_verbatim_without_session(app: Flask, monkey
     # two-level byte passthrough: the Envelope is yielded verbatim (``type`` not
     # ``event``, original key order) and the ping comment is preserved.
     assert body == (
-        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n'
-        ": ping\n\n"
+        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n: ping\n\n'
     )
     # app-scoped: subscribe_app_events takes only the runtime request, never a
     # session_id — the stream survives session switches.

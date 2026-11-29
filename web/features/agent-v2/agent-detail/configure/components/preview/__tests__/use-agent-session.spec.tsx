@@ -147,6 +147,33 @@ describe('useAgentSession', () => {
     expect(result.current.canSend).toBe(true)
   })
 
+  it('keeps one local Dify session key per platform session', async () => {
+    const sent: SendMessageArgs[] = []
+    const { transport } = createFakeTransport({
+      sendMessage: vi.fn(async (args: SendMessageArgs) => {
+        sent.push(args)
+      }),
+    })
+    const { result, rerender } = renderHook(
+      ({ sessionId }) => useAgentSession({ sessionId, transport }),
+      { initialProps: { sessionId: 's' } },
+    )
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    expect(sent[0]?.sessionKey).toMatch(UUID_V4_PATTERN)
+    expect(sent[1]?.sessionKey).toBe(sent[0]?.sessionKey)
+
+    rerender({ sessionId: 'other-session' })
+    await act(async () => {
+      await result.current.sendMessage({ text: 'third', attachments: [], uploadIds: [] })
+    })
+    expect(sent[2]?.sessionKey).toMatch(UUID_V4_PATTERN)
+    expect(sent[2]?.sessionKey).not.toBe(sent[0]?.sessionKey)
+  })
+
   it('shows a thinking-only fragment before any answer text arrives', async () => {
     const { transport, captured } = createFakeTransport()
     const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
@@ -194,6 +221,8 @@ describe('useAgentSession', () => {
         )
         const body = JSON.parse(String(messageRequest?.[2]?.body)) as { client_message_id: string }
         expect(body.client_message_id).toMatch(UUID_V4_PATTERN)
+        const headers = messageRequest?.[2]?.headers as Record<string, string>
+        expect(headers['X-Session-Key']).toMatch(UUID_V4_PATTERN)
       } finally {
         if (descriptor) Object.defineProperty(globalThis.crypto, 'randomUUID', descriptor)
         else Reflect.deleteProperty(globalThis.crypto, 'randomUUID')
@@ -381,6 +410,74 @@ describe('useAgentSession', () => {
       clientMessageId,
       status: 'done',
     })
+  })
+
+  it('reconciles an accepted user message with its SDK UUID after a model failure', async () => {
+    let detail = sessionDetail([
+      { id: 'old-user', role: 'user', content: 'same text' },
+      { id: 'old-assistant', role: 'assistant', content: 'old answer' },
+    ])
+    const getSession = vi.fn(async () => detail)
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.messages).toHaveLength(2))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'same text', attachments: [], uploadIds: [] })
+    })
+    const clientMessageId = result.current.messages.at(-1)!.clientMessageId!
+    act(() => {
+      captured.onEvent(
+        evt({ event: 'message_accepted', sequence: 1, runId: 'failed-run', clientMessageId }),
+      )
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'failed-run', code: 'model_provider_failure' }),
+      )
+    })
+    detail = sessionDetail([
+      { id: 'old-user', role: 'user', content: 'same text' },
+      { id: 'old-assistant', role: 'assistant', content: 'old answer' },
+      { id: 'sdk-user-after-error', role: 'user', content: 'same text' },
+    ])
+
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+
+    expect(
+      result.current.messages.filter((message) => message.content === 'same text'),
+    ).toHaveLength(2)
+    expect(result.current.messages.at(-1)).toMatchObject({
+      id: 'sdk-user-after-error',
+      role: 'user',
+      status: 'done',
+    })
+  })
+
+  it('keeps a POST-rejected local message distinct from identical server history', async () => {
+    const detail = sessionDetail([{ id: 'old-user', role: 'user', content: 'same text' }])
+    const { transport } = createFakeTransport({
+      getSession: vi.fn(async () => detail),
+      sendMessage: vi.fn(async () => {
+        throw new SendMessageError('request_failed', 500)
+      }),
+    })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+    await act(async () => {
+      expect(
+        await result.current.sendMessage({ text: 'same text', attachments: [], uploadIds: [] }),
+      ).toBe(false)
+    })
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+
+    expect(result.current.messages).toMatchObject([
+      { id: 'old-user', role: 'user', content: 'same text', status: 'done' },
+      { role: 'user', content: 'same text', status: 'error' },
+    ])
   })
 
   it('reconnects the events channel after an onError (cold-start 409 must not kill it)', async () => {
@@ -799,7 +896,13 @@ describe('useAgentSession', () => {
         }),
       )
       captured.onEvent(
-        evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'msg1', answer: 'first answer' }),
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'msg1',
+          answer: 'first answer',
+        }),
       )
     })
 
@@ -822,7 +925,13 @@ describe('useAgentSession', () => {
       // The owning turn keeps streaming under a NEW message id before the
       // backend reports the absorb: the optimistic tail append gets leapfrogged.
       captured.onEvent(
-        evt({ event: 'message', sequence: 3, runId: 'r1', messageId: 'msg2', answer: 'second answer' }),
+        evt({
+          event: 'message',
+          sequence: 3,
+          runId: 'r1',
+          messageId: 'msg2',
+          answer: 'second answer',
+        }),
       )
       captured.onEvent(
         evt({
@@ -870,7 +979,13 @@ describe('useAgentSession', () => {
         }),
       )
       captured.onEvent(
-        evt({ event: 'message', sequence: 1, runId: 'r1', messageId: 'msg1', answer: 'first answer' }),
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'r1',
+          messageId: 'msg1',
+          answer: 'first answer',
+        }),
       )
     })
 
@@ -900,7 +1015,13 @@ describe('useAgentSession', () => {
         }),
       )
       captured.onEvent(
-        evt({ event: 'message', sequence: 4, runId: 'r1', messageId: 'msg2', answer: 'second answer' }),
+        evt({
+          event: 'message',
+          sequence: 4,
+          runId: 'r1',
+          messageId: 'msg2',
+          answer: 'second answer',
+        }),
       )
     })
 
@@ -1404,7 +1525,12 @@ describe('useAgentSession', () => {
       messages: [
         { id: 'm1', role: 'user', content: 'first' },
         { id: 'm2', role: 'assistant', content: 'answer one' },
-        { id: 'm3', role: 'user', content: '[Request interrupted by user for tool use]', synthetic: true },
+        {
+          id: 'm3',
+          role: 'user',
+          content: '[Request interrupted by user for tool use]',
+          synthetic: true,
+        },
         { id: 'm4', role: 'user', content: 'second' },
         { id: 'm5', role: 'assistant', content: 'answer two' },
       ],

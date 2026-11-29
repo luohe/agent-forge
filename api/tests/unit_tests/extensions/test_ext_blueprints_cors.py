@@ -47,3 +47,18 @@ def test_if_match_header_is_allowed_in_preflight() -> None:
 
     allow_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
     assert "if-match" in allow_headers
+
+
+def test_session_key_header_is_allowed_in_preflight() -> None:
+    client = _make_app().test_client()
+    response = client.options(
+        "/_probe",
+        headers={
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type,X-Session-Key",
+        },
+    )
+
+    allow_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
+    assert "x-session-key" in allow_headers

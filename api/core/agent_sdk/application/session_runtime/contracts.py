@@ -68,6 +68,9 @@ class RuntimeInput(BaseModel):
 
     client_message_id: str
     text: str = ""
+    # Optional caller-owned identity for stateful Dify tool executors. It is
+    # deliberately separate from the platform/Claude session id.
+    session_key: str | None = None
     upload_ids: list[str] = Field(default_factory=list)
     attachments: list[AttachmentRef] = Field(default_factory=list, exclude=True)
     metadata: dict[str, Any] = Field(default_factory=dict, exclude=True)

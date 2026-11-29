@@ -91,6 +91,11 @@ def test_dify_config(monkeypatch: pytest.MonkeyPatch):
     assert config.API_COMPRESSION_ENABLED is False
     assert config.SENTRY_TRACES_SAMPLE_RATE == 1.0
     assert config.AGENT_WORKSPACE_FILE_MAX_BYTES == 15 * 1024 * 1024
+    assert config.AGENT_WORKSPACE_IMPORT_MAX_ARCHIVE_BYTES == 200 * 1024 * 1024
+    assert config.AGENT_WORKSPACE_IMPORT_MAX_EXTRACTED_BYTES == 500 * 1024 * 1024
+    assert config.AGENT_WORKSPACE_IMPORT_MAX_FILES == 20_000
+    assert config.AGENT_WORKSPACE_IMPORT_IDLE_SECONDS == 60
+    assert config.AGENT_NODE_DISK_MIN_FREE_GB == 5.0
 
     # values from pyproject.toml
     assert Version(config.project.version) >= Version("1.0.0")

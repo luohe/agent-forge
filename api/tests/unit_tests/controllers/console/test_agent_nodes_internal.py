@@ -203,6 +203,11 @@ def _assert_platform_config_shape(config) -> None:
         "ssrf_proxy_http_url",
         "ssrf_proxy_https_url",
         "workspace_file_max_bytes",
+        "workspace_import_max_archive_bytes",
+        "workspace_import_max_extracted_bytes",
+        "workspace_import_max_files",
+        "workspace_import_idle_seconds",
+        "disk_min_free_gb",
         "app_default_layer_size",
         "workspace_backup_enabled",
         "workspace_backup_interval_seconds",
@@ -441,6 +446,7 @@ _TOOL_CALL_PAYLOAD = {
         {**_TOOL_CALL_PAYLOAD, "generation": -1},
         {**_TOOL_CALL_PAYLOAD, "generation": "seven"},
         {**_TOOL_CALL_PAYLOAD, "session_id": 42},
+        {**_TOOL_CALL_PAYLOAD, "conversation_key": 42},
         {**_TOOL_CALL_PAYLOAD, "actor_type": "ghost"},
         {**_TOOL_CALL_PAYLOAD, "actor_type": "account", "actor_id": None},
         {**_TOOL_CALL_PAYLOAD, "sets": "not-a-list"},
@@ -496,10 +502,26 @@ def test_tool_calls_returns_result_and_passes_parsed_kwargs(app: Flask, tool_cal
         "tool_parameters": {"q": "hi"},
         "sets": [],
         "session_id": "s1",
+        "conversation_key": None,
         "actor": ("account", "user-1"),
         "instance_id": "inst-1",
         "generation": 3,
+        "runtime_role": "preview",
+        "tool_use_id": None,
     }
+
+
+@pytest.mark.usefixtures("_token")
+def test_tool_calls_forwards_conversation_key_separately_from_session_id(app: Flask, tool_call_service: Mock) -> None:
+    tool_call_service.return_value = {"content": []}
+    api = AgentNodeToolCallApi()
+    payload = {**_TOOL_CALL_PAYLOAD, "conversation_key": "browser-key-a"}
+    with _tool_call_request(app, payload, headers=_auth_headers()):
+        _, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert tool_call_service.call_args.kwargs["session_id"] == "s1"
+    assert tool_call_service.call_args.kwargs["conversation_key"] == "browser-key-a"
 
 
 @pytest.mark.usefixtures("_token")
@@ -512,6 +534,22 @@ def test_tool_calls_defaults_actor_to_none_when_absent(app: Flask, tool_call_ser
 
     assert status == 200
     assert tool_call_service.call_args.kwargs["actor"] is None
+
+
+@pytest.mark.usefixtures("_token")
+@pytest.mark.parametrize("tool_use_id", ["", "toolu_01", "x" * 256, "bad\x00id", 1])
+def test_tool_calls_forwards_tool_use_id_without_rejecting_the_call(
+    app: Flask, tool_call_service: Mock, tool_use_id
+) -> None:
+    tool_call_service.return_value = {"content": [{"type": "text", "text": "done"}]}
+    payload = {**_TOOL_CALL_PAYLOAD, "tool_use_id": tool_use_id}
+    api = AgentNodeToolCallApi()
+    with _tool_call_request(app, payload, headers=_auth_headers()):
+        body, status = unwrap(api.post)(api)
+
+    assert status == 200
+    assert body == {"content": [{"type": "text", "text": "done"}]}
+    assert tool_call_service.call_args.kwargs["tool_use_id"] == tool_use_id
 
 
 # ─────────────── Phase 3.2: embedding-warmup endpoint ───────────────

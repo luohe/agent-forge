@@ -26,6 +26,8 @@ export const PREVIEW_THINKING_TOOL_NAME = '__preview_thinking__'
 type PreviewToolArtifact = {
   previewStatus: ToolInvocation['status']
   structuredResult?: unknown
+  bytesWritten?: number
+  bytesTotal?: number | null
 }
 
 // A tool invocation becomes assistant-ui's native `tool-call` part. toolCallId
@@ -70,6 +72,10 @@ function toToolCallPart(inv: ToolInvocation): MessagePart {
     artifact: {
       previewStatus: inv.status,
       ...(inv.structuredResult !== undefined ? { structuredResult: inv.structuredResult } : {}),
+      ...(inv.bytesWritten !== undefined ? { bytesWritten: inv.bytesWritten } : {}),
+      ...(inv.bytesTotal !== undefined && inv.bytesTotal !== null
+        ? { bytesTotal: inv.bytesTotal }
+        : {}),
     } satisfies PreviewToolArtifact,
     ...(result !== undefined ? { result } : {}),
     ...(inv.isError !== undefined ? { isError: inv.isError } : {}),

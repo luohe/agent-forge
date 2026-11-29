@@ -26,8 +26,8 @@ runtime — never persisted here.
 from __future__ import annotations
 
 import asyncio
-import os
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -150,8 +150,9 @@ def build_node_app(
 
     progress_redis = redis.from_url(_redis_url(dify_config))
     # wipe 状态读写共享 aioredis 通道（为节点异步 wipe + 控制面:bound 节点查/停前状态）。
-    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     import redis.asyncio as aioredis
+
+    from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
 
     wipe_redis_state = RedisRuntimeState(aioredis.from_url(_redis_url(dify_config)))
     backup_service = WorkspaceBackupService(
@@ -185,14 +186,14 @@ def build_node_app(
     from core.agent_sdk.adapters.console_tool_call import ConsoleToolCallClient
     from core.agent_sdk.adapters.redis_attachment_upload_store import RedisAttachmentUploadStore
 
-    def _apply_self_config(bound: bool, logical_id: str | None, ss: str | None, pc: dict[str, Any] | None) -> str | None:
+    def _apply_self_config(
+        bound: bool, logical_id: str | None, ss: str | None, pc: dict[str, Any] | None
+    ) -> str | None:
         # A 方案下发: 节点收到控制面推来的完整快照, 原子 fold 进 holder。
         # 身份切换(绑定/解绑)时返回旧 effective_node_id, 由 HTTP 层触发立即收敛
         # (删旧身份 stale keys + 立刻写新身份心跳), 否则返回 None。
         old_node_id = self_config.effective_node_id
-        switched = self_config.apply_pull(
-            bound=bound, logical_node_id=logical_id, service_state=ss, platform_config=pc
-        )
+        switched = self_config.apply_pull(bound=bound, logical_node_id=logical_id, service_state=ss, platform_config=pc)
         return old_node_id if switched else None
 
     app = create_node_app(
@@ -216,6 +217,7 @@ def build_node_app(
             control_plane_url=dify_config.AGENT_NODE_CONTROL_PLANE_URL,
             control_token=control_token,
         ),
+        platform_config_provider=lambda: self_config.platform_config,
         workspace_backup_service=backup_service,
         service_state=lambda: self_config.service_state,
         self_config_applier=_apply_self_config,

@@ -9,7 +9,8 @@ import os
 import re
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from typing import Any, Protocol, cast
@@ -47,6 +48,11 @@ from core.agent_sdk.application.workspace.errors import (
 )
 from core.agent_sdk.node.container_manager import RuntimeIdentityConflictError
 from core.agent_sdk.node.runner_proxy import RunnerEventStream, RunnerNotReachableError, RunnerStartingError
+from core.agent_sdk.node.workspace.url_import import (
+    limits_from_platform_config,
+    proxy_url_from_platform_config,
+    run_workspace_import,
+)
 from core.agent_sdk.node.workspace_backup.oss import SnapshotNotFoundError
 from core.agent_sdk.node.workspace_backup.restore import InvalidSnapshotKeyError, RestoreIOError
 from core.agent_sdk.node.workspace_backup.scheduler import (
@@ -87,6 +93,8 @@ _ACTOR_TYPES = frozenset({"account", "end_user", "service_end_user"})
 _ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
 _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 _TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
+_WORKSPACE_IMPORT_KEY = web.AppKey("workspace_import_runner", Callable)
+_WORKSPACE_IMPORT_WORKERS = 2
 _WORKSPACE_BACKUP_SERVICE_KEY = web.AppKey("workspace_backup_service", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
 # CR F3: static transport ceiling. The dynamic workspace limit lives in per-request
@@ -700,6 +708,7 @@ async def _messages(request: web.Request) -> web.Response:
     runner_body = {
         "client_message_id": client_message_id,
         "text": body.get("text", ""),
+        "session_key": body.get("session_key"),
         "attachments": attachments,
         "claim_id": claim.claim_id if claim else None,
     }
@@ -853,7 +862,7 @@ def _session_actor(app: web.Application, key: RuntimeInstanceKey, session_id: st
     return store.get((key.app_id, key.role.value, session_id))
 
 
-async def _tool_call(request: web.Request) -> web.Response:
+async def _tool_call(request: web.Request) -> web.StreamResponse:
     """Relay one container tool call to the console (agent-node-db-decouple Phase 3.2).
 
     The Node keeps no DB credentials: tenant re-derivation, ``ToolManager``
@@ -893,8 +902,10 @@ async def _tool_call(request: web.Request) -> web.Response:
         "tool_parameters": tool_parameters,
         "sets": body.get("sets"),
         "session_id": session_id,
+        "conversation_key": body.get("conversation_key"),
         "instance_id": body.get("instance_id"),
         "generation": body.get("generation"),
+        "tool_use_id": body.get("tool_use_id"),
     }
     if actor is not None:
         payload["actor_type"], payload["actor_id"] = actor
@@ -906,11 +917,64 @@ async def _tool_call(request: web.Request) -> web.Response:
         return web.json_response(
             {"content": [{"type": "text", "text": f"tool execution failed: {error}"}], "is_error": True}
         )
+    if status == 200 and body.get("tool_use_id") and isinstance(relayed, dict) and "workspace_download" in relayed:
+        return await _workspace_download_response(request, key, body, relayed, tool_parameters)
     if status == 200:
         return web.json_response(relayed)
     error = relayed.get("error")
     code = error.get("type") if isinstance(error, dict) else None
     return web.json_response({"code": code or "tool_call_failed"}, status=status)
+
+
+async def _workspace_download_response(
+    request: web.Request,
+    key: RuntimeInstanceKey,
+    body: dict[str, Any],
+    relayed: dict[str, Any],
+    tool_parameters: dict[str, Any],
+) -> web.StreamResponse:
+    """Stream workspace download progress and exactly one terminal tool result."""
+    # Fence the runtime before prepare(): once an NDJSON 200 is committed, a
+    # stale-instance 409 can no longer replace it and would be swallowed into an
+    # in-band import failure instead of reaching the control plane unchanged.
+    data_path = await _runtime_data_path(request, key, body=body)
+    progress: AsyncIterator[dict[str, Any]] | None = None
+    response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
+    await response.prepare(request)
+    try:
+        download = relayed["workspace_download"]
+        parameters = download if isinstance(download, dict) else tool_parameters
+        progress = cast(Callable[..., Any], request.app[_WORKSPACE_IMPORT_KEY])(
+            data_path=data_path,
+            tool_use_id=body["tool_use_id"],
+            parameters=parameters,
+            app_id=key.app_id,
+            runtime_role=key.role.value,
+            serving=request.app[_SERVICE_STATE_KEY]() == "serving",
+        )
+        async for frame in progress:
+            if not isinstance(frame, dict) or frame.get("type") not in {"progress", "result"}:
+                continue
+            await response.write(json.dumps(frame).encode() + b"\n")
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        logger.info("workspace import failed: %s", error, exc_info=True)
+        result = {
+            "type": "result",
+            "content": [{"type": "text", "text": "导入未完成"}],
+            "is_error": True,
+        }
+        try:
+            await response.write(json.dumps(result).encode() + b"\n")
+        except Exception:
+            logger.debug("Workspace import result write failed after client disconnect", exc_info=True)
+    finally:
+        if progress is not None:
+            aclose = getattr(progress, "aclose", None)
+            if aclose is not None:
+                await aclose()
+    return response
 
 
 async def _run_end_title(request: web.Request, session_id: str) -> str | None:
@@ -1998,6 +2062,8 @@ def create_node_app(
     control_token: str,
     runner_tokens: object,
     tool_caller: _ToolCallerLike | None = None,
+    workspace_import_runner: Callable[..., Any] | None = None,
+    platform_config_provider: Callable[[], dict[str, Any]] | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
     self_config_applier: Callable[[bool, str | None, str | None, dict | None], str | None] | None = None,
@@ -2048,6 +2114,40 @@ def create_node_app(
     app[_SESSION_EVENT_RELAYS_KEY] = {}
     if tool_caller is not None:
         app[_TOOL_CALLER_KEY] = tool_caller
+
+    # Bound only long archive commits. Short download writes use asyncio's
+    # default pool, allowing queued imports to keep emitting NDJSON progress.
+    workspace_import_commit_executor = (
+        None
+        if workspace_import_runner is not None
+        else ThreadPoolExecutor(max_workers=_WORKSPACE_IMPORT_WORKERS, thread_name_prefix="workspace-import")
+    )
+
+    def default_workspace_import(*, data_path, tool_use_id, parameters, app_id, runtime_role, serving):
+        config = platform_config_provider() if platform_config_provider is not None else {}
+        return run_workspace_import(
+            data_path=Path(data_path),
+            tool_use_id=tool_use_id,
+            url=parameters.get("url"),
+            dest=parameters.get("dest"),
+            unpack=parameters.get("unpack", "none"),
+            proxy_url=proxy_url_from_platform_config(config),
+            limits=limits_from_platform_config(config),
+            app_id=app_id,
+            runtime_role=runtime_role,
+            serving=serving,
+            commit_executor=workspace_import_commit_executor,
+        )
+
+    app[_WORKSPACE_IMPORT_KEY] = workspace_import_runner or default_workspace_import
+    if workspace_import_commit_executor is not None:
+
+        async def close_workspace_import_commit_executor(_app: web.Application) -> None:
+            # aiohttp has already drained request handlers at on_cleanup. Shutdown
+            # itself waits for worker threads, so keep that wait off the loop too.
+            await asyncio.to_thread(workspace_import_commit_executor.shutdown, wait=True)
+
+        app.on_cleanup.append(close_workspace_import_commit_executor)
     if workspace_backup_service is not None:
         app[_WORKSPACE_BACKUP_SERVICE_KEY] = workspace_backup_service
 

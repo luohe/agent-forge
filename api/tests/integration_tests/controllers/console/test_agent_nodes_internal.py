@@ -99,9 +99,7 @@ def _create_logical_node(client: FlaskClient, headers: dict[str, str], node_id: 
     return res.get_json()
 
 
-def _bind_node(
-    client: FlaskClient, headers: dict[str, str], node_id: str, *, physical_node_id: str, internal_url: str
-):
+def _bind_node(client: FlaskClient, headers: dict[str, str], node_id: str, *, physical_node_id: str, internal_url: str):
     return client.post(
         f"{_MGMT_BASE}/{node_id}/bind",
         json={"physical_node_id": physical_node_id, "internal_url": internal_url},
@@ -113,9 +111,7 @@ def _count_nodes_by_physical(flask_app, physical_node_id: str) -> int:
     with flask_app.app_context():
         with Session(bind=db.engine) as session:
             return int(
-                session.scalar(
-                    select(func.count()).select_from(Node).where(Node.physical_node_id == physical_node_id)
-                )
+                session.scalar(select(func.count()).select_from(Node).where(Node.physical_node_id == physical_node_id))
                 or 0
             )
 
@@ -223,7 +219,12 @@ class TestInternalRegister:
         )
 
         assert res.status_code == 200, res.get_data(as_text=True)
-        assert res.get_json() == {"bound": False, "logical_node_id": None, "service_state": None, "platform_config": None}
+        assert res.get_json() == {
+            "bound": False,
+            "logical_node_id": None,
+            "service_state": None,
+            "platform_config": None,
+        }
         # Registration reversal (AC-1): an unbound physical never gets a nodes row.
         assert _count_nodes_by_physical(flask_app, physical_id) == 0
 
@@ -275,7 +276,24 @@ class TestInternalRegister:
             "ssrf_proxy_http_url",
             "ssrf_proxy_https_url",
             "workspace_file_max_bytes",
+            "workspace_import_max_archive_bytes",
+            "workspace_import_max_extracted_bytes",
+            "workspace_import_max_files",
+            "workspace_import_idle_seconds",
+            "disk_min_free_gb",
             "app_default_layer_size",
+            "workspace_backup_enabled",
+            "workspace_backup_interval_seconds",
+            "workspace_backup_retain_count",
+            "workspace_backup_retention_days",
+            "workspace_backup_max_bytes",
+            "storage_type",
+            "oss_bucket_name",
+            "oss_access_key",
+            "oss_secret_key",
+            "oss_region",
+            "oss_endpoint",
+            "oss_path",
         }
 
         # The logical row's physical attachment is refreshed (FR-2 register semantics).
@@ -328,4 +346,3 @@ class TestInternalRegister:
         )
         assert res.status_code == 401
         assert res.get_json() == {"type": "error", "error": {"type": "unauthorized", "message": "unauthorized"}}
-

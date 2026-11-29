@@ -31,7 +31,9 @@ from claude_agent_sdk import (
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
+    create_sdk_mcp_server,
 )
+from claude_agent_sdk._internal.sdk_mcp_bridge import SdkMcpBridge
 
 from core.agent_sdk.adapters import claude_agent_sdk_runtime as car
 from core.agent_sdk.adapters.claude_agent_sdk_runtime import (
@@ -50,6 +52,18 @@ from core.agent_sdk.application.runner.sdk_runtime_port import (
 )
 
 # --- SDK object builders (real dataclasses) ---------------------------------
+
+
+def test_progress_relay_is_bounded_and_keeps_freshest_ticks() -> None:
+    relay = car._ProgressRelay()
+    for written in range(100):
+        relay.emit("tool-1", written, 100)
+    assert relay.queue.qsize() == 64
+    events = []
+    while not relay.queue.empty():
+        events.append(relay.queue.get_nowait())
+    assert events[0].payload["bytes_written"] == 36
+    assert events[-1].payload["bytes_written"] == 99
 
 
 def _partial_text(text: str, *, uuid: str = "se-1", session_id: str = "sdk-1") -> StreamEvent:
@@ -264,7 +278,7 @@ def test_build_options_registers_dify_tools_with_single_mcp_prefix() -> None:
     # tool under ``mcp__dify_tools__<bare-name>`` itself, so the @tool name must
     # stay bare. Over-prefixing produced ``mcp__dify_tools__mcp__dify_tools__<name>``
     # which no allow entry (single prefix) could match, blocking invocation.
-    async def _invoker(_desc: dict, _args: dict) -> dict:
+    async def _invoker(_desc: dict, _args: dict, **_kwargs: object) -> dict:
         return {"content": [{"type": "text", "text": "ok"}]}
 
     o = build_options(
@@ -284,6 +298,116 @@ def test_build_options_registers_dify_tools_with_single_mcp_prefix() -> None:
     assert registered_names == ["parse"]
     assert "mcp__dify_tools__parse" in o.allowed_tools
     assert "mcp__dify_tools__mcp__dify_tools__parse" not in o.allowed_tools
+
+
+def test_dify_tool_resolves_conversation_key_without_replacing_actor_session_id() -> None:
+    async def run() -> None:
+        seen: list[tuple[str | None, str | None]] = []
+        identity = car._DifySessionIdentity("platform-session")
+
+        async def invoker(
+            _desc: dict,
+            _args: dict,
+            session_id: str | None = None,
+            *,
+            conversation_key: str | None = None,
+            **_kwargs: object,
+        ) -> dict:
+            seen.append((session_id, conversation_key))
+            return {"content": [{"type": "text", "text": "ok"}]}
+
+        tools = car._build_dify_sdk_tools(
+            [{"name": "parse", "description": "parse", "json_schema": {}}],
+            invoker,
+            session_id="platform-session",
+            conversation_key_provider=identity.current,
+        )
+        await tools[0].handler({})
+        identity.update("browser-key-a")
+        await tools[0].handler({})
+        identity.update(None)
+        await tools[0].handler({})
+
+        assert seen == [
+            ("platform-session", "platform-session"),
+            ("platform-session", "browser-key-a"),
+            ("platform-session", "platform-session"),
+        ]
+
+    asyncio.run(run())
+
+
+def test_dify_tool_reads_tool_use_id_from_each_mcp_request() -> None:
+    asyncio.run(_assert_dify_tool_reads_tool_use_id_from_each_mcp_request())
+
+
+async def _assert_dify_tool_reads_tool_use_id_from_each_mcp_request() -> None:
+    received: list[str | None] = []
+    both_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _invoker(_desc: dict, _args: dict, *, tool_use_id: str | None = None, **_kwargs: object) -> dict:
+        received.append(tool_use_id)
+        if len(received) == 2:
+            both_started.set()
+        await release.wait()
+        return {"content": [{"type": "text", "text": "ok"}]}
+
+    config = create_sdk_mcp_server("dify_tools")
+    server = config["instance"]
+    tools = car._build_dify_sdk_tools(
+        [{"name": "parse", "description": "parse", "input_schema": {"type": "object", "properties": {}}}],
+        _invoker,
+        request_context=lambda: server.request_context,
+    )
+    # create_sdk_mcp_server registers all tools through one dispatcher; install
+    # that dispatcher on the same Server whose request_context handlers read.
+    registered = create_sdk_mcp_server("dify_tools", tools=tools)["instance"]
+    server.request_handlers = registered.request_handlers
+    bridge = SdkMcpBridge("dify_tools", server)
+    try:
+        initialized = await bridge.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            }
+        )
+        assert "result" in initialized
+        await bridge.handle({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+
+        def call(request_id: int, tool_use_id: str) -> dict:
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {
+                    "name": "parse",
+                    "arguments": {},
+                    "_meta": {"claudecode/toolUseId": tool_use_id},
+                },
+            }
+
+        first = asyncio.create_task(bridge.handle(call(2, "toolu-first")))
+        second = asyncio.create_task(bridge.handle(call(3, "toolu-second")))
+        try:
+            await asyncio.wait_for(both_started.wait(), timeout=2)
+        except TimeoutError:
+            release.set()
+            responses = await asyncio.gather(first, second)
+            raise AssertionError(f"invocations={received!r}, responses={responses!r}")
+        release.set()
+        responses = await asyncio.gather(first, second)
+        assert all("error" not in response for response in responses)
+        assert sorted(received) == ["toolu-first", "toolu-second"]
+    finally:
+        release.set()
+        await bridge.aclose()
 
 
 def test_build_options_injects_always_on_tools_for_any_whitelist() -> None:
@@ -822,6 +946,25 @@ def test_open_connects_and_send_queries() -> None:
 
         await session.disconnect()
         assert fake.disconnect_calls == 1
+
+    asyncio.run(run())
+
+
+def test_send_updates_dify_identity_without_changing_claude_session_id() -> None:
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        options = build_options(RuntimeLaunchRequest(session_id="platform-session"))
+        session, _knowledge = await runtime.open("platform-session", options)
+        identity = options._agentforge_dify_session_identity
+
+        await session.send(RuntimeUserInput(client_message_id="message-1", text="first", session_key="browser-key-a"))
+        assert identity.current() == "browser-key-a"
+        await session.send(RuntimeUserInput(client_message_id="message-2", text="second"))
+        assert identity.current() == "platform-session"
+        assert options.session_id == "platform-session"
+        assert options.resume is None
+        await session.disconnect()
 
     asyncio.run(run())
 

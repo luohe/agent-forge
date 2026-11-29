@@ -245,17 +245,71 @@ function replaceWithAuthoritativeHistory(
   authoritative: PreviewChatMessage[],
   preserveLocalOnly: boolean,
   onReplaced: (message: PreviewChatMessage) => void,
+  acceptedClientMessageIds: ReadonlySet<string>,
 ): PreviewChatMessage[] {
   if (!preserveLocalOnly) {
     for (const message of items) onReplaced(message)
     return authoritative
   }
-  const authoritativeIds = new Set(authoritative.map((message) => message.id))
-  const localOnly = items.filter((message) => {
-    const replaced = authoritativeIds.has(message.id)
-    if (replaced) onReplaced(message)
-    return !replaced
-  })
+  const authoritativeIndexById = new Map(authoritative.map((message, index) => [message.id, index]))
+  const matchedAuthoritativeIds = new Set<string>()
+  const unresolved: number[] = []
+  for (const [index, message] of items.entries()) {
+    if (authoritativeIndexById.has(message.id)) {
+      matchedAuthoritativeIds.add(message.id)
+      onReplaced(message)
+    } else {
+      unresolved.push(index)
+    }
+  }
+
+  const localOnly: PreviewChatMessage[] = []
+  for (const index of unresolved) {
+    const message = items[index]!
+    const clientMessageId = message.clientMessageId
+    let matched = false
+    if (
+      message.role === 'user' &&
+      clientMessageId &&
+      acceptedClientMessageIds.has(clientMessageId)
+    ) {
+      // A failed model run has no message_committed event, so its optimistic row
+      // still carries client_message_id while history carries the SDK UUID. Match
+      // only accepted turns, inside the surrounding known history anchors. The
+      // one-to-one matching keeps intentionally repeated prompts distinct and a
+      // POST-rejected local error can never be consumed by an older server row.
+      let start = 0
+      let end = authoritative.length
+      for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+        const anchor = authoritativeIndexById.get(items[cursor]!.id)
+        if (anchor !== undefined) {
+          start = anchor + 1
+          break
+        }
+      }
+      for (let cursor = index + 1; cursor < items.length; cursor += 1) {
+        const anchor = authoritativeIndexById.get(items[cursor]!.id)
+        if (anchor !== undefined) {
+          end = anchor
+          break
+        }
+      }
+      const candidate = authoritative
+        .slice(start, end)
+        .find(
+          (item) =>
+            item.role === 'user' &&
+            item.content === message.content &&
+            !matchedAuthoritativeIds.has(item.id),
+        )
+      if (candidate) {
+        matchedAuthoritativeIds.add(candidate.id)
+        onReplaced(message)
+        matched = true
+      }
+    }
+    if (!matched) localOnly.push(message)
+  }
   return [...authoritative, ...localOnly]
 }
 
@@ -318,6 +372,16 @@ export function useAgentSession({
   runStateRef.current = runState
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
+  // A browser-local key per platform session isolates stateful Dify tool
+  // executors across tabs without changing Claude's own session identity.
+  const sessionKeysRef = useRef(new Map<string, string>())
+  const sessionKeyFor = useCallback((id: string): string => {
+    const existing = sessionKeysRef.current.get(id)
+    if (existing) return existing
+    const created = newId()
+    sessionKeysRef.current.set(id, created)
+    return created
+  }, [])
   // True once the user has driven local activity (sent a message) for the
   // current session, so a late history fetch never clobbers optimistic state.
   const hasLocalActivityRef = useRef(false)
@@ -333,6 +397,10 @@ export function useAgentSession({
   // message_accepted is the ordering anchor between the optimistic user message
   // and Assistant fragments that may arrive only after another user turn is queued.
   const runClientMessageIdsRef = useRef(new Map<string, string>())
+  // Only server-accepted optimistic rows may be reconciled by content/history
+  // anchors. A POST-rejected row must stay visible even when an older server
+  // message has the same text.
+  const acceptedClientMessageIdsRef = useRef(new Set<string>())
   // The history row that was last when each optimistic message was sent
   // (clientMessageId → row id, null when the list was empty). An absorbed
   // mid-turn prompt is the transcript projection's child of exactly that row,
@@ -436,10 +504,7 @@ export function useAgentSession({
           // spot; the rest of the owning turn's output belongs BELOW it (the
           // transcript projection orders the absorbed user row the same way),
           // so never insert between the anchor row and such a bubble.
-          while (
-            insertionIndex < merged.length &&
-            merged[insertionIndex]?.absorbedMidTurn === true
-          )
+          while (insertionIndex < merged.length && merged[insertionIndex]?.absorbedMidTurn === true)
             insertionIndex += 1
           merged.splice(insertionIndex, 0, projected)
         } else {
@@ -455,6 +520,7 @@ export function useAgentSession({
 
     switch (event.event) {
       case 'message_accepted':
+        if (event.clientMessageId) acceptedClientMessageIdsRef.current.add(event.clientMessageId)
         if (event.runId && event.clientMessageId)
           runClientMessageIdsRef.current.set(event.runId, event.clientMessageId)
         if (event.clientMessageId && event.userMessage) {
@@ -477,6 +543,7 @@ export function useAgentSession({
         setInstanceStatus((s) => (s === 'initializing' ? 'ready' : s))
         break
       case 'message_committed':
+        if (event.clientMessageId) acceptedClientMessageIdsRef.current.add(event.clientMessageId)
         if (event.clientMessageId && event.userMessage) {
           const committed = projectLiveUserMessage(event.userMessage, event.clientMessageId, 'done')
           setHistory((items) => {
@@ -524,9 +591,7 @@ export function useAgentSession({
               // one, but keeps clientMessageId.
               const anchorIndex =
                 absorbed && anchor != null
-                  ? items.findIndex(
-                      (item) => item.id === anchor || item.clientMessageId === anchor,
-                    )
+                  ? items.findIndex((item) => item.id === anchor || item.clientMessageId === anchor)
                   : -1
               if (anchorIndex < 0 || anchorIndex === index)
                 return items.map((item, i) => (i === index ? done : item))
@@ -650,6 +715,7 @@ export function useAgentSession({
       try {
         await transport.sendMessage({
           sessionId: activeSessionId,
+          sessionKey: sessionKeyFor(activeSessionId),
           body: {
             client_message_id: clientMessageId,
             text,
@@ -674,7 +740,7 @@ export function useAgentSession({
       }
       return true
     },
-    [transport, ensureSession, handleStreamError],
+    [transport, ensureSession, handleStreamError, sessionKeyFor],
   )
 
   const stop = useCallback(() => {
@@ -730,6 +796,7 @@ export function useAgentSession({
     setSystemNotices([])
     hasLocalActivityRef.current = false
     sendAnchorsRef.current.clear()
+    acceptedClientMessageIdsRef.current.clear()
     serverAdoptedRef.current = false
     const fresh = createInitialSessionState()
     runStateRef.current = fresh
@@ -749,6 +816,7 @@ export function useAgentSession({
           projectHistory(res.messages),
           preserveLocalOnly,
           (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+          acceptedClientMessageIdsRef.current,
         ),
         serverRunning,
       ),
@@ -798,6 +866,7 @@ export function useAgentSession({
       lastProbedSessionIdRef.current = sessionId
       hasLocalActivityRef.current = false
       sendAnchorsRef.current.clear()
+      acceptedClientMessageIdsRef.current.clear()
       serverAdoptedRef.current = false
       const fresh = createInitialSessionState()
       runStateRef.current = fresh

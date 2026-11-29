@@ -375,6 +375,59 @@ class _EagerKnowledgeCarrier:
     session_id: str | None = None
 
 
+class _DifySessionIdentity:
+    """Mutable per-Runner-session identity used only by Dify tool calls.
+
+    Claude's create/resume id remains fixed for the lifetime of the SDK client.
+    Each user input can instead supply a caller-owned key for stateful Dify
+    executors; absent keys explicitly restore the platform-session fallback.
+    """
+
+    def __init__(self, fallback_session_id: str) -> None:
+        self._fallback_session_id = fallback_session_id
+        self._session_key: str | None = None
+
+    def update(self, session_key: str | None) -> None:
+        self._session_key = session_key or None
+
+    def current(self) -> str:
+        return self._session_key or self._fallback_session_id
+
+
+class _ProgressRelay:
+    """Per-session channel carrying workspace-import progress frames to the reader.
+
+    The invoker emits ``tool_progress`` ticks while a long download runs; they must
+    reach the ``messages()`` stream (which the SessionActor reads) interleaved with
+    the SDK's own messages. ``build_options`` creates the relay and hands its
+    ``emit`` down to the Dify tool handler; ``_ClaudeRuntimeSession.messages()``
+    drains ``queue`` alongside ``receive_messages()``.
+    """
+
+    def __init__(self) -> None:
+        # Progress is best-effort and can arrive for every 64 KiB downloaded.
+        # Bound the channel so a slow SSE consumer cannot grow memory without
+        # limit; when full, discard the oldest tick in favour of fresher bytes.
+        self.queue: asyncio.Queue[SdkToolEvent] = asyncio.Queue(maxsize=64)
+
+    def emit(self, tool_use_id: str, bytes_written: int, bytes_total: int | None) -> None:
+        event = SdkToolEvent(
+            kind="tool_progress",
+            tool_use_id=tool_use_id,
+            payload={"bytes_written": bytes_written, "bytes_total": bytes_total},
+        )
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            try:
+                self.queue.get_nowait()
+                self.queue.put_nowait(event)
+            except (asyncio.QueueEmpty, asyncio.QueueFull):
+                # A concurrent consumer/producer won the race; dropping one
+                # intermediate progress tick is safe and keeps emit non-blocking.
+                pass
+
+
 def build_options(
     request: RuntimeLaunchRequest,
     *,
@@ -395,9 +448,20 @@ def build_options(
     allowed = _resolve_auto_approved(tools, request.auto_approved_tools)
     mcp_servers: dict[str, Any] = {}
     dify_invoker = request.dify_tool_invoker
+    progress_relay = _ProgressRelay()
+    dify_session_identity = _DifySessionIdentity(request.session_id)
     if request.dify_tools and dify_invoker is not None:
-        dify_tools = _build_dify_sdk_tools(request.dify_tools, dify_invoker, session_id=request.session_id)
-        mcp_servers = {"dify_tools": create_sdk_mcp_server("dify_tools", tools=dify_tools)}
+        dify_server = create_sdk_mcp_server("dify_tools")
+        dify_tools = _build_dify_sdk_tools(
+            request.dify_tools,
+            dify_invoker,
+            session_id=request.session_id,
+            conversation_key_provider=dify_session_identity.current,
+            request_context=lambda: dify_server["instance"].request_context,
+            on_progress=progress_relay.emit,
+        )
+        dify_server = create_sdk_mcp_server("dify_tools", tools=dify_tools)
+        mcp_servers = {"dify_tools": dify_server}
         # Dify tools are auto-approved (ADR 决策 2): a whole-tool allow entry is a
         # static, non-interceptable approval, matching the "全直接执行" contract.
         allowed = [*allowed, *(f"mcp__dify_tools__{d['name']}" for d in request.dify_tools)]
@@ -435,6 +499,8 @@ def build_options(
     # Private adapter state shared with ``_ClaudeRuntimeSession``; this never
     # crosses the application contract or wire boundary.
     object.__setattr__(options, "_agentforge_dynamic_tool_gate", dynamic_tool_gate)
+    object.__setattr__(options, "_agentforge_progress_relay", progress_relay)
+    object.__setattr__(options, "_agentforge_dify_session_identity", dify_session_identity)
     # Eager (user-query) knowledge retrieval is async and session-entry-bound, so
     # its invoker + payload ride the options object to :meth:`ClaudeAgentSdkRuntime.open`,
     # which fetches the results and bolts them into the system prompt before the SDK
@@ -455,12 +521,16 @@ def _build_dify_sdk_tools(
     descriptors: list[dict[str, Any]],
     invoker: Callable[..., Any],
     session_id: str | None = None,
+    conversation_key_provider: Callable[[], str | None] | None = None,
+    request_context: Callable[[], Any] | None = None,
+    on_progress: Callable[[str, int, int | None], None] | None = None,
 ) -> list[SdkMcpTool[Any]]:
     """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node).
 
-    ``session_id`` is only supplied for knowledge tools: the knowledge invoker
-    forwards it to the Node so retrieval can be attributed to the real requesting
-    actor (the container has no actor; only ``session_id`` it holds).
+    ``session_id`` remains the platform session used for actor attribution and
+    login-state binding. ``conversation_key_provider`` is resolved per call and
+    forwarded separately so stateful Dify tools can share conversation state
+    without changing the actor's session identity.
     """
     sdk_tools: list[SdkMcpTool[Any]] = []
     for descriptor in descriptors:
@@ -470,14 +540,46 @@ def _build_dify_sdk_tools(
 
         def _make_handler(desc: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
             async def _handler(args: dict[str, Any]) -> dict[str, Any]:
+                tool_use_id = _current_tool_use_id(request_context)
+                conversation_key = conversation_key_provider() if conversation_key_provider is not None else None
+                conversation_kwargs = {"conversation_key": conversation_key} if conversation_key is not None else {}
+                if request_context is not None:
+                    if session_id is None:
+                        return await invoker(
+                            desc, args, tool_use_id=tool_use_id, on_progress=on_progress, **conversation_kwargs
+                        )
+                    return await invoker(
+                        desc,
+                        args,
+                        session_id,
+                        tool_use_id=tool_use_id,
+                        on_progress=on_progress,
+                        **conversation_kwargs,
+                    )
                 if session_id is None:
-                    return await invoker(desc, args)
-                return await invoker(desc, args, session_id)
+                    return await invoker(desc, args, **conversation_kwargs)
+                return await invoker(desc, args, session_id, **conversation_kwargs)
 
             return _handler
 
         sdk_tools.append(tool(tool_name, description, input_schema)(_make_handler(descriptor)))
     return sdk_tools
+
+
+def _current_tool_use_id(request_context: Callable[[], Any] | None) -> str | None:
+    """Read Claude Code's tool id from this MCP request's task-local metadata."""
+    if request_context is None:
+        return None
+    try:
+        meta = request_context().meta
+    except LookupError:
+        return None
+    if meta is None:
+        return None
+    value = getattr(meta, "claudecode/toolUseId", None)
+    if value is None and isinstance(meta, dict):
+        value = meta.get("claudecode/toolUseId")
+    return value if isinstance(value, str) and value else None
 
 
 def _append_system_prompt(append: str | None) -> Any:
@@ -906,11 +1008,15 @@ class _ClaudeRuntimeSession:
         *,
         directory: str | None = None,
         dynamic_tool_gate: _DynamicToolGate | None = None,
+        progress_relay: _ProgressRelay | None = None,
+        dify_session_identity: _DifySessionIdentity | None = None,
         sdk_session_id: str | None = None,
     ) -> None:
         self._client = client
         self._directory = directory
         self._dynamic_tool_gate = dynamic_tool_gate
+        self._progress_relay = progress_relay
+        self._dify_session_identity = dify_session_identity
         self._translator = SdkMessageTranslator()
         self._reader_started = False
         # The platform id is also the SDK create/resume id, so it is available
@@ -926,6 +1032,10 @@ class _ClaudeRuntimeSession:
         self._correlation_degraded = False
 
     async def send(self, user_input: RuntimeUserInput) -> None:
+        # This identity is consumed only by Dify MCP handlers. It never changes
+        # the Claude client's create/resume session or transcript location.
+        if self._dify_session_identity is not None:
+            self._dify_session_identity.update(user_input.session_key)
         # Establish the transcript boundary before every query. This absorbs rows
         # written by a resumed session and assigns any visible rows to older FIFO
         # claims before the next query starts.
@@ -1044,11 +1154,15 @@ class _ClaudeRuntimeSession:
 
         async def _gen() -> AsyncIterator[SdkMessage]:
             try:
-                async for sdk_message in self._client.receive_messages():
-                    session_id = getattr(sdk_message, "session_id", None)
-                    if session_id:
-                        self._sdk_session_id = session_id
-                    for neutral in self._translator.translate(sdk_message):
+                if self._progress_relay is None:
+                    async for sdk_message in self._client.receive_messages():
+                        session_id = getattr(sdk_message, "session_id", None)
+                        if session_id:
+                            self._sdk_session_id = session_id
+                        for neutral in self._translator.translate(sdk_message):
+                            yield neutral
+                else:
+                    async for neutral in self._merge_progress(self._progress_relay):
                         yield neutral
             except ResultError:
                 # SDK 0.2.140+ raises this after yielding the terminal error
@@ -1059,6 +1173,37 @@ class _ClaudeRuntimeSession:
                 self._translator.clear_pending_edit_args()
 
         return _gen()
+
+    async def _merge_progress(self, relay: _ProgressRelay) -> AsyncIterator[SdkMessage]:
+        """Yield SDK messages interleaved with workspace-import progress ticks.
+
+        The invoker pushes ``tool_progress`` events into ``relay.queue`` while a
+        long download runs; they are drained here alongside ``receive_messages()``
+        so the SessionActor sees them between the ``tool_use`` and ``tool_result``.
+        """
+        sdk_iter = self._client.receive_messages()
+        sdk_next = asyncio.create_task(anext(sdk_iter))
+        progress_next = asyncio.create_task(relay.queue.get())
+        try:
+            while True:
+                done, _ = await asyncio.wait({sdk_next, progress_next}, return_when=asyncio.FIRST_COMPLETED)
+                if sdk_next in done:
+                    try:
+                        sdk_message = sdk_next.result()
+                    except StopAsyncIteration:
+                        break
+                    session_id = getattr(sdk_message, "session_id", None)
+                    if session_id:
+                        self._sdk_session_id = session_id
+                    for neutral in self._translator.translate(sdk_message):
+                        yield neutral
+                    sdk_next = asyncio.create_task(anext(sdk_iter))
+                if progress_next in done:
+                    yield progress_next.result()
+                    progress_next = asyncio.create_task(relay.queue.get())
+        finally:
+            sdk_next.cancel()
+            progress_next.cancel()
 
     async def interrupt(self) -> None:
         await self._client.interrupt()
@@ -1152,6 +1297,8 @@ class ClaudeAgentSdkRuntime:
         permission_handler: PermissionHandler | None = None,
     ) -> tuple[RuntimeSession, KnowledgeInjectOutcome]:
         dynamic_tool_gate = getattr(options, "_agentforge_dynamic_tool_gate", None)
+        progress_relay = getattr(options, "_agentforge_progress_relay", None)
+        dify_session_identity = getattr(options, "_agentforge_dify_session_identity", None)
         resolved = await self._resolve_create_or_resume(session_id, options)
         if permission_handler is not None:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
@@ -1166,6 +1313,8 @@ class ClaudeAgentSdkRuntime:
                 client,
                 directory=str(getattr(resolved, "cwd", "")) or None,
                 dynamic_tool_gate=dynamic_tool_gate,
+                progress_relay=progress_relay,
+                dify_session_identity=dify_session_identity,
                 sdk_session_id=session_id,
             ),
             outcome,
