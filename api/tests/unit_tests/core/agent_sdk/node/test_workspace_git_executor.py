@@ -1,0 +1,623 @@
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from core.agent_sdk.node.workspace import git_executor
+from core.agent_sdk.node.workspace.git_auth import temporary_git_auth
+from core.agent_sdk.node.workspace.git_command import (
+    GitCommandError,
+    GitCommandResult,
+    GitCommandRunner,
+    GitCommandTimeoutError,
+)
+from core.agent_sdk.node.workspace.git_executor import run_workspace_git
+from core.agent_sdk.node.workspace.git_repository import GitRepositoryError, validate_repository
+from core.agent_sdk.node.workspace.url_import import ImportLimits
+
+REMOTE = "https://git.example.test/project.git"
+SECRET = "workspace-git-token-must-not-leak"
+
+
+def async_test(function):
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        asyncio.run(function(*args, **kwargs))
+
+    return wrapper
+
+
+def git(repo: Path, *args: str, input_text: str | None = None) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        input=input_text,
+        text=True,
+        capture_output=True,
+        check=True,
+        env={"PATH": os.environ.get("PATH", ""), "HOME": str(repo), "GIT_CONFIG_NOSYSTEM": "1"},
+    )
+    return completed.stdout.strip()
+
+
+def commit_file(repo: Path, name: str, content: str, message: str) -> str:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    git(repo, "add", name)
+    git(repo, "-c", "user.name=Git Tests", "-c", "user.email=git-tests@example.test", "commit", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def make_remote(tmp_path: Path) -> tuple[Path, Path]:
+    source = tmp_path / "source"
+    source.mkdir()
+    git(source, "init", "-b", "main")
+    git(source, "config", "user.email", "git-tests@example.test")
+    git(source, "config", "user.name", "Git Tests")
+    commit_file(source, "README.md", "initial\n", "initial")
+    git(source, "branch", "feature")
+    git(source, "tag", "v1.0")
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "clone", "--bare", str(source), str(remote)], check=True, capture_output=True)
+    git(source, "remote", "add", "origin", str(remote))
+    return source, remote
+
+
+class LocalRemoteRunner:
+    """Map only the test HTTPS URL to a temporary bare repo using child-env config."""
+
+    def __init__(self, remote: Path) -> None:
+        self.remote = remote
+        self.delegate = GitCommandRunner()
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+
+    async def run(self, argv, **kwargs) -> GitCommandResult:
+        env = dict(kwargs.get("env") or {})
+        env.update(
+            {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": f"url.{self.remote}.insteadOf",
+                "GIT_CONFIG_VALUE_0": REMOTE,
+                "GIT_CONFIG_KEY_1": "protocol.file.allow",
+                "GIT_CONFIG_VALUE_1": "always",
+            }
+        )
+        kwargs["env"] = env
+        self.calls.append((list(argv), dict(env)))
+        return await self.delegate.run(argv, **kwargs)
+
+
+def limits(**values) -> ImportLimits:
+    options = {
+        "max_archive_bytes": 1024,
+        "max_extracted_bytes": 4 * 1024 * 1024,
+        "max_files": 2000,
+        "idle_seconds": 2,
+        "disk_min_free_bytes": 0,
+    }
+    options.update(values)
+    return ImportLimits(**options)
+
+
+def options(tmp_path: Path, remote_repo: Path, **values):
+    data_path = tmp_path / "node"
+    (data_path / "workspace").mkdir(parents=True, exist_ok=True)
+    settings = {
+        "data_path": data_path,
+        "operation": "clone",
+        "path": "repo",
+        "url": REMOTE,
+        "remote": "origin",
+        "ref": None,
+        "branch": None,
+        "allow_push": False,
+        "auth": {"type": "basic", "username": "git-user", "secret": SECRET},
+        "credential_ref_id": "credential-1",
+        "tool_use_id": "tool-clone",
+        "proxy_url": "http://proxy.internal:3128",
+        "limits": limits(),
+        "serving": True,
+        "app_id": "app-1",
+        "runtime_role": "preview",
+        "command_runner": LocalRemoteRunner(remote_repo),
+        "disk_free": lambda _: 1024**3,
+    }
+    settings.update(values)
+    return settings
+
+
+async def collect(settings) -> list[dict]:
+    return [event async for event in run_workspace_git(**settings)]
+
+
+def result(events: list[dict]) -> str:
+    assert events[-1]["type"] == "result"
+    return events[-1]["content"][0]["text"]
+
+
+def assert_success(events: list[dict], operation: str) -> str:
+    assert events[-1]["is_error"] is False, result(events)
+    text = result(events)
+    assert f"operation={operation}" in text
+    assert "result=success" in text
+    assert SECRET not in json.dumps(events)
+    assert REMOTE not in text
+    return text
+
+
+@async_test
+async def test_clone_preserves_history_remote_branches_tags_and_secrets_stay_out(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    settings = options(tmp_path, remote)
+    events = await collect(settings)
+
+    text = assert_success(events, "clone")
+    assert re.search(r"^files=[1-9]\d*$", text, re.MULTILINE)
+    assert re.search(r"^bytes=[1-9]\d*$", text, re.MULTILINE)
+    assert re.search(r"^head=[0-9a-f]{40}$", text, re.MULTILINE)
+    repo = tmp_path / "node/workspace/repo"
+    assert (repo / ".git").is_dir()
+    assert git(repo, "rev-list", "--count", "HEAD") == "1"
+    assert set(git(repo, "branch", "-r", "--format=%(refname:short)").splitlines()) == {
+        "origin",
+        "origin/feature",
+        "origin/main",
+    }
+    assert git(repo, "tag", "--list") == "v1.0"
+    assert git(repo, "config", "--get", "remote.origin.url") == REMOTE
+    binding = json.loads((tmp_path / "node/import-results/git-repositories").glob("*").__next__().read_text())
+    assert binding == {"path": "repo", "origin_url": REMOTE, "credential_ref_id": "credential-1"}
+    for argv, env in settings["command_runner"].calls:
+        assert SECRET not in argv
+        assert SECRET not in " ".join(argv)
+        assert SECRET in env.values()
+    for path in (tmp_path / "node").rglob("*"):
+        if path.is_file() and path.suffix in {".json", ".sample", ".config"}:
+            assert SECRET.encode() not in path.read_bytes()
+    assert not list((tmp_path / "node/import-staging").iterdir())
+    assert not list((tmp_path / "node/import-results/locks").iterdir())
+
+
+@async_test
+@pytest.mark.parametrize("ref", ["v1.0", "feature", "COMMIT"])
+async def test_clone_optional_tag_branch_and_commit_check_out_requested_ref(tmp_path: Path, ref: str) -> None:
+    source, remote = make_remote(tmp_path)
+    if ref == "COMMIT":
+        ref = git(source, "rev-parse", "HEAD")
+    events = await collect(options(tmp_path, remote, ref=ref))
+    assert_success(events, "clone")
+    repo = tmp_path / "node/workspace/repo"
+    assert git(repo, "rev-parse", "HEAD") == git(remote, "rev-parse", ref)
+    assert git(repo, "status", "--porcelain") == ""
+
+
+@async_test
+async def test_branch_ref_clone_creates_tracking_branch_for_subsequent_pull(tmp_path: Path) -> None:
+    source, remote = make_remote(tmp_path)
+    git(source, "checkout", "feature")
+    commit_file(source, "feature.txt", "first\n", "feature update")
+    git(source, "push", "origin", "feature")
+    runner = LocalRemoteRunner(remote)
+
+    cloned = await collect(options(tmp_path, remote, ref="feature", command_runner=runner))
+    assert_success(cloned, "clone")
+    repo = tmp_path / "node/workspace/repo"
+    assert git(repo, "branch", "--show-current") == "feature"
+    assert git(repo, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/feature"
+
+    new_head = commit_file(source, "feature.txt", "second\n", "feature pull")
+    git(source, "push", "origin", "feature")
+    pulled = await collect(
+        options(tmp_path, remote, operation="pull", tool_use_id="feature-pull", command_runner=runner)
+    )
+    assert_success(pulled, "pull")
+    assert git(repo, "rev-parse", "HEAD") == new_head
+
+
+@async_test
+async def test_fetch_ls_remote_clean_pull_and_controlled_push(tmp_path: Path) -> None:
+    source, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    base = options(tmp_path, remote, command_runner=runner)
+    await collect(base)
+    repo = tmp_path / "node/workspace/repo"
+    old_head = git(repo, "rev-parse", "HEAD")
+    new_head = commit_file(source, "remote.txt", "from remote\n", "remote update")
+    git(source, "push", "origin", "main")
+
+    fetch = await collect(options(tmp_path, remote, operation="fetch", tool_use_id="tool-fetch", command_runner=runner))
+    assert_success(fetch, "fetch")
+    assert git(repo, "rev-parse", "HEAD") == old_head
+    assert git(repo, "rev-parse", "origin/main") == new_head
+
+    listed = await collect(
+        options(tmp_path, remote, operation="ls_remote", tool_use_id="tool-list", command_runner=runner)
+    )
+    list_text = assert_success(listed, "ls_remote")
+    assert "refs=3" in list_text
+    assert "truncated=false" in list_text
+    assert "refs/heads/main" in list_text
+    assert "refs/tags/v1.0" in list_text
+
+    pulled = await collect(options(tmp_path, remote, operation="pull", tool_use_id="tool-pull", command_runner=runner))
+    assert_success(pulled, "pull")
+    assert git(repo, "rev-parse", "HEAD") == new_head
+
+    denied = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="push",
+            branch="agent-result",
+            allow_push=False,
+            tool_use_id="tool-push-denied",
+            command_runner=runner,
+        )
+    )
+    assert result(denied) == git_executor.GIT_DENIED_TEXT
+    git(
+        repo,
+        "-c",
+        "user.name=Git Tests",
+        "-c",
+        "user.email=git-tests@example.test",
+        "tag",
+        "-a",
+        "local-only",
+        "-m",
+        "must not follow the push",
+    )
+    git(repo, "config", "push.followTags", "true")
+    pushed = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="push",
+            branch="agent-result",
+            allow_push=True,
+            tool_use_id="tool-push",
+            command_runner=runner,
+        )
+    )
+    assert_success(pushed, "push")
+    assert "branch=agent-result" in result(pushed)
+    assert git(remote, "rev-parse", "refs/heads/agent-result") == new_head
+    assert git(remote, "tag", "--list") == "v1.0"
+    push_argv = next(argv for argv, _ in runner.calls if "push" in argv)
+    assert "HEAD:refs/heads/agent-result" in push_argv
+    assert "--no-force" in push_argv
+    assert "--no-follow-tags" in push_argv
+    assert "--recurse-submodules=no" in push_argv
+    assert "--no-verify" in push_argv
+    assert not any("force" in value and value != "--no-force" for value in push_argv)
+
+
+@async_test
+async def test_pull_rejects_dirty_and_non_fast_forward_without_reset(tmp_path: Path) -> None:
+    source, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    repo = tmp_path / "node/workspace/repo"
+    (repo / "local.txt").write_text("keep me")
+    dirty = await collect(options(tmp_path, remote, operation="pull", tool_use_id="dirty", command_runner=runner))
+    assert result(dirty) == git_executor.GIT_INCOMPLETE_TEXT
+    assert (repo / "local.txt").read_text() == "keep me"
+    (repo / "local.txt").unlink()
+
+    remote_head = commit_file(source, "diverged.txt", "remote\n", "remote divergence")
+    git(source, "push", "origin", "main")
+    await collect(options(tmp_path, remote, operation="fetch", tool_use_id="fetch-div", command_runner=runner))
+    local_head = commit_file(repo, "local.txt", "local\n", "local divergence")
+    rejected = await collect(options(tmp_path, remote, operation="pull", tool_use_id="non-ff", command_runner=runner))
+    assert result(rejected) == git_executor.GIT_INCOMPLETE_TEXT
+    assert git(repo, "rev-parse", "HEAD") == local_head
+    assert git(remote, "rev-parse", "main") == remote_head
+    assert (repo / "local.txt").read_text() == "local\n"
+
+
+@async_test
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("url.https://elsewhere.invalid/.insteadOf", REMOTE),
+        ("remote.origin.pushurl", "https://elsewhere.invalid/project.git"),
+        ("credential.helper", "!echo secret"),
+        ("core.hooksPath", "/tmp/hooks"),
+        ("filter.bad.process", "arbitrary-command"),
+        ("core.worktree", "../outside"),
+        ("include.path", "../outside-config"),
+    ],
+)
+async def test_dangerous_local_config_is_rejected_before_remote_operation(tmp_path: Path, key: str, value: str) -> None:
+    _, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    repo = tmp_path / "node/workspace/repo"
+    git(repo, "config", "--local", key, value)
+    runner.calls.clear()
+    events = await collect(options(tmp_path, remote, operation="fetch", tool_use_id="guard", command_runner=runner))
+    assert result(events) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+    assert not any("fetch" in argv for argv, _ in runner.calls)
+
+
+@async_test
+async def test_origin_url_path_credential_and_symlink_binding_are_enforced(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    repo = tmp_path / "node/workspace/repo"
+
+    wrong_url = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            url="https://git.example.test/other.git",
+            tool_use_id="wrong-url",
+            command_runner=runner,
+        )
+    )
+    assert result(wrong_url) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+    wrong_credential = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            credential_ref_id="credential-2",
+            tool_use_id="wrong-credential",
+            command_runner=runner,
+        )
+    )
+    assert result(wrong_credential) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+    (repo / "escape").symlink_to(tmp_path / "source")
+    symlinked = await collect(
+        options(tmp_path, remote, operation="fetch", tool_use_id="symlink", command_runner=runner)
+    )
+    assert result(symlinked) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+
+
+@async_test
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"url": "file:///tmp/repo.git"},
+        {"url": "https://user:secret@git.example.test/project.git"},
+        {"url": "https://git.example.test/project.git?token=secret"},
+        {"url": "https://git.example.test/project.git#fragment"},
+        {"ref": "--upload-pack=arbitrary"},
+        {"ref": "bad..ref"},
+        {"remote": "upstream"},
+        {"operation": "push", "branch": "--force", "allow_push": True},
+        {"operation": "push", "branch": "main:delete", "allow_push": True},
+        {"operation": "push", "branch": "invalid.", "allow_push": True},
+        {"operation": "unknown"},
+    ],
+)
+async def test_invalid_urls_refs_branches_remote_and_operation_are_rejected(tmp_path: Path, overrides) -> None:
+    _, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    events = await collect(options(tmp_path, remote, command_runner=runner, **overrides))
+    assert result(events) == git_executor.GIT_INVALID_TEXT
+    assert not (tmp_path / "node/workspace/repo").exists()
+    assert runner.calls == []
+
+
+@async_test
+async def test_clone_symlink_and_quota_failures_leave_no_target_or_staging(tmp_path: Path) -> None:
+    source, remote = make_remote(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside")
+    (source / "escape").symlink_to(outside)
+    git(source, "add", "escape")
+    git(source, "commit", "-m", "add symlink")
+    git(source, "push", "origin", "main")
+    symlinked = await collect(options(tmp_path, remote))
+    assert symlinked[-1]["is_error"] is True
+    assert not (tmp_path / "node/workspace/repo").exists()
+
+    (source / "escape").unlink()
+    git(source, "add", "escape")
+    git(source, "commit", "-m", "remove symlink")
+    git(source, "push", "origin", "main")
+    too_large = await collect(options(tmp_path, remote, tool_use_id="too-large", limits=limits(max_extracted_bytes=16)))
+    assert result(too_large) == git_executor.GIT_TOO_LARGE_TEXT
+    assert not (tmp_path / "node/workspace/repo").exists()
+    assert not list((tmp_path / "node/import-staging").iterdir())
+    assert not list((tmp_path / "node/import-results/locks").iterdir())
+
+
+@async_test
+async def test_ls_remote_is_capped_at_200_refs(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    head = git(remote, "rev-parse", "HEAD")
+    updates = "".join(f"create refs/heads/topic-{index:03d} {head}\n" for index in range(205))
+    git(remote, "update-ref", "--stdin", input_text=updates)
+    events = await collect(
+        options(tmp_path, remote, operation="ls_remote", tool_use_id="list-cap", command_runner=runner)
+    )
+    text = assert_success(events, "ls_remote")
+    assert "refs=200" in text
+    assert "truncated=true" in text
+    assert "topic-197" in text
+    assert "topic-198" not in text
+
+
+@async_test
+async def test_askpass_file_has_no_secret_and_enforces_proxy_tls_and_no_redirects(tmp_path: Path) -> None:
+    async with temporary_git_auth(
+        tmp_path,
+        {"type": "basic", "username": "git-user", "secret": SECRET},
+        "http://proxy.internal:3128",
+    ) as auth:
+        script = Path(auth.env["GIT_ASKPASS"])
+        assert stat.S_IMODE(script.stat().st_mode) == 0o700
+        assert SECRET not in script.read_text()
+        username = subprocess.run([script, "Username:"], env=auth.env, capture_output=True, text=True, check=True)
+        password = subprocess.run([script, "Password:"], env=auth.env, capture_output=True, text=True, check=True)
+        assert username.stdout.strip() == "git-user"
+        assert password.stdout.strip() == SECRET
+        assert auth.env["GIT_TERMINAL_PROMPT"] == "0"
+        assert "http.proxy=http://proxy.internal:3128" in auth.config
+        assert "http.sslVerify=true" in auth.config
+        assert "http.followRedirects=false" in auth.config
+    assert not script.exists()
+
+
+@async_test
+async def test_truncated_local_config_is_rejected(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+
+    async def truncated_config(argv):
+        if "--name-only" in argv:
+            return GitCommandResult(b"core.bare\x00", stdout_truncated=True)
+        if "remote.origin.url" in argv:
+            return GitCommandResult(REMOTE.encode() + b"\n")
+        return GitCommandResult(b"+refs/heads/*:refs/remotes/origin/*\n")
+
+    with pytest.raises(GitRepositoryError):
+        await validate_repository(repo, truncated_config, limits())
+
+
+@async_test
+async def test_successful_clone_survives_closing_stream_at_terminal_result(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    stream = run_workspace_git(**options(tmp_path, remote))
+    events = []
+    async for event in stream:
+        events.append(event)
+        if event["type"] == "result":
+            break
+    assert_success(events, "clone")
+
+    await stream.aclose()
+
+    assert (tmp_path / "node/workspace/repo/.git").is_dir()
+    assert len(list((tmp_path / "node/import-results/git-repositories").glob("*.json"))) == 1
+
+
+@async_test
+async def test_clone_replay_and_cancel_clean_staging_and_release_locks(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    settings = options(tmp_path, remote)
+    first = await collect(settings)
+    assert_success(first, "clone")
+
+    class NoFurtherCommands(LocalRemoteRunner):
+        async def run(self, argv, **kwargs):
+            raise AssertionError("successful clone must replay without Git commands")
+
+    replay = await collect(options(tmp_path, remote, command_runner=NoFurtherCommands(remote)))
+    assert result(replay) == result(first)
+    assert len(replay) == 1
+
+    replay_repo = tmp_path / "node/workspace/repo"
+    (replay_repo / ".git").rename(replay_repo / "git-real")
+    (replay_repo / ".git").symlink_to(replay_repo / "git-real", target_is_directory=True)
+    tampered = await collect(options(tmp_path, remote, command_runner=NoFurtherCommands(remote)))
+    assert result(tampered) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+
+    class BlockingRunner(LocalRemoteRunner):
+        def __init__(self, remote_path: Path) -> None:
+            super().__init__(remote_path)
+            self.started = asyncio.Event()
+
+        async def run(self, argv, **kwargs):
+            if "clone" in argv:
+                self.started.set()
+                await asyncio.Event().wait()
+            return await super().run(argv, **kwargs)
+
+    blocking = BlockingRunner(remote)
+    stream = run_workspace_git(**options(tmp_path, remote, path="cancelled", command_runner=blocking))
+    assert (await anext(stream))["type"] == "progress"
+    pending = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(blocking.started.wait(), 1)
+    conflict = await collect(options(tmp_path, remote, path="cancelled", tool_use_id="other-tool"))
+    assert result(conflict) == git_executor.GIT_IN_PROGRESS_TEXT
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    assert not (tmp_path / "node/workspace/cancelled").exists()
+    assert not list((tmp_path / "node/import-staging").iterdir())
+    assert not list((tmp_path / "node/import-results/locks").iterdir())
+
+
+@async_test
+async def test_command_idle_timeout_and_cancellation_kill_process_group(tmp_path: Path) -> None:
+    runner = GitCommandRunner()
+    with pytest.raises(GitCommandTimeoutError):
+        await runner.run([sys.executable, "-c", "import time; time.sleep(5)"], idle_seconds=0.05)
+
+    child_pid = tmp_path / "child.pid"
+    child_ready = tmp_path / "child.ready"
+    child_code = (
+        "import pathlib,signal,time;"
+        "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+        f"pathlib.Path({str(child_ready)!r}).write_text('ready');"
+        "time.sleep(30)"
+    )
+    script = (
+        "import subprocess,sys,time,pathlib;"
+        f"child=subprocess.Popen([sys.executable,'-c',{child_code!r}]);"
+        f"pathlib.Path({str(child_pid)!r}).write_text(str(child.pid));"
+        "print('ready',flush=True);time.sleep(30)"
+    )
+    ready = asyncio.Event()
+    task = asyncio.create_task(runner.run([sys.executable, "-c", script], idle_seconds=5, on_activity=ready.set))
+    await asyncio.wait_for(ready.wait(), 1)
+    while not child_pid.exists() or not child_ready.exists():
+        await asyncio.sleep(0.01)
+    pid = int(child_pid.read_text())
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        pytest.fail("child process survived process-group cancellation")
+
+
+@async_test
+async def test_command_classifies_authentication_failure_without_exposing_stderr() -> None:
+    runner = GitCommandRunner()
+    script = (
+        "import sys;"
+        f"sys.stderr.write('remote: HTTP Basic: Access denied\\nfatal: Authentication failed: {SECRET}\\n');"
+        "sys.exit(128)"
+    )
+    with pytest.raises(GitCommandError) as caught:
+        await runner.run([sys.executable, "-c", script])
+    assert caught.value.returncode == 128
+    assert caught.value.reason == "authentication_failed"
+    assert str(caught.value) == "git command failed"
+    assert SECRET not in str(caught.value)
+
+
+@async_test
+async def test_authentication_failure_returns_fixed_actionable_text(tmp_path: Path) -> None:
+    class AuthenticationFailedRunner:
+        async def run(self, argv, **kwargs):
+            raise GitCommandError(128, reason="authentication_failed")
+
+    events = await collect(options(tmp_path, tmp_path / "unused", command_runner=AuthenticationFailedRunner()))
+    assert result(events) == git_executor.GIT_AUTH_FAILED_TEXT
+    assert SECRET not in result(events)
+    assert not (tmp_path / "node/workspace/repo").exists()

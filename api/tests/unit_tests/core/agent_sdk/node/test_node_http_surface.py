@@ -235,6 +235,7 @@ def _make_app(
     tool_caller=None,
     platform_config_provider=None,
     workspace_import_runner=None,
+    workspace_git_runner=None,
     service_state=None,
     self_config_applier=None,
     identity_switched_hook=None,
@@ -264,6 +265,7 @@ def _make_app(
         tool_caller=tool_caller,
         **({"platform_config_provider": platform_config_provider} if platform_config_provider is not None else {}),
         **({"workspace_import_runner": workspace_import_runner} if workspace_import_runner is not None else {}),
+        **({"workspace_git_runner": workspace_git_runner} if workspace_git_runner is not None else {}),
         **({"service_state": service_state} if service_state is not None else {}),
         **({"self_config_applier": self_config_applier} if self_config_applier is not None else {}),
         **({"identity_switched_hook": identity_switched_hook} if identity_switched_hook is not None else {}),
@@ -3040,6 +3042,170 @@ def test_tool_call_workspace_download_stale_instance_returns_409_before_streamin
     assert content_type.startswith("application/json")
     assert json.loads(body) == {"code": "stale_runtime_instance"}
     assert seen == []
+
+
+def test_tool_call_workspace_git_streams_without_exposing_auth(tmp_path, caplog) -> None:
+    secret = "coding-secret-must-not-leak"
+    instruction = {
+        "operation": "fetch",
+        "path": "repo",
+        "url": "https://coding.example.test/group/repo.git",
+        "remote": "origin",
+        "ref": None,
+        "branch": None,
+        "allow_push": False,
+        "auth": {"type": "basic", "username": "git-user", "secret": secret},
+        "credential_ref_id": "credential-1",
+    }
+    caller = FakeToolCaller(body={"workspace_git": instruction})
+    seen = []
+
+    async def workspace_git(**kwargs):
+        seen.append(kwargs)
+        yield {"type": "progress", "bytes_written": 0, "bytes_total": None}
+        yield {
+            "type": "result",
+            "content": [{"type": "text", "text": "repo\noperation=fetch\nresult=success"}],
+            "is_error": False,
+        }
+
+    async def scenario():
+        app, manager, _ = _make_app(tmp_path, tool_caller=caller, workspace_git_runner=workspace_git)
+        _bind(manager, tmp_path)
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        app[http_surface._RUNNER_TOKENS_KEY] = runner_tokens
+        client = TestClient(
+            TestServer(app), loop=asyncio.get_running_loop(), headers={"Authorization": f"Bearer {token}"}
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/tool-call",
+                json={**_TOOL_CALL_BODY, "tool_use_id": "tool-git-1", "credential_ref_id": "credential-1"},
+            )
+            return response.status, response.headers.get("content-type"), await response.text()
+        finally:
+            await client.close()
+
+    status, content_type, body = asyncio.run(scenario())
+    frames = [json.loads(line) for line in body.splitlines()]
+    assert status == 200
+    assert content_type.startswith("application/x-ndjson")
+    assert frames[-1]["is_error"] is False
+    assert frames[-1]["content"][0]["text"] == "repo\noperation=fetch\nresult=success"
+    assert secret not in body
+    assert secret not in caplog.text
+    assert seen[0]["parameters"] is instruction
+    assert seen[0]["tool_use_id"] == "tool-git-1"
+    assert Path(seen[0]["data_path"]) == tmp_path / "preview" / "app-1"
+
+
+def test_tool_call_workspace_git_unexpected_error_is_scrubbed(tmp_path, caplog) -> None:
+    secret = "coding-secret-in-unexpected-error"
+    instruction = {
+        "operation": "clone",
+        "path": "repo",
+        "url": "https://coding.example.test/group/repo.git",
+        "remote": "origin",
+        "ref": None,
+        "branch": None,
+        "allow_push": False,
+        "auth": {"type": "basic", "username": "git-user", "secret": secret},
+    }
+    caller = FakeToolCaller(body={"workspace_git": instruction})
+
+    async def workspace_git(**kwargs):
+        yield {"type": "progress", "bytes_written": 0, "bytes_total": None}
+        raise RuntimeError(f"upstream failed with {secret}")
+
+    async def scenario():
+        app, manager, _ = _make_app(tmp_path, tool_caller=caller, workspace_git_runner=workspace_git)
+        _bind(manager, tmp_path)
+        runner_tokens = RunnerTokenStore()
+        token = runner_tokens.issue(_key(), "instance-1", 3)
+        app[http_surface._RUNNER_TOKENS_KEY] = runner_tokens
+        client = TestClient(
+            TestServer(app), loop=asyncio.get_running_loop(), headers={"Authorization": f"Bearer {token}"}
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/tool-call",
+                json={**_TOOL_CALL_BODY, "tool_use_id": "tool-git-error"},
+            )
+            return await response.text()
+        finally:
+            await client.close()
+
+    body = asyncio.run(scenario())
+    assert json.loads(body.splitlines()[-1]) == {
+        "type": "result",
+        "content": [{"type": "text", "text": "导入未完成"}],
+        "is_error": True,
+    }
+    assert secret not in body
+    assert secret not in caplog.text
+
+
+def test_default_workspace_git_adapter_maps_internal_instruction(tmp_path, monkeypatch) -> None:
+    instruction = {
+        "operation": "pull",
+        "path": "repo",
+        "url": "https://coding.example.test/group/repo.git",
+        "remote": "origin",
+        "ref": None,
+        "branch": None,
+        "allow_push": False,
+        "auth": {"type": "basic", "username": "git-user", "secret": "adapter-secret"},
+        "credential_ref_id": "credential-1",
+        "tool_use_id": "tool-git-default",
+    }
+    seen = []
+
+    async def workspace_git(**kwargs):
+        seen.append(kwargs)
+        yield {
+            "type": "result",
+            "content": [{"type": "text", "text": "repo\noperation=pull\nresult=success"}],
+            "is_error": False,
+        }
+
+    monkeypatch.setattr("core.agent_sdk.node.workspace.git_executor.run_workspace_git", workspace_git)
+
+    async def scenario():
+        app, manager, _ = _make_app(
+            tmp_path,
+            tool_caller=FakeToolCaller(body={"workspace_git": instruction}),
+            platform_config_provider=lambda: {"ssrf_proxy_https_url": "http://proxy.internal:3128"},
+        )
+        _bind(manager, tmp_path)
+        tokens = RunnerTokenStore()
+        token = tokens.issue(_key(), "instance-1", 3)
+        app[http_surface._RUNNER_TOKENS_KEY] = tokens
+        client = TestClient(TestServer(app), headers={"Authorization": f"Bearer {token}"})
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/internal/tool-call",
+                json={**_TOOL_CALL_BODY, "tool_use_id": "tool-git-default", "credential_ref_id": "credential-1"},
+            )
+            return response.status, await response.text()
+        finally:
+            await client.close()
+
+    status, body = asyncio.run(scenario())
+    assert status == 200
+    assert json.loads(body.splitlines()[-1])["is_error"] is False
+    assert seen[0]["operation"] == "pull"
+    assert seen[0]["path"] == "repo"
+    assert seen[0]["url"] == instruction["url"]
+    assert seen[0]["auth"] is instruction["auth"]
+    assert seen[0]["credential_ref_id"] == "credential-1"
+    assert seen[0]["tool_use_id"] == "tool-git-default"
+    assert seen[0]["proxy_url"] == "http://proxy.internal:3128"
+    assert "parameters" not in seen[0]
+    assert "commit_executor" not in seen[0]
 
 
 def test_tool_call_ordinary_tool_remains_json(tmp_path) -> None:

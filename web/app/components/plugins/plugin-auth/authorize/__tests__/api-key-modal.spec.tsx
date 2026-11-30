@@ -184,6 +184,34 @@ describe('ApiKeyModal', () => {
     expect(screen.getByTestId('auth-form')).toBeInTheDocument()
   })
 
+  it('should configure visual groups for Coding Git and Open API credentials', () => {
+    mockCredentialSchemas = [
+      { name: 'git_username', label: 'ERP', type: 'text-input', required: false },
+      { name: 'git_secret', label: 'Password', type: 'secret-input', required: false },
+      { name: 'private_token', label: 'API Token', type: 'secret-input', required: false },
+      { name: 'enable_push', label: 'Git Push', type: 'select', required: false },
+    ]
+
+    render(<ApiKeyModal pluginPayload={basePayload} />)
+
+    expect(mockAuthFormProps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formGroups: [
+          expect.objectContaining({
+            id: 'git-credentials',
+            fields: ['git_username', 'git_secret', 'enable_push'],
+            tooltip: 'plugin.auth.credentialGroups.gitTooltip',
+          }),
+          expect.objectContaining({
+            id: 'api-token',
+            fields: ['private_token'],
+            tooltip: 'plugin.auth.credentialGroups.apiTooltip',
+          }),
+        ],
+      }),
+    )
+  })
+
   it('should prefer formSchemas prop and apply schema defaults', () => {
     const customSchemas: FormSchema[] = [
       {

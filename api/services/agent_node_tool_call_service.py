@@ -169,6 +169,7 @@ def execute_node_tool_call(
         app_id=app_id,
         runtime_role=runtime_role,
         tenant_id=tenant_id,
+        credential_ref_id=credential_ref_id,
     )
     if instruction is not None:
         return instruction

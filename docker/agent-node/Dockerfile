@@ -87,7 +87,7 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       /etc/apt/sources.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      supervisor gettext-base ca-certificates curl \
+      supervisor gettext-base ca-certificates curl git \
       fonts-noto-cjk media-types libmagic1 libgmp-dev \
       docker.io \
       iptables \

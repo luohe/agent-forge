@@ -2,6 +2,7 @@ import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
 import type { BaseFieldProps } from '.'
 import type {
   FieldState,
+  FormGroup,
   FormRef,
   FormSchema,
   SetFieldsParam,
@@ -11,10 +12,12 @@ import { useForm, useStore } from '@tanstack/react-form'
 import { memo, useCallback, useImperativeHandle, useMemo, useState } from 'react'
 import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
+import { Infotip } from '@/app/components/base/infotip'
 import { BaseField } from '.'
 
 export type BaseFormProps = {
   formSchemas?: FormSchema[]
+  formGroups?: FormGroup[]
   defaultValues?: Record<string, any>
   formClassName?: string
   ref?: FormRef
@@ -30,6 +33,7 @@ export type BaseFormProps = {
 
 const BaseForm = ({
   formSchemas = [],
+  formGroups = [],
   defaultValues,
   formClassName,
   fieldClassName,
@@ -172,6 +176,43 @@ const BaseForm = ({
     [renderField, form, getValidators, showOnValues],
   )
 
+  const renderFields = () => {
+    if (!formGroups.length) return formSchemas.map(renderFieldWrapper)
+
+    const renderedGroups = new Set<string>()
+
+    return formSchemas.map((schema) => {
+      const group = formGroups.find(({ fields }) => fields.includes(schema.name))
+      if (!group) return renderFieldWrapper(schema)
+      if (renderedGroups.has(group.id)) return null
+
+      renderedGroups.add(group.id)
+      const schemas = group.fields
+        .map((name) => formSchemas.find((item) => item.name === name))
+        .filter((item): item is FormSchema => !!item)
+
+      return (
+        <fieldset
+          key={group.id}
+          aria-label={typeof group.label === 'string' ? group.label : undefined}
+          className="min-w-0 rounded-lg border border-divider-subtle bg-background-section-burn p-4"
+        >
+          <legend className="system-sm-semibold text-text-primary">
+            <span className="inline-flex items-center gap-1">
+              {group.label}
+              {group.tooltip && (
+                <Infotip aria-label={group.tooltip} popupClassName="w-[280px]">
+                  {group.tooltip}
+                </Infotip>
+              )}
+            </span>
+          </legend>
+          <div className="mt-3 space-y-4">{schemas.map(renderFieldWrapper)}</div>
+        </fieldset>
+      )
+    })
+  }
+
   if (!formSchemas?.length) return null
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -184,7 +225,7 @@ const BaseForm = ({
 
   return (
     <form className={cn(formClassName)} onSubmit={handleSubmit}>
-      {formSchemas.map(renderFieldWrapper)}
+      {renderFields()}
     </form>
   )
 }

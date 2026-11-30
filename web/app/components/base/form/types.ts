@@ -76,6 +76,13 @@ export type FormSchema = {
   }
 }
 
+export type FormGroup = {
+  id: string
+  label: ReactNode
+  fields: string[]
+  tooltip?: string
+}
+
 export type GetValuesOptions = {
   needTransformWhenSecretFieldIsPristine?: boolean
   needCheckValidatedValues?: boolean

@@ -1,8 +1,8 @@
-"""Turn a plugin JSON tool result into a node download instruction.
+"""Turn a plugin JSON tool result into an internal node workspace instruction.
 
-The download URL stays on the instruction the node fetches. It must not be copied
-into model-visible ``content``. This structural check allows a query string and
-does not call ``validate_outbound_url`` (that helper rejects query strings).
+Download URLs and Git authentication stay on the internal instruction and must not
+be copied into model-visible ``content`` or logs. Legacy file URLs retain their
+query-string semantics; versioned Git URLs use the stricter nested protocol.
 Hostname resolution happens on the node, before it opens the connection.
 """
 
@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 
 URL_REJECTED_TEXT = "下载地址被拒绝"
 IMPORT_INVALID_TEXT = "导入参数无效"
+GIT_OPERATION_DENIED_TEXT = "Git 操作被拒绝"
 _UNPACK = frozenset({"none", "zip", "tar"})
+_GIT_FIELDS = frozenset({"operation", "path", "url", "remote", "ref", "branch", "allow_push", "auth"})
+_GIT_OPERATIONS = frozenset({"clone", "fetch", "pull", "ls_remote", "push"})
 # Same shape the node enforces (url_import._TOOL_USE_ID): the id lands in file
 # paths on the node, so it must stay within [A-Za-z0-9_-] to avoid traversal.
 _TOOL_USE_ID = re.compile(r"^[A-Za-z0-9_-]{1,255}$")
@@ -40,8 +43,9 @@ def workspace_download_instruction(
     app_id: str,
     runtime_role: str | None,
     tenant_id: str,
+    credential_ref_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """Return a download instruction or an import failure.
+    """Return an internal workspace instruction or an import failure.
 
     ``None`` means these messages are not a workspace import, and the caller
     should keep the existing ``tool_result_text`` mapping.
@@ -49,7 +53,7 @@ def workspace_download_instruction(
     spec = _workspace_import_spec(messages)
     if spec is None:
         return None
-    result, dest, accepted = _instruction_from_spec(spec, tool_use_id)
+    result, dest, accepted = _instruction_from_spec(spec, tool_use_id, credential_ref_id)
     logger.info(
         "workspace import tenant_id=%s app_id=%s runtime_role=%s dest=%s result=%s",
         tenant_id,
@@ -79,10 +83,12 @@ def _workspace_import_spec(messages: list[Any]) -> dict[str, Any] | _InvalidWork
 
 
 def _instruction_from_spec(
-    spec: dict[str, Any] | _InvalidWorkspaceImport, tool_use_id: Any
+    spec: dict[str, Any] | _InvalidWorkspaceImport, tool_use_id: Any, credential_ref_id: str | None
 ) -> tuple[dict[str, Any], str, bool]:
     if isinstance(spec, _InvalidWorkspaceImport):
         return _error(IMPORT_INVALID_TEXT), "", False
+    if "git" in spec:
+        return _git_instruction_from_spec(spec, tool_use_id, credential_ref_id)
     url = spec.get("url")
     dest_raw = spec.get("dest")
     unpack = spec.get("unpack", "none")
@@ -112,8 +118,92 @@ def _instruction_from_spec(
     )
 
 
+def _git_instruction_from_spec(
+    spec: dict[str, Any], tool_use_id: Any, credential_ref_id: str | None
+) -> tuple[dict[str, Any], str, bool]:
+    if set(spec) != {"version", "git"} or type(spec.get("version")) is not int or spec.get("version") != 1:
+        return _error(IMPORT_INVALID_TEXT), "", False
+    git = spec["git"]
+    if not isinstance(git, dict) or not set(git) <= _GIT_FIELDS:
+        return _error(IMPORT_INVALID_TEXT), "", False
+    if not {"operation", "path", "url", "allow_push", "auth"} <= set(git):
+        return _error(IMPORT_INVALID_TEXT), "", False
+    operation = git["operation"]
+    if not isinstance(operation, str) or operation not in _GIT_OPERATIONS or not _tool_use_id_ok(tool_use_id):
+        return _error(IMPORT_INVALID_TEXT), "", False
+    if not isinstance(git["path"], str) or not git["path"] or not isinstance(git["allow_push"], bool):
+        return _error(IMPORT_INVALID_TEXT), "", False
+    try:
+        path = WorkspacePath.parse(git["path"]).value
+    except (WorkspaceInvalidPath, WorkspaceRootOperationForbidden):
+        return _error(IMPORT_INVALID_TEXT), "", False
+    url = git["url"]
+    if not isinstance(url, str):
+        return _error(IMPORT_INVALID_TEXT), path, False
+    if not _git_url_allowed(url):
+        return _error(URL_REJECTED_TEXT), path, False
+    remote = git.get("remote", "origin")
+    ref = git.get("ref")
+    branch = git.get("branch")
+    if remote != "origin":
+        return _error(IMPORT_INVALID_TEXT), path, False
+    if operation == "push":
+        if not _git_ref_ok(branch):
+            return _error(IMPORT_INVALID_TEXT), path, False
+    elif branch is not None:
+        return _error(IMPORT_INVALID_TEXT), path, False
+    if operation == "clone":
+        if ref is not None and not _git_ref_ok(ref):
+            return _error(IMPORT_INVALID_TEXT), path, False
+    elif ref is not None:
+        return _error(IMPORT_INVALID_TEXT), path, False
+    auth = git["auth"]
+    if not isinstance(auth, dict) or set(auth) != {"type", "username", "secret"}:
+        return _error(IMPORT_INVALID_TEXT), path, False
+    if auth.get("type") != "basic" or any(
+        not isinstance(auth[key], str) or not auth[key] for key in ("username", "secret")
+    ):
+        return _error(IMPORT_INVALID_TEXT), path, False
+    if operation == "push" and not git["allow_push"]:
+        return _error(GIT_OPERATION_DENIED_TEXT), path, False
+    return (
+        {
+            "workspace_git": {
+                "operation": operation,
+                "path": path,
+                "url": url,
+                "remote": remote,
+                "ref": ref,
+                "branch": branch,
+                "allow_push": git["allow_push"],
+                "auth": {"type": "basic", "username": auth["username"], "secret": auth["secret"]},
+                "credential_ref_id": credential_ref_id,
+                "tool_use_id": tool_use_id,
+            }
+        },
+        path,
+        True,
+    )
+
+
+def _git_ref_ok(ref: Any) -> bool:
+    if not isinstance(ref, str) or not ref or ref == "@" or ref.startswith(("-", "/")) or ref.endswith(("/", ".")):
+        return False
+    if ".." in ref or "@{" in ref or "//" in ref:
+        return False
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 or char in "~^:?*[\\" for char in ref):
+        return False
+    return all(not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/"))
+
+
 def _tool_use_id_ok(tool_use_id: Any) -> bool:
     return isinstance(tool_use_id, str) and _TOOL_USE_ID.fullmatch(tool_use_id) is not None
+
+
+def _git_url_allowed(url: str) -> bool:
+    if "?" in url or "#" in url or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
+        return False
+    return _url_structurally_allowed(url)
 
 
 def _url_structurally_allowed(url: str) -> bool:

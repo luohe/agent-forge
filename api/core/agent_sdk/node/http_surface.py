@@ -94,6 +94,7 @@ _ACTOR_TYPE_HEADER = "X-Dify-Actor-Type"
 _ACTOR_ID_HEADER = "X-Dify-Actor-Id"
 _TOOL_CALLER_KEY = web.AppKey("tool_caller", object)
 _WORKSPACE_IMPORT_KEY = web.AppKey("workspace_import_runner", Callable)
+_WORKSPACE_GIT_KEY = web.AppKey("workspace_git_runner", Callable)
 _WORKSPACE_IMPORT_WORKERS = 2
 _WORKSPACE_BACKUP_SERVICE_KEY = web.AppKey("workspace_backup_service", object)
 _RECREATE_DRAIN_TIMEOUT_SECONDS = 5.0
@@ -917,7 +918,12 @@ async def _tool_call(request: web.Request) -> web.StreamResponse:
         return web.json_response(
             {"content": [{"type": "text", "text": f"tool execution failed: {error}"}], "is_error": True}
         )
-    if status == 200 and body.get("tool_use_id") and isinstance(relayed, dict) and "workspace_download" in relayed:
+    if (
+        status == 200
+        and body.get("tool_use_id")
+        and isinstance(relayed, dict)
+        and ("workspace_download" in relayed or "workspace_git" in relayed)
+    ):
         return await _workspace_download_response(request, key, body, relayed, tool_parameters)
     if status == 200:
         return web.json_response(relayed)
@@ -933,7 +939,7 @@ async def _workspace_download_response(
     relayed: dict[str, Any],
     tool_parameters: dict[str, Any],
 ) -> web.StreamResponse:
-    """Stream workspace download progress and exactly one terminal tool result."""
+    """Stream one workspace operation and exactly one terminal tool result."""
     # Fence the runtime before prepare(): once an NDJSON 200 is committed, a
     # stale-instance 409 can no longer replace it and would be swallowed into an
     # in-band import failure instead of reaching the control plane unchanged.
@@ -942,9 +948,11 @@ async def _workspace_download_response(
     response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
     await response.prepare(request)
     try:
-        download = relayed["workspace_download"]
-        parameters = download if isinstance(download, dict) else tool_parameters
-        progress = cast(Callable[..., Any], request.app[_WORKSPACE_IMPORT_KEY])(
+        is_git = "workspace_git" in relayed
+        instruction = relayed.get("workspace_git" if is_git else "workspace_download")
+        parameters = instruction if isinstance(instruction, dict) else tool_parameters
+        runner_key = _WORKSPACE_GIT_KEY if is_git else _WORKSPACE_IMPORT_KEY
+        progress = cast(Callable[..., Any], request.app[runner_key])(
             data_path=data_path,
             tool_use_id=body["tool_use_id"],
             parameters=parameters,
@@ -959,7 +967,9 @@ async def _workspace_download_response(
     except asyncio.CancelledError:
         raise
     except Exception as error:
-        logger.info("workspace import failed: %s", error, exc_info=True)
+        # Git credentials may occur in arbitrary upstream exceptions. Never log
+        # exception text or traceback from this secret-bearing operation boundary.
+        logger.info("workspace operation failed (%s)", type(error).__name__)
         result = {
             "type": "result",
             "content": [{"type": "text", "text": "导入未完成"}],
@@ -2063,6 +2073,7 @@ def create_node_app(
     runner_tokens: object,
     tool_caller: _ToolCallerLike | None = None,
     workspace_import_runner: Callable[..., Any] | None = None,
+    workspace_git_runner: Callable[..., Any] | None = None,
     platform_config_provider: Callable[[], dict[str, Any]] | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
@@ -2140,6 +2151,31 @@ def create_node_app(
         )
 
     app[_WORKSPACE_IMPORT_KEY] = workspace_import_runner or default_workspace_import
+
+    def default_workspace_git(*, data_path, tool_use_id, parameters, app_id, runtime_role, serving):
+        from core.agent_sdk.node.workspace.git_executor import run_workspace_git
+
+        config = platform_config_provider() if platform_config_provider is not None else {}
+        return run_workspace_git(
+            data_path=Path(data_path),
+            operation=parameters.get("operation"),
+            path=parameters.get("path"),
+            url=parameters.get("url"),
+            remote=parameters.get("remote", "origin"),
+            ref=parameters.get("ref"),
+            branch=parameters.get("branch"),
+            allow_push=parameters.get("allow_push", False),
+            auth=parameters.get("auth"),
+            credential_ref_id=parameters.get("credential_ref_id"),
+            tool_use_id=tool_use_id,
+            proxy_url=proxy_url_from_platform_config(config),
+            limits=limits_from_platform_config(config),
+            app_id=app_id,
+            runtime_role=runtime_role,
+            serving=serving,
+        )
+
+    app[_WORKSPACE_GIT_KEY] = workspace_git_runner or default_workspace_git
     if workspace_import_commit_executor is not None:
 
         async def close_workspace_import_commit_executor(_app: web.Application) -> None:

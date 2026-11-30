@@ -1,7 +1,7 @@
 import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { useStore } from '@tanstack/react-form'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
 import BaseForm from '../base-form'
 
@@ -61,6 +61,56 @@ describe('BaseForm', () => {
 
     expect(screen.getByDisplayValue('show'))!.toBeInTheDocument()
     expect(screen.getByDisplayValue('Initial title'))!.toBeInTheDocument()
+  })
+
+  it('should render credential fields inside their configured visual groups', async () => {
+    const schemas: FormSchema[] = [
+      ...baseSchemas,
+      {
+        type: FormTypeEnum.secretInput,
+        name: 'api_key',
+        label: 'API Key',
+        required: false,
+      },
+    ]
+
+    render(
+      <BaseForm
+        formSchemas={schemas}
+        formGroups={[
+          {
+            id: 'git',
+            label: 'Git Credentials',
+            tooltip: 'Git credentials help',
+            fields: ['kind', 'title'],
+          },
+          {
+            id: 'api',
+            label: 'Open API',
+            tooltip: 'Open API help',
+            fields: ['api_key'],
+          },
+        ]}
+      />,
+    )
+
+    const gitGroup = screen.getByRole('group', { name: 'Git Credentials' })
+    const apiGroup = screen.getByRole('group', { name: 'Open API' })
+    expect(within(gitGroup).getByDisplayValue('show')).toBeInTheDocument()
+    expect(within(gitGroup).getByDisplayValue('Initial title')).toBeInTheDocument()
+    expect(within(gitGroup).queryByText('API Key')).not.toBeInTheDocument()
+    expect(within(apiGroup).getByText('API Key')).toBeInTheDocument()
+    expect(within(apiGroup).queryByDisplayValue('show')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Git credentials help' }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Git credentials help')
+    expect(screen.getByRole('button', { name: 'Open API help' })).toBeInTheDocument()
+  })
+
+  it('should keep the original flat layout when no groups are configured', () => {
+    render(<BaseForm formSchemas={baseSchemas} />)
+
+    expect(screen.queryByRole('group')).not.toBeInTheDocument()
   })
 
   it('should hide conditional fields when show_on conditions are not met', () => {

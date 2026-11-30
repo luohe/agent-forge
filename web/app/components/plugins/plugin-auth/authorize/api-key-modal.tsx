@@ -1,6 +1,6 @@
 import type { PluginPayload } from '../types'
 import type { CredentialPermission } from './permission-selector'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormGroup, FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { toast } from '@langgenius/dify-ui/toast'
@@ -72,6 +72,26 @@ const ApiKeyModal = ({
         required: false,
       },
       ...mergedData,
+    ]
+  }, [mergedData, t])
+  const formGroups = useMemo<FormGroup[]>(() => {
+    const fieldNames = new Set(mergedData.map((schema) => schema.name))
+    const codingFields = ['git_username', 'git_secret', 'private_token', 'enable_push']
+    if (!codingFields.every((name) => fieldNames.has(name))) return []
+
+    return [
+      {
+        id: 'git-credentials',
+        label: t(($) => $['auth.credentialGroups.git'], { ns: 'plugin' }),
+        tooltip: t(($) => $['auth.credentialGroups.gitTooltip'], { ns: 'plugin' }),
+        fields: ['git_username', 'git_secret', 'enable_push'],
+      },
+      {
+        id: 'api-token',
+        label: t(($) => $['auth.credentialGroups.api'], { ns: 'plugin' }),
+        tooltip: t(($) => $['auth.credentialGroups.apiTooltip'], { ns: 'plugin' }),
+        fields: ['private_token'],
+      },
     ]
   }, [mergedData, t])
   const defaultValues = formSchemas.reduce(
@@ -176,6 +196,7 @@ const ApiKeyModal = ({
               <AuthForm
                 ref={formRef}
                 formSchemas={formSchemas}
+                formGroups={formGroups}
                 defaultValues={editValues || defaultValues}
                 disabled={disabled}
               />
