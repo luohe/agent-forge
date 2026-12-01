@@ -253,17 +253,19 @@ function replaceWithAuthoritativeHistory(
   }
   const authoritativeIndexById = new Map(authoritative.map((message, index) => [message.id, index]))
   const matchedAuthoritativeIds = new Set<string>()
+  const authoritativeIdByLocalIndex = new Map<number, string>()
   const unresolved: number[] = []
   for (const [index, message] of items.entries()) {
     if (authoritativeIndexById.has(message.id)) {
       matchedAuthoritativeIds.add(message.id)
+      authoritativeIdByLocalIndex.set(index, message.id)
       onReplaced(message)
     } else {
       unresolved.push(index)
     }
   }
 
-  const localOnly: PreviewChatMessage[] = []
+  const unmatchedLocalIndices: number[] = []
   for (const index of unresolved) {
     const message = items[index]!
     const clientMessageId = message.clientMessageId
@@ -304,13 +306,42 @@ function replaceWithAuthoritativeHistory(
         )
       if (candidate) {
         matchedAuthoritativeIds.add(candidate.id)
+        authoritativeIdByLocalIndex.set(index, candidate.id)
         onReplaced(message)
         matched = true
       }
     }
-    if (!matched) localOnly.push(message)
+    if (!matched) unmatchedLocalIndices.push(index)
   }
-  return [...authoritative, ...localOnly]
+
+  // Place local rows only after every optimistic user has been reconciled: an
+  // error can precede the optimistic user that will become its next anchor.
+  // Keeping these rows before that next anchor preserves their original turn;
+  // appending them after the projection makes an old error look newly emitted.
+  const localOnlyByNextAnchor = new Map<string, PreviewChatMessage[]>()
+  const trailingLocalOnly: PreviewChatMessage[] = []
+  for (const index of unmatchedLocalIndices) {
+    const message = items[index]!
+    let nextAnchor: string | undefined
+    for (let cursor = index + 1; cursor < items.length; cursor += 1) {
+      nextAnchor = authoritativeIdByLocalIndex.get(cursor)
+      if (nextAnchor) break
+    }
+    if (nextAnchor) {
+      const group = localOnlyByNextAnchor.get(nextAnchor) ?? []
+      group.push(message)
+      localOnlyByNextAnchor.set(nextAnchor, group)
+    } else {
+      trailingLocalOnly.push(message)
+    }
+  }
+  return [
+    ...authoritative.flatMap((message) => [
+      ...(localOnlyByNextAnchor.get(message.id) ?? []),
+      message,
+    ]),
+    ...trailingLocalOnly,
+  ]
 }
 
 function upsertUserMessage(

@@ -454,6 +454,98 @@ describe('useAgentSession', () => {
     })
   })
 
+  it('keeps a local model error at its original position after later turns reload', async () => {
+    const errorText = 'Failed to authenticate. API Error: 401 model_runtime_identity_unavailable'
+    let detail = sessionDetail([])
+    const getSession = vi.fn(async () => detail)
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalled())
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'first', attachments: [], uploadIds: [] })
+    })
+    const firstClientMessageId = result.current.messages.at(-1)!.clientMessageId!
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'failed-run',
+          clientMessageId: firstClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'failed-run',
+          messageId: 'local-error',
+          answer: errorText,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'error',
+          sequence: 2,
+          runId: 'failed-run',
+          code: 'model_runtime_identity_unavailable',
+        }),
+      )
+    })
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'second', attachments: [], uploadIds: [] })
+    })
+    const secondClientMessageId = result.current.messages.at(-1)!.clientMessageId!
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'message_accepted',
+          sequence: 0,
+          runId: 'recovered-run',
+          clientMessageId: secondClientMessageId,
+        }),
+      )
+      captured.onEvent(
+        evt({
+          event: 'message',
+          sequence: 1,
+          runId: 'recovered-run',
+          messageId: 'recovered-answer',
+          answer: 'recovered',
+        }),
+      )
+      captured.onEvent(
+        evt({ event: 'message_end', sequence: 2, runId: 'recovered-run', code: 'completed' }),
+      )
+    })
+    expect(result.current.messages.map((message) => message.id)).toEqual([
+      firstClientMessageId,
+      'local-error',
+      secondClientMessageId,
+      'recovered-answer',
+    ])
+
+    // The transient SDK error is not persisted, while both user turns and the
+    // recovered answer are authoritative history.
+    detail = sessionDetail([
+      { id: 'first-server-user', role: 'user', content: 'first' },
+      { id: 'second-server-user', role: 'user', content: 'second' },
+      { id: 'recovered-answer', role: 'assistant', content: 'recovered' },
+    ])
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+
+    expect(result.current.messages.map((message) => message.id)).toEqual([
+      'first-server-user',
+      'local-error',
+      'second-server-user',
+      'recovered-answer',
+    ])
+  })
+
   it('keeps a POST-rejected local message distinct from identical server history', async () => {
     const detail = sessionDetail([{ id: 'old-user', role: 'user', content: 'same text' }])
     const { transport } = createFakeTransport({
