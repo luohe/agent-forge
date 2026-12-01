@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from core.agent_sdk.node.workspace.git_repository import GitValidationError, validate_ssh_repository_url
 
@@ -198,9 +199,11 @@ async def _temporary_ssh_auth(
         raise GitAuthError from None
     private_key = _normalize_private_key(auth.get("private_key"))
     try:
-        validate_ssh_repository_url(url)
+        expected_hostname = urlsplit(validate_ssh_repository_url(url)).hostname
     except GitValidationError:
         raise GitAuthError from None
+    if expected_hostname is None:
+        raise GitAuthError
 
     directory = Path(tempfile.mkdtemp(prefix=_SSH_TEMP_PREFIX))
     os.chmod(directory, 0o700)
@@ -236,7 +239,7 @@ async def _temporary_ssh_auth(
         ]
         _write_executable_file(
             wrapper,
-            _build_ssh_wrapper(arguments, identity=identity),
+            _build_ssh_wrapper(arguments, identity=identity, expected_hostname=expected_hostname),
         )
         yield GitAuth(
             env={
@@ -274,7 +277,7 @@ def _quote_proxy_path(path: Path) -> str:
     return shlex.quote(str(path).replace("%", "%%"))
 
 
-def _build_ssh_wrapper(arguments: list[str], *, identity: Path) -> str:
+def _build_ssh_wrapper(arguments: list[str], *, identity: Path, expected_hostname: str) -> str:
     # -F /dev/null ignores only the per-user file. OpenSSH still appends system
     # identity/certificate files, so probe the effective configuration and fail
     # closed before the real invocation if a system file changes a transport input.
@@ -295,6 +298,7 @@ def _build_ssh_wrapper(arguments: list[str], *, identity: Path) -> str:
         f"_SSH = {_SSH_EXECUTABLE!r}\n"
         f"_ARGUMENTS = {arguments[1:]!r}\n"
         f"_IDENTITY = {str(identity)!r}\n"
+        f"_EXPECTED_HOSTNAME = {expected_hostname!r}\n"
         f"_REQUIRED_SCALARS = {required_scalars!r}\n\n"
         "def fail():\n"
         "    os.write(2, b'WORKSPACE_GIT_SSH_CONFIG_FAILED\\n')\n"
@@ -321,11 +325,10 @@ def _build_ssh_wrapper(arguments: list[str], *, identity: Path) -> str:
         "            key, separator, value = line.partition(' ')\n"
         "            if separator:\n"
         "                effective.setdefault(key, []).append(value)\n"
-        "        hosts = effective.get('host', [])\n"
-        "        if len(hosts) != 1:\n"
-        "            fail()\n"
-        "        host = hosts[0].lower()\n"
-        "        if effective.get('hostname', []).copy() != [host]:\n"
+        "        # OpenSSH 8.9 omits `host` from ssh -G output. Compare hostname\n"
+        "        # with the trusted host already validated in the repository URL.\n"
+        "        hostnames = effective.get('hostname', [])\n"
+        "        if [value.lower() for value in hostnames] != [_EXPECTED_HOSTNAME]:\n"
         "            fail()\n"
         "        if effective.get('port') != ['22']:\n"
         "            fail()\n"

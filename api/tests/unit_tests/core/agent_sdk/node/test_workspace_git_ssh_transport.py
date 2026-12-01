@@ -238,6 +238,56 @@ async def test_wrapper_ssh_g_effective_configuration_ignores_user_config_and_age
 
 
 @async_test
+@pytest.mark.parametrize(("target", "expected_returncode"), [("git@coding.example", 0), ("git@other.example", 1)])
+@pytest.mark.skipif(not Path("/usr/bin/ssh").exists(), reason="OpenSSH is not installed at the fixed path")
+async def test_wrapper_ssh_g_supports_openssh_without_host_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, expected_returncode: int
+) -> None:
+    # Ubuntu 22's OpenSSH 8.9 omits `host` from ssh -G output. Newer OpenSSH
+    # versions may print it, so filter it explicitly to exercise both contracts.
+    shim = tmp_path / "ssh-without-host-field"
+    shim.write_text(
+        f"#!{Path(sys.executable).resolve()}\n"
+        "import subprocess\n"
+        "import sys\n"
+        "arguments = sys.argv[1:]\n"
+        "if '-G' not in arguments:\n"
+        "    raise SystemExit(2)\n"
+        "result = subprocess.run(\n"
+        "    ['/usr/bin/ssh', *arguments],\n"
+        "    stdin=subprocess.DEVNULL,\n"
+        "    stdout=subprocess.PIPE,\n"
+        "    stderr=subprocess.PIPE,\n"
+        "    check=False,\n"
+        ")\n"
+        "sys.stdout.buffer.write(b''.join(\n"
+        "    line for line in result.stdout.splitlines(keepends=True)\n"
+        "    if not line.startswith(b'host ')\n"
+        "))\n"
+        "sys.stderr.buffer.write(result.stderr)\n"
+        "raise SystemExit(result.returncode)\n"
+    )
+    shim.chmod(0o700)
+    monkeypatch.setattr(git_auth, "_SSH_EXECUTABLE", str(shim))
+
+    async with enter_ssh_auth(tmp_path) as auth:
+        completed = subprocess.run(
+            [auth.env["GIT_SSH"], "-G", target],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+
+    if expected_returncode == 0:
+        assert completed.returncode == 0, completed.stderr
+        assert b"hostname coding.example\n" in completed.stdout
+    else:
+        assert completed.returncode == 1
+        assert completed.stdout == b""
+        assert completed.stderr == b"WORKSPACE_GIT_SSH_CONFIG_FAILED\n"
+
+
+@async_test
 @pytest.mark.parametrize(
     ("hostile_setting", "expected_effective"),
     [
