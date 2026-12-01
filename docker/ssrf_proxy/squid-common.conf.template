@@ -26,7 +26,10 @@ acl to_private_networks dst ::/96            # deprecated IPv4-compatible
 acl to_private_networks dst fc00::/7
 acl to_private_networks dst fe80::/10
 
+# Git SSH CONNECT tunnels must pass both port guards below.
+acl SSL_ports port 22
 acl SSL_ports port 443
+acl Safe_ports port 22		# ssh
 acl Safe_ports port 80		# http
 acl Safe_ports port 21		# ftp
 acl Safe_ports port 443		# https

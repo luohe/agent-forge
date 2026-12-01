@@ -5,7 +5,11 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[6]
 AGENT_NODE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-node/Dockerfile"
+AGENT_FORGE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-forge/Dockerfile"
+AGENT_FORGE_START_SQUID = REPOSITORY_ROOT / "docker/agent-forge/start-squid.sh"
 DOCKERIGNORE = REPOSITORY_ROOT / ".dockerignore"
+SQUID_COMMON_CONFIG = REPOSITORY_ROOT / "docker/ssrf_proxy/squid-common.conf.template"
+SQUID_CONFIG = REPOSITORY_ROOT / "docker/ssrf_proxy/squid.conf.template"
 
 
 def _docker_logical_instructions(text: str) -> list[str]:
@@ -108,3 +112,22 @@ def test_docker_context_excludes_local_environments_secrets_and_storage() -> Non
     assert "**/.env" in ignored
     assert "api/storage" in ignored
     assert "**/.env.*" not in ignored
+
+
+def test_agent_forge_embedded_squid_allows_git_ssh_connect_through_both_port_guards() -> None:
+    common_lines = set(SQUID_COMMON_CONFIG.read_text(encoding="utf-8").splitlines())
+    proxy_lines = set(SQUID_CONFIG.read_text(encoding="utf-8").splitlines())
+    dockerfile = AGENT_FORGE_DOCKERFILE.read_text(encoding="utf-8")
+    start_squid = AGENT_FORGE_START_SQUID.read_text(encoding="utf-8")
+
+    # This shared template is loaded by the AgentForge image's embedded Squid.
+    assert "COPY docker/ssrf_proxy/squid.conf.template" in dockerfile
+    assert "COPY docker/ssrf_proxy/squid-common.conf.template" in dockerfile
+    assert "expand_env /etc/squid/squid.conf.template > /etc/squid/squid.conf" in start_squid
+    assert "expand_env /etc/squid/dify_common.conf.template > /etc/squid/dify_common.conf" in start_squid
+
+    # Agent Node's CONNECT is subject to Safe_ports as well as SSL_ports.
+    assert "acl Safe_ports port 22\t\t# ssh" in common_lines
+    assert "acl SSL_ports port 22" in common_lines
+    assert "http_access deny !Safe_ports" in proxy_lines
+    assert "http_access deny CONNECT !SSL_ports" in proxy_lines
