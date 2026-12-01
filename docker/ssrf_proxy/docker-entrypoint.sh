@@ -16,15 +16,18 @@
 # [1] The default configuration is changed in the Dockerfile to allow local
 # network connections. See the Dockerfile for further information.
 
+export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/var/log/squid}
+mkdir -p "$SQUID_LOG_DIR"
+
 echo "[ENTRYPOINT] re-create snakeoil self-signed certificate removed in the build process"
 if [ ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]; then
     /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite > /dev/null 2>&1
 fi
 
-tail -F /var/log/squid/access.log 2>/dev/null &
-tail -F /var/log/squid/error.log 2>/dev/null &
-tail -F /var/log/squid/store.log 2>/dev/null &
-tail -F /var/log/squid/cache.log 2>/dev/null &
+tail -F "$SQUID_LOG_DIR/access.log" 2>/dev/null &
+tail -F "$SQUID_LOG_DIR/error.log" 2>/dev/null &
+tail -F "$SQUID_LOG_DIR/store.log" 2>/dev/null &
+tail -F "$SQUID_LOG_DIR/cache.log" 2>/dev/null &
 
 ALLOW_PRIVATE_CONF=/etc/squid/dify_allow_private.conf
 write_optional_private_allowlist() {

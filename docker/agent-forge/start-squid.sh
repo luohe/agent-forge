@@ -11,6 +11,8 @@ set -euo pipefail
 # 默认只服务容器内 127.0.0.1;不绑定 0.0.0.0 以免 3128 意外外泄
 export HTTP_PORT=${SSRF_HTTP_PORT:-127.0.0.1:3128}
 export COREDUMP_DIR=${SSRF_COREDUMP_DIR:-/var/spool/squid}
+export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/export/logs/squid}
+mkdir -p "$SQUID_LOG_DIR"
 
 ALLOW_PRIVATE_CONF=/etc/squid/dify_allow_private.conf
 write_optional_private_allowlist() {

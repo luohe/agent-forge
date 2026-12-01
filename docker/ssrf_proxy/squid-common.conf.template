@@ -90,5 +90,6 @@ dns_timeout 30 seconds
 dns_retransmit_interval 5 seconds
 
 logformat dify_log %ts.%03tu %6tr %>a %Ss/%03>Hs %<st %rm %ru %[un %Sh/%<a %mt
-access_log daemon:/var/log/squid/access.log dify_log
+access_log daemon:${SQUID_LOG_DIR}/access.log dify_log
+cache_log ${SQUID_LOG_DIR}/cache.log
 logfile_rotate 10

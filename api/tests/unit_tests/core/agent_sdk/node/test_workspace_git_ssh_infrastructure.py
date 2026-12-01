@@ -7,6 +7,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[6]
 AGENT_NODE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-node/Dockerfile"
 AGENT_FORGE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-forge/Dockerfile"
 AGENT_FORGE_START_SQUID = REPOSITORY_ROOT / "docker/agent-forge/start-squid.sh"
+SSRF_PROXY_ENTRYPOINT = REPOSITORY_ROOT / "docker/ssrf_proxy/docker-entrypoint.sh"
 DOCKERIGNORE = REPOSITORY_ROOT / ".dockerignore"
 SQUID_COMMON_CONFIG = REPOSITORY_ROOT / "docker/ssrf_proxy/squid-common.conf.template"
 SQUID_CONFIG = REPOSITORY_ROOT / "docker/ssrf_proxy/squid.conf.template"
@@ -131,3 +132,19 @@ def test_agent_forge_embedded_squid_allows_git_ssh_connect_through_both_port_gua
     assert "acl SSL_ports port 22" in common_lines
     assert "http_access deny !Safe_ports" in proxy_lines
     assert "http_access deny CONNECT !SSL_ports" in proxy_lines
+
+
+def test_agent_forge_embedded_squid_writes_logs_under_export() -> None:
+    common = SQUID_COMMON_CONFIG.read_text(encoding="utf-8")
+    start_squid = AGENT_FORGE_START_SQUID.read_text(encoding="utf-8")
+    standalone_entrypoint = SSRF_PROXY_ENTRYPOINT.read_text(encoding="utf-8")
+
+    assert "export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/export/logs/squid}" in start_squid
+    assert 'mkdir -p "$SQUID_LOG_DIR"' in start_squid
+    assert "access_log daemon:${SQUID_LOG_DIR}/access.log dify_log" in common
+    assert "cache_log ${SQUID_LOG_DIR}/cache.log" in common
+    assert "/var/log/squid" not in common
+
+    # The standalone SSRF image retains its existing log directory.
+    assert "export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/var/log/squid}" in standalone_entrypoint
+    assert 'tail -F "$SQUID_LOG_DIR/access.log"' in standalone_entrypoint
