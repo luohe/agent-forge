@@ -44,6 +44,7 @@ def test_platform_config_carries_ssrf_and_drops_plugin_daemon(monkeypatch) -> No
     assert "plugin_daemon_url" not in cfg
     assert "plugin_daemon_key" not in cfg
     assert "plugin_daemon_timeout" not in cfg
+    assert "workspace_git_ssh_known_hosts" not in cfg
 
 
 def test_platform_config_carries_workspace_backup_and_normalized_oss(monkeypatch) -> None:

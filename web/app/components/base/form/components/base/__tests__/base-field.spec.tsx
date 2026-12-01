@@ -1,12 +1,14 @@
-import type { AnyFieldApi } from '@tanstack/react-form'
+import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
 import type { FormSchema } from '@/app/components/base/form/types'
 import { useForm } from '@tanstack/react-form'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { getTransformedValuesWhenSecretInputPristine } from '@/app/components/base/form/utils/secret-input'
 import BaseField from '../base-field'
 
 const mockDynamicOptions = vi.fn()
+const mockCopy = vi.fn()
 
 vi.mock('@/hooks/use-i18n', () => ({
   useRenderI18nObject: () => (content: Record<string, string>) =>
@@ -17,12 +19,17 @@ vi.mock('@/service/use-triggers', () => ({
   useTriggerPluginDynamicOptions: (...args: unknown[]) => mockDynamicOptions(...args),
 }))
 
+vi.mock('foxact/use-clipboard', () => ({
+  useClipboard: () => ({ copied: false, copy: mockCopy }),
+}))
+
 const renderBaseField = ({
   formSchema,
   defaultValues,
   fieldState,
   onChange,
   showCurrentValue = false,
+  withOutsideButton = false,
 }: {
   formSchema: FormSchema
   defaultValues?: Record<string, unknown>
@@ -33,12 +40,15 @@ const renderBaseField = ({
   }
   onChange?: (field: string, value: unknown) => void
   showCurrentValue?: boolean
+  withOutsideButton?: boolean
 }) => {
+  let formApi: AnyFormApi | undefined
   const TestComponent = () => {
     const form = useForm({
       defaultValues: defaultValues ?? { [formSchema.name]: '' },
       onSubmit: async () => {},
     })
+    formApi = form as unknown as AnyFormApi
 
     return (
       <>
@@ -57,11 +67,13 @@ const renderBaseField = ({
             {(value) => <div data-testid="field-value">{String(value)}</div>}
           </form.Subscribe>
         )}
+        {withOutsideButton && <button type="button">Outside</button>}
       </>
     )
   }
 
-  return render(<TestComponent />)
+  const result = render(<TestComponent />)
+  return { ...result, form: formApi as AnyFormApi }
 }
 
 describe('BaseField', () => {
@@ -226,18 +238,282 @@ describe('BaseField', () => {
     )
   })
 
+  it('should expose provider help as a tooltip when no help link is configured', async () => {
+    renderBaseField({
+      formSchema: {
+        type: FormTypeEnum.secretInput,
+        name: 'credential',
+        label: 'Credential',
+        required: false,
+        help: 'How this credential is used',
+      },
+      defaultValues: { credential: '' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'How this credential is used' }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent('How this credential is used')
+  })
+
   it('should render secret input with password type', () => {
+    const onChange = vi.fn()
     renderBaseField({
       formSchema: {
         type: FormTypeEnum.secretInput,
         name: 'token',
         label: 'Token',
         required: false,
+        showCopy: true,
       },
       defaultValues: { token: 'abc' },
+      onChange,
     })
 
-    expect(screen.getByDisplayValue('abc')).toHaveAttribute('type', 'password')
+    const input = screen.getByDisplayValue('abc')
+    expect(input.tagName).toBe('INPUT')
+    expect(input).toHaveAttribute('type', 'password')
+    expect(input).toHaveAttribute('name', 'token')
+    expect(screen.getByRole('button')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'single-line-key' } })
+    expect(onChange).toHaveBeenCalledWith('token', 'single-line-key')
+    expect(screen.getByDisplayValue('single-line-key').tagName).toBe('INPUT')
+    expect(screen.getByDisplayValue('single-line-key')).toHaveAttribute('type', 'password')
+  })
+
+  it('should keep focus, keyboard input, and LF form values after a multiline paste', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const formSchema: FormSchema = {
+      type: FormTypeEnum.secretInput,
+      name: 'pem_secret',
+      label: 'PEM secret',
+      required: false,
+    }
+    const { form } = renderBaseField({
+      formSchema,
+      defaultValues: { pem_secret: '' },
+      onChange,
+      withOutsideButton: true,
+    })
+
+    const input = screen.getByPlaceholderText('common.placeholder.input')
+    expect(input.tagName).toBe('INPUT')
+    await user.click(input)
+    await user.paste('first line\r\n\r\nsecond line\r')
+
+    const pastedValue = 'first line\n\nsecond line\n'
+    const textarea = screen.getByPlaceholderText('common.placeholder.input') as HTMLTextAreaElement
+    expect(textarea.tagName).toBe('TEXTAREA')
+    expect(textarea).toHaveFocus()
+    expect(textarea).toHaveValue(pastedValue)
+    expect(textarea).toHaveAttribute('spellcheck', 'false')
+    expect(textarea).toHaveAttribute('autocorrect', 'off')
+    expect(textarea).toHaveAttribute('autocapitalize', 'off')
+    expect(textarea.selectionStart).toBe(pastedValue.length)
+    expect(textarea.selectionEnd).toBe(pastedValue.length)
+    expect(onChange).toHaveBeenLastCalledWith('pem_secret', pastedValue)
+    expect(form.store.state.values.pem_secret).toBe(pastedValue)
+
+    await user.keyboard('third')
+    const editedValue = `${pastedValue}third`
+    expect(textarea).toHaveFocus()
+    expect(textarea).toHaveValue(editedValue)
+    expect(form.store.state.values.pem_secret).toBe(editedValue)
+    expect(getTransformedValuesWhenSecretInputPristine([formSchema], form).pem_secret).toBe(
+      editedValue,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Outside' }))
+    expect(textarea).not.toHaveFocus()
+    expect(textarea).toHaveValue('••••••••••\n\n•••••••••••\n•••••')
+    expect(form.store.state.values.pem_secret).toBe(editedValue)
+    expect(getTransformedValuesWhenSecretInputPristine([formSchema], form).pem_secret).toBe(
+      editedValue,
+    )
+  })
+
+  it('should normalize pasted line endings and restore the caret after replacing a selection', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const formSchema: FormSchema = {
+      type: FormTypeEnum.secretInput,
+      name: 'other_secret',
+      label: 'Other secret',
+      required: false,
+    }
+    const { form } = renderBaseField({
+      formSchema,
+      defaultValues: { other_secret: 'prefix--suffix' },
+      onChange,
+    })
+
+    const input = screen.getByDisplayValue('prefix--suffix') as HTMLInputElement
+    await user.click(input)
+    input.setSelectionRange(7, 8)
+    await user.paste('middle\r\nnext\rlast')
+
+    const pastedValue = 'prefix-middle\nnext\nlastsuffix'
+    const textarea = screen.getByPlaceholderText('common.placeholder.input') as HTMLTextAreaElement
+    expect(textarea).toHaveFocus()
+    expect(textarea.selectionStart).toBe(23)
+    expect(textarea.selectionEnd).toBe(23)
+    expect(onChange).toHaveBeenLastCalledWith('other_secret', pastedValue)
+    expect(form.store.state.values.other_secret).toBe(pastedValue)
+
+    await user.keyboard('!')
+    expect(form.store.state.values.other_secret).toBe('prefix-middle\nnext\nlast!suffix')
+  })
+
+  it('should keep DOM focus and focus state aligned when an external value enables multiline', async () => {
+    const user = userEvent.setup()
+    const { form } = renderBaseField({
+      formSchema: {
+        type: FormTypeEnum.secretInput,
+        name: 'other_secret',
+        label: 'Other secret',
+        required: false,
+      },
+      defaultValues: { other_secret: 'single-value' },
+    })
+
+    const input = screen.getByDisplayValue('single-value')
+    await user.click(input)
+    expect(input).toHaveFocus()
+
+    act(() => {
+      form.setFieldValue('other_secret', 'external\r\nvalue')
+    })
+
+    const textarea = screen.getByPlaceholderText('common.placeholder.input') as HTMLTextAreaElement
+    expect(textarea.tagName).toBe('TEXTAREA')
+    expect(textarea).toHaveFocus()
+    expect(form.store.state.values.other_secret).toBe('external\r\nvalue')
+
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    await user.keyboard('!')
+    expect(form.store.state.values.other_secret).toBe('external\nvalue!')
+  })
+  it('should restore a stable single-line password input whenever a multiline secret is cleared', async () => {
+    const user = userEvent.setup()
+    const { form } = renderBaseField({
+      formSchema: {
+        type: FormTypeEnum.secretInput,
+        name: 'other_secret',
+        label: 'Other secret',
+        required: false,
+      },
+      defaultValues: { other_secret: 'first line\nsecond line' },
+      withOutsideButton: true,
+    })
+
+    const textarea = document.getElementById('other_secret') as HTMLTextAreaElement
+    await user.click(textarea)
+    await user.clear(textarea)
+
+    const input = document.getElementById('other_secret') as HTMLInputElement
+    expect(input.tagName).toBe('INPUT')
+    expect(input).toHaveAttribute('type', 'password')
+    expect(input).toHaveValue('')
+    expect(input).toHaveFocus()
+    expect(form.store.state.values.other_secret).toBe('')
+
+    await user.keyboard('fresh-secret')
+    expect(input).toHaveValue('fresh-secret')
+    expect(form.store.state.values.other_secret).toBe('fresh-secret')
+
+    await user.paste('new first line\nnew second line')
+    const nextTextarea = document.getElementById('other_secret') as HTMLTextAreaElement
+    expect(nextTextarea.tagName).toBe('TEXTAREA')
+    expect(nextTextarea).toHaveFocus()
+    await user.clear(nextTextarea)
+
+    const nextInput = document.getElementById('other_secret') as HTMLInputElement
+    expect(nextInput.tagName).toBe('INPUT')
+    expect(nextInput).toHaveValue('')
+    expect(nextInput).toHaveFocus()
+    expect(form.store.state.values.other_secret).toBe('')
+
+    await user.click(screen.getByRole('button', { name: 'Outside' }))
+    expect(nextInput).not.toHaveFocus()
+    expect(nextInput.tagName).toBe('INPUT')
+  })
+
+  it('should keep disabled multiline values masked without changing pristine submission', () => {
+    const initialValue = 'alpha\r\n\r\nbeta\rgamma'
+    const formSchema: FormSchema = {
+      type: FormTypeEnum.secretInput,
+      name: 'other_secret',
+      label: 'Other secret',
+      required: false,
+      placeholder: 'Enter a secret',
+      disabled: true,
+      showCopy: true,
+    }
+    const { form } = renderBaseField({
+      formSchema,
+      defaultValues: { other_secret: initialValue },
+      fieldState: {
+        validateStatus: FormItemValidateStatusEnum.Error,
+        errors: ['Invalid secret'],
+      },
+    })
+
+    const textarea = screen.getByPlaceholderText('Enter a secret')
+    expect(textarea).toHaveValue('•••••\n\n••••\n•••••')
+    expect(textarea).toHaveAttribute('id', 'other_secret')
+    expect(textarea).toHaveAttribute('name', 'other_secret')
+    expect(textarea).toHaveAttribute('placeholder', 'Enter a secret')
+    expect(textarea).toBeDisabled()
+    expect(textarea).toHaveClass('border-components-input-border-destructive')
+    expect(screen.getByRole('button')).toBeInTheDocument()
+    expect(form.store.state.values.other_secret).toBe(initialValue)
+    expect(getTransformedValuesWhenSecretInputPristine([formSchema], form).other_secret).toBe(
+      '[__HIDDEN__]',
+    )
+  })
+
+  it('should edit with LF line endings and copy the real value instead of the mask', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const initialValue = 'alpha\r\n\r\nbeta\rgamma'
+    const normalizedValue = 'alpha\n\nbeta\ngamma'
+    const formSchema: FormSchema = {
+      type: FormTypeEnum.secretInput,
+      name: 'other_secret',
+      label: 'Other secret',
+      required: false,
+      showCopy: true,
+    }
+    const { form } = renderBaseField({
+      formSchema,
+      defaultValues: { other_secret: initialValue },
+      onChange,
+    })
+
+    const textarea = screen.getByPlaceholderText('common.placeholder.input') as HTMLTextAreaElement
+    expect(textarea).toHaveValue('•••••\n\n••••\n•••••')
+    expect(form.store.state.values.other_secret).toBe(initialValue)
+    expect(getTransformedValuesWhenSecretInputPristine([formSchema], form).other_secret).toBe(
+      '[__HIDDEN__]',
+    )
+
+    await user.click(textarea)
+    expect(textarea).toHaveFocus()
+    expect(textarea).toHaveValue(normalizedValue)
+    textarea.setSelectionRange(normalizedValue.length, normalizedValue.length)
+    await user.keyboard('!')
+
+    const editedValue = `${normalizedValue}!`
+    expect(onChange).toHaveBeenLastCalledWith('other_secret', editedValue)
+    expect(form.store.state.values.other_secret).toBe(editedValue)
+    expect(getTransformedValuesWhenSecretInputPristine([formSchema], form).other_secret).toBe(
+      editedValue,
+    )
+
+    await user.click(screen.getByRole('button'))
+    expect(mockCopy).toHaveBeenCalledWith(editedValue)
+    expect(textarea).toHaveValue('•••••\n\n••••\n••••••')
+    expect(form.store.state.values.other_secret).toBe(editedValue)
   })
 
   it('should render number input with number type', () => {

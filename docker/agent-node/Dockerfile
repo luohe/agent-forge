@@ -92,8 +92,11 @@ RUN find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' 
       docker.io \
       iptables \
       iproute2 \
+      openssh-client \
       openssh-server \
  && mkdir -p /run/sshd \
+ # Preserve the stock client configuration except for environment forwarding.
+ && sed -i -E 's/^[[:space:]]*SendEnv[[:space:]].*/    SendEnv -*/' /etc/ssh/ssh_config \
  && sed -i \
       -e 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' \
       -e 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' \

@@ -1,6 +1,6 @@
 import type { PluginPayload } from '../types'
 import type { CredentialPermission } from './permission-selector'
-import type { FormGroup, FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { toast } from '@langgenius/dify-ui/toast'
@@ -12,6 +12,7 @@ import { FormTypeEnum } from '@/app/components/base/form/types'
 import Loading from '@/app/components/base/loading'
 import { PermissionLevel } from '@/models/permission'
 import { ReadmeEntrance } from '../../readme-panel/entrance'
+import { getCredentialFormGuide } from '../credential-groups'
 import {
   useAddPluginCredentialHook,
   useGetPluginCredentialSchemaHook,
@@ -63,6 +64,10 @@ const ApiKeyModal = ({
 
     return data
   }, [formSchemasFromProps, data])
+  const credentialFormGuide = useMemo(
+    () => getCredentialFormGuide(pluginPayload.provider, mergedData, t),
+    [mergedData, pluginPayload.provider, t],
+  )
   const formSchemas = useMemo(() => {
     return [
       {
@@ -71,29 +76,10 @@ const ApiKeyModal = ({
         label: t(($) => $['auth.authorizationName'], { ns: 'plugin' }),
         required: false,
       },
-      ...mergedData,
+      ...(credentialFormGuide?.formSchemas ?? mergedData),
     ]
-  }, [mergedData, t])
-  const formGroups = useMemo<FormGroup[]>(() => {
-    const fieldNames = new Set(mergedData.map((schema) => schema.name))
-    const codingFields = ['git_username', 'git_secret', 'private_token', 'enable_push']
-    if (!codingFields.every((name) => fieldNames.has(name))) return []
-
-    return [
-      {
-        id: 'git-credentials',
-        label: t(($) => $['auth.credentialGroups.git'], { ns: 'plugin' }),
-        tooltip: t(($) => $['auth.credentialGroups.gitTooltip'], { ns: 'plugin' }),
-        fields: ['git_username', 'git_secret', 'enable_push'],
-      },
-      {
-        id: 'api-token',
-        label: t(($) => $['auth.credentialGroups.api'], { ns: 'plugin' }),
-        tooltip: t(($) => $['auth.credentialGroups.apiTooltip'], { ns: 'plugin' }),
-        fields: ['private_token'],
-      },
-    ]
-  }, [mergedData, t])
+  }, [credentialFormGuide, mergedData, t])
+  const formGroups = credentialFormGuide?.groups ?? []
   const defaultValues = formSchemas.reduce(
     (acc, schema) => {
       if (schema.default) acc[schema.name] = schema.default
@@ -190,6 +176,14 @@ const ApiKeyModal = ({
             {isLoading && (
               <div className="flex h-40 items-center justify-center">
                 <Loading />
+              </div>
+            )}
+            {!isLoading && !!mergedData.length && credentialFormGuide?.notice && (
+              <div
+                role="note"
+                className="mb-4 rounded-lg border border-divider-subtle bg-background-section-burn px-3 py-2 system-xs-regular text-text-secondary"
+              >
+                {credentialFormGuide.notice}
               </div>
             )}
             {!isLoading && !!mergedData.length && (

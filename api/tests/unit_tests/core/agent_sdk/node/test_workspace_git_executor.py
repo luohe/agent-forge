@@ -5,6 +5,7 @@ import functools
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -27,6 +28,12 @@ from core.agent_sdk.node.workspace.url_import import ImportLimits
 
 REMOTE = "https://git.example.test/project.git"
 SECRET = "workspace-git-token-must-not-leak"
+SSH_INPUT_URL = "ssh://git@Coding.Example:22/group/repo.git"
+SSH_CANONICAL_URL = "ssh://git@coding.example/group/repo.git"
+SSH_PRIVATE_KEY_BODY = "cHJpdmF0ZS1rZXk="
+SSH_PRIVATE_KEY = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{SSH_PRIVATE_KEY_BODY}\n-----END OPENSSH PRIVATE KEY-----\n"
+SSH_PROXY_SECRET = "workspace-ssh-proxy-secret-must-not-leak"
+SSH_PROXY_URL = f"http://proxy-user:{SSH_PROXY_SECRET}@proxy.internal:3128"
 
 
 def async_test(function):
@@ -74,10 +81,11 @@ def make_remote(tmp_path: Path) -> tuple[Path, Path]:
 
 
 class LocalRemoteRunner:
-    """Map only the test HTTPS URL to a temporary bare repo using child-env config."""
+    """Map only the test remote URL to a temporary bare repo using child-env config."""
 
-    def __init__(self, remote: Path) -> None:
+    def __init__(self, remote: Path, remote_url: str = REMOTE) -> None:
         self.remote = remote
+        self.remote_url = remote_url
         self.delegate = GitCommandRunner()
         self.calls: list[tuple[list[str], dict[str, str]]] = []
 
@@ -87,7 +95,7 @@ class LocalRemoteRunner:
             {
                 "GIT_CONFIG_COUNT": "2",
                 "GIT_CONFIG_KEY_0": f"url.{self.remote}.insteadOf",
-                "GIT_CONFIG_VALUE_0": REMOTE,
+                "GIT_CONFIG_VALUE_0": self.remote_url,
                 "GIT_CONFIG_KEY_1": "protocol.file.allow",
                 "GIT_CONFIG_VALUE_1": "always",
             }
@@ -95,6 +103,20 @@ class LocalRemoteRunner:
         kwargs["env"] = env
         self.calls.append((list(argv), dict(env)))
         return await self.delegate.run(argv, **kwargs)
+
+
+class LocalSshRemoteRunner(LocalRemoteRunner):
+    """Fake SSH auth over local file Git; executor flow only, not real SSH transport acceptance."""
+
+    def __init__(self, remote: Path) -> None:
+        super().__init__(remote, SSH_CANONICAL_URL)
+        self.preflight_calls: list[tuple[list[str], dict]] = []
+
+    async def run(self, argv, **kwargs) -> GitCommandResult:
+        if argv[0] == "/usr/bin/ssh-keygen":
+            self.preflight_calls.append((list(argv), dict(kwargs)))
+            return GitCommandResult(b"ssh-ed25519 public-key-output-must-be-discarded\n")
+        return await super().run(argv, **kwargs)
 
 
 def limits(**values) -> ImportLimits:
@@ -134,6 +156,36 @@ def options(tmp_path: Path, remote_repo: Path, **values):
     }
     settings.update(values)
     return settings
+
+
+def ssh_options(tmp_path: Path, remote_repo: Path, **values):
+    runner = values.pop("command_runner", None) or LocalSshRemoteRunner(remote_repo)
+    settings = options(tmp_path, remote_repo, command_runner=runner)
+    settings.update(
+        {
+            "url": SSH_INPUT_URL,
+            "auth": {"type": "ssh_key", "private_key": SSH_PRIVATE_KEY},
+            "proxy_url": SSH_PROXY_URL,
+        }
+    )
+    settings.update(values)
+    return settings
+
+
+def assert_recursive_secrets_absent(value, secrets: tuple[str, ...]) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            assert_recursive_secrets_absent(key, secrets)
+            assert_recursive_secrets_absent(item, secrets)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            assert_recursive_secrets_absent(item, secrets)
+    elif isinstance(value, bytes):
+        for secret in secrets:
+            assert secret.encode() not in value
+    elif isinstance(value, str):
+        for secret in secrets:
+            assert secret not in value
 
 
 async def collect(settings) -> list[dict]:
@@ -596,6 +648,58 @@ async def test_command_idle_timeout_and_cancellation_kill_process_group(tmp_path
 
 
 @async_test
+async def test_cancellation_kills_surviving_group_after_leader_has_exited(tmp_path: Path) -> None:
+    runner = GitCommandRunner()
+    child_pid = tmp_path / "orphan-child.pid"
+    child_ready = tmp_path / "orphan-child.ready"
+    leader_pid = tmp_path / "leader.pid"
+    child_code = (
+        "import pathlib,signal,time;"
+        "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+        f"pathlib.Path({str(child_ready)!r}).write_text('ready');"
+        "time.sleep(30)"
+    )
+    script = (
+        "import os,pathlib,subprocess,sys;"
+        f"pathlib.Path({str(leader_pid)!r}).write_text(str(os.getpid()));"
+        f"child=subprocess.Popen([sys.executable,'-c',{child_code!r}]);"
+        f"pathlib.Path({str(child_pid)!r}).write_text(str(child.pid));"
+        "print('ready',flush=True)"
+    )
+    ready = asyncio.Event()
+    task = asyncio.create_task(runner.run([sys.executable, "-c", script], idle_seconds=5, on_activity=ready.set))
+    await asyncio.wait_for(ready.wait(), 1)
+    while not child_pid.exists() or not child_ready.exists() or not leader_pid.exists():
+        await asyncio.sleep(0.01)
+    pid = int(child_pid.read_text())
+    leader = int(leader_pid.read_text())
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(leader)], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith("Z"):
+            break
+        await asyncio.sleep(0.01)
+    else:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        pytest.fail("test leader did not exit")
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        os.kill(pid, signal.SIGKILL)
+        pytest.fail("child survived group cleanup after its leader had exited")
+
+
+@async_test
 async def test_command_classifies_authentication_failure_without_exposing_stderr() -> None:
     runner = GitCommandRunner()
     script = (
@@ -620,4 +724,340 @@ async def test_authentication_failure_returns_fixed_actionable_text(tmp_path: Pa
     events = await collect(options(tmp_path, tmp_path / "unused", command_runner=AuthenticationFailedRunner()))
     assert result(events) == git_executor.GIT_AUTH_FAILED_TEXT
     assert SECRET not in result(events)
+    assert not (tmp_path / "node/workspace/repo").exists()
+
+
+@async_test
+@pytest.mark.parametrize("reason", ["ssh_authentication_failed", "ssh_network_failed"])
+async def test_https_executor_does_not_map_ssh_reasons_from_legacy_runners(tmp_path: Path, reason: str) -> None:
+    class LegacyRunner:
+        async def run(self, argv, **kwargs):
+            raise GitCommandError(128, reason=reason)
+
+    events = await collect(options(tmp_path, tmp_path / "unused", command_runner=LegacyRunner()))
+    assert result(events) == git_executor.GIT_INCOMPLETE_TEXT
+
+
+@async_test
+async def test_ssh_executor_five_operations_with_fake_file_transport(tmp_path, caplog) -> None:
+    """Exercise all executor operations without claiming real OpenSSH transport acceptance."""
+    caplog.set_level("INFO")
+    source, remote = make_remote(tmp_path)
+    runner = LocalSshRemoteRunner(remote)
+    secrets = (SSH_PRIVATE_KEY, SSH_PRIVATE_KEY_BODY, SSH_PROXY_SECRET, SSH_PROXY_URL)
+
+    cloned = await collect(ssh_options(tmp_path, remote, command_runner=runner, limits=limits(idle_seconds=30)))
+    assert_success(cloned, "clone")
+    repo = tmp_path / "node/workspace/repo"
+    assert git(repo, "config", "--get", "remote.origin.url") == SSH_CANONICAL_URL
+    binding = json.loads(next((tmp_path / "node/import-results/git-repositories").glob("*.json")).read_text())
+    assert binding["origin_url"] == SSH_CANONICAL_URL
+
+    new_head = commit_file(source, "remote.txt", "from SSH remote\n", "SSH remote update")
+    git(source, "push", "origin", "main")
+    for operation, extra in (
+        ("fetch", {}),
+        ("ls_remote", {}),
+        ("pull", {}),
+        ("push", {"branch": "agent-result", "allow_push": True}),
+    ):
+        events = await collect(
+            ssh_options(
+                tmp_path,
+                remote,
+                operation=operation,
+                tool_use_id=f"ssh-{operation}",
+                command_runner=runner,
+                limits=limits(idle_seconds=30),
+                **extra,
+            )
+        )
+        assert_success(events, operation)
+        assert_recursive_secrets_absent(events, secrets)
+    assert git(repo, "rev-parse", "HEAD") == new_head
+    assert git(remote, "rev-parse", "refs/heads/agent-result") == new_head
+
+    assert len(runner.preflight_calls) == 5
+    for argv, kwargs in runner.preflight_calls:
+        assert argv[:5] == ["/usr/bin/ssh-keygen", "-y", "-P", "", "-f"]
+        assert len(argv) == 6
+        assert "-c" not in argv
+        assert kwargs["idle_seconds"] == 20
+        assert set(kwargs) == {"env", "idle_seconds"}
+        assert kwargs["env"]["GIT_SSH"]
+        assert_recursive_secrets_absent(argv, secrets)
+        assert_recursive_secrets_absent(kwargs["env"], secrets)
+    assert len(runner.calls) > 5
+    for argv, env in runner.calls:
+        assert "protocol.version=0" in argv
+        assert env["GIT_SSH_VARIANT"] == "ssh"
+        assert_recursive_secrets_absent(argv, secrets)
+        assert_recursive_secrets_absent(env, secrets)
+    assert_recursive_secrets_absent(caplog.text, secrets)
+    assert "public-key-output-must-be-discarded" not in caplog.text
+    for path in (tmp_path / "node").rglob("*"):
+        if path.is_file():
+            assert_recursive_secrets_absent(path.read_bytes(), secrets)
+
+
+@async_test
+async def test_ssh_canonical_binding_and_clone_replay_accept_equivalent_input_url(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    first = await collect(ssh_options(tmp_path, remote))
+    assert_success(first, "clone")
+
+    class NoCommands:
+        async def run(self, argv, **kwargs):
+            raise AssertionError("canonical clone replay must not execute Git or ssh-keygen")
+
+    replayed = await collect(ssh_options(tmp_path, remote, command_runner=NoCommands()))
+    assert result(replayed) == result(first)
+
+    runner = LocalSshRemoteRunner(remote)
+    fetched = await collect(
+        ssh_options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            url="ssh://git@CODING.EXAMPLE:22/group/repo.git",
+            tool_use_id="canonical-fetch",
+            command_runner=runner,
+        )
+    )
+    assert_success(fetched, "fetch")
+
+    wrong_runner = LocalSshRemoteRunner(remote)
+    wrong = await collect(
+        ssh_options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            url="ssh://git@coding.example/group/other.git",
+            tool_use_id="wrong-ssh-binding",
+            command_runner=wrong_runner,
+        )
+    )
+    assert result(wrong) == git_executor.GIT_REPOSITORY_MISMATCH_TEXT
+    assert wrong_runner.calls == []
+    assert wrong_runner.preflight_calls == []
+
+
+@async_test
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"url": REMOTE},
+        {"auth": {"type": "basic", "username": "git-user", "secret": SECRET}},
+        {"auth": {"type": "ssh_key", "private_key": SSH_PRIVATE_KEY, "secret": SECRET}},
+        {"auth": {"type": "ssh_key", "private_key": SSH_PRIVATE_KEY, "known_hosts": "untrusted"}},
+        {"auth": {"type": "unknown", "private_key": SSH_PRIVATE_KEY}},
+    ],
+)
+async def test_ssh_scheme_and_exact_auth_union_are_bound_before_any_command(tmp_path, overrides) -> None:
+    _, remote = make_remote(tmp_path)
+    settings = ssh_options(tmp_path, remote)
+    settings.update(overrides)
+    events = await collect(settings)
+    assert result(events) == git_executor.GIT_INVALID_TEXT
+    runner = settings["command_runner"]
+    assert runner.calls == []
+    assert runner.preflight_calls == []
+
+
+@async_test
+async def test_ssh_denied_push_and_missing_host_key_do_not_open_git_network(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+    await collect(ssh_options(tmp_path, remote))
+
+    denied_runner = LocalSshRemoteRunner(remote)
+    denied = await collect(
+        ssh_options(
+            tmp_path,
+            remote,
+            operation="push",
+            branch="must-not-push",
+            allow_push=False,
+            tool_use_id="denied-ssh-push",
+            command_runner=denied_runner,
+        )
+    )
+    assert result(denied) == git_executor.GIT_DENIED_TEXT
+    assert denied_runner.calls == []
+
+
+@async_test
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("ssh_authentication_failed", "auth"),
+        ("ssh_network_failed", "network"),
+    ],
+)
+async def test_ssh_command_reasons_map_to_fixed_error_text_without_secrets(tmp_path, caplog, reason, expected) -> None:
+    caplog.set_level("INFO")
+    _, remote = make_remote(tmp_path)
+
+    class FailedRunner(LocalSshRemoteRunner):
+        async def run(self, argv, **kwargs):
+            if argv[0] != "/usr/bin/ssh-keygen":
+                raise GitCommandError(255, reason=reason)
+            return await super().run(argv, **kwargs)
+
+    events = await collect(ssh_options(tmp_path, remote, command_runner=FailedRunner(remote)))
+    expected_text = {
+        "auth": "Git SSH 认证或仓库权限校验失败，请检查私钥和仓库权限",
+        "network": git_executor.GIT_NETWORK_FAILED_TEXT,
+    }[expected]
+    assert result(events) == expected_text
+    assert_recursive_secrets_absent(events, (SSH_PRIVATE_KEY, SSH_PRIVATE_KEY_BODY, SSH_PROXY_SECRET))
+    assert_recursive_secrets_absent(caplog.text, (SSH_PRIVATE_KEY, SSH_PRIVATE_KEY_BODY, SSH_PROXY_SECRET))
+
+
+@async_test
+@pytest.mark.parametrize("failure", [GitCommandError(255), RuntimeError("private key parser failed")])
+async def test_ssh_key_preflight_failure_is_auth_error_and_never_runs_git(tmp_path, caplog, failure) -> None:
+    caplog.set_level("INFO")
+    _, remote = make_remote(tmp_path)
+
+    class PreflightFailedRunner:
+        def __init__(self) -> None:
+            self.calls = []
+
+        async def run(self, argv, **kwargs):
+            self.calls.append(list(argv))
+            assert argv[0] == "/usr/bin/ssh-keygen", "preflight failure must happen before every Git command"
+            raise failure
+
+    runner = PreflightFailedRunner()
+    events = await collect(ssh_options(tmp_path, remote, command_runner=runner))
+    assert result(events) == "Git SSH 认证或仓库权限校验失败，请检查私钥和仓库权限"
+    assert len(runner.calls) == 1
+    assert "private key parser failed" not in caplog.text
+    assert_recursive_secrets_absent(events, (SSH_PRIVATE_KEY, SSH_PRIVATE_KEY_BODY, SSH_PROXY_SECRET))
+
+
+@async_test
+async def test_ssh_key_preflight_timeout_keeps_existing_timeout_semantics(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+
+    class TimeoutRunner:
+        async def run(self, argv, **kwargs):
+            assert argv[0] == "/usr/bin/ssh-keygen"
+            raise GitCommandTimeoutError
+
+    events = await collect(ssh_options(tmp_path, remote, command_runner=TimeoutRunner()))
+    assert result(events) == git_executor.GIT_INCOMPLETE_TEXT
+
+
+@async_test
+@pytest.mark.parametrize(
+    "ssh_environment",
+    [{"GIT_SSH": "/usr/bin/ssh"}, {"GIT_SSH_COMMAND": "/usr/bin/ssh -o BatchMode=yes"}],
+)
+@pytest.mark.parametrize(
+    ("stderr", "reason"),
+    [
+        (
+            "WORKSPACE_GIT_SSH_PROXY_FAILED\nREMOTE HOST IDENTIFICATION\n"
+            "Permission denied (publickey)\nNo route to host",
+            "ssh_network_failed",
+        ),
+        ("WORKSPACE_GIT_SSH_CONFIG_FAILED\npermission denied", "ssh_network_failed"),
+        ("Host key verification failed", "command_failed"),
+        ("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED", "command_failed"),
+        ("no matching host key type found", "command_failed"),
+        ("git@coding.example: Permission denied (publickey).", "ssh_authentication_failed"),
+        ("Load key identity: invalid key", "ssh_authentication_failed"),
+        ("signing failed for private key", "ssh_authentication_failed"),
+        ("Connection reset by peer", "ssh_network_failed"),
+        ("ssh_exchange_identification: Connection closed", "ssh_network_failed"),
+        ("kex_exchange_identification: Connection closed by remote host", "ssh_network_failed"),
+        ("Connection closed by 192.0.2.1 port 22", "ssh_network_failed"),
+        ("No route to host", "ssh_network_failed"),
+        (
+            "REMOTE HOST IDENTIFICATION HAS CHANGED\nPermission denied (publickey)\nNo route to host",
+            "ssh_authentication_failed",
+        ),
+        (
+            "no matching host key type found\nPermission denied (publickey)\nNo route to host",
+            "ssh_authentication_failed",
+        ),
+        ("Permission denied (publickey)\nNo route to host", "ssh_authentication_failed"),
+    ],
+)
+async def test_command_classifies_ssh_transport_in_security_order_without_exposing_stderr(
+    stderr, reason, ssh_environment
+) -> None:
+    runner = GitCommandRunner()
+    script = f"import sys;sys.stderr.write({(stderr + chr(10) + SECRET)!r});sys.exit(255)"
+    with pytest.raises(GitCommandError) as caught:
+        await runner.run([sys.executable, "-c", script], env=ssh_environment)
+    assert caught.value.reason == reason
+    assert str(caught.value) == "git command failed"
+    assert SECRET not in str(caught.value)
+    assert stderr not in str(caught.value)
+
+
+@async_test
+@pytest.mark.parametrize(
+    ("stderr", "legacy_reason"),
+    [
+        ("WORKSPACE_GIT_SSH_PROXY_FAILED", "network_failed"),
+        ("WORKSPACE_GIT_SSH_PROXY_FAILED\nPermission denied", "authentication_failed"),
+        ("Host key verification failed", "command_failed"),
+        ("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED", "command_failed"),
+        ("no matching host key type found", "command_failed"),
+        ("Permission denied (publickey)", "authentication_failed"),
+        ("Load key identity: invalid key", "command_failed"),
+        ("signing failed for private key", "command_failed"),
+        ("Connection reset by peer", "command_failed"),
+        ("ssh_exchange_identification: Connection closed", "command_failed"),
+        ("kex_exchange_identification: Connection closed by remote host", "command_failed"),
+        ("Connection closed by 192.0.2.1 port 22", "command_failed"),
+        ("No route to host", "command_failed"),
+    ],
+)
+async def test_ssh_markers_and_network_text_do_not_reclassify_legacy_https_or_hook_errors(
+    stderr, legacy_reason
+) -> None:
+    runner = GitCommandRunner()
+    script = f"import sys;sys.stderr.write({stderr!r});sys.exit(128)"
+    with pytest.raises(GitCommandError) as caught:
+        await runner.run([sys.executable, "-c", script])
+    assert caught.value.reason == legacy_reason
+    assert str(caught.value) == "git command failed"
+
+
+@async_test
+async def test_ssh_cancellation_drains_runner_before_deleting_auth_temp_directory(tmp_path: Path) -> None:
+    _, remote = make_remote(tmp_path)
+
+    class BlockingPreflightRunner:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.directory = None
+            self.existed_during_drain = False
+
+        async def run(self, argv, **kwargs):
+            assert argv[0] == "/usr/bin/ssh-keygen"
+            self.directory = Path(argv[-1]).parent
+            self.started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                self.existed_during_drain = self.directory.exists()
+                await asyncio.sleep(0.02)
+                raise
+
+    runner = BlockingPreflightRunner()
+    stream = run_workspace_git(**ssh_options(tmp_path, remote, command_runner=runner))
+    assert (await anext(stream))["type"] == "progress"
+    pending = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(runner.started.wait(), 1)
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    assert runner.existed_during_drain is True
+    assert runner.directory is not None
+    assert not runner.directory.exists()
     assert not (tmp_path / "node/workspace/repo").exists()

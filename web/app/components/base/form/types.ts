@@ -79,6 +79,8 @@ export type FormSchema = {
 export type FormGroup = {
   id: string
   label: ReactNode
+  badge?: ReactNode
+  description?: ReactNode
   fields: string[]
   tooltip?: string
 }

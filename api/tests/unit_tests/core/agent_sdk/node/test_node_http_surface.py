@@ -3025,6 +3025,25 @@ def test_tool_call_workspace_download_streams_ndjson_and_platform_config(tmp_pat
     assert seen[0]["limits"].max_archive_bytes == 1234
 
 
+def test_default_workspace_download_none_platform_config_still_streams_ndjson(tmp_path, monkeypatch) -> None:
+    seen = []
+
+    async def workspace_import(**kwargs):
+        seen.append(kwargs)
+        yield {
+            "type": "result",
+            "content": [{"type": "text", "text": "imports/a.txt\\nfiles=1\\nbytes=5"}],
+            "is_error": False,
+        }
+
+    monkeypatch.setattr(http_surface, "run_workspace_import", workspace_import)
+    status, content_type, body, _, _ = _download_tool_call_scenario(tmp_path, use_default=True, platform=lambda: None)
+    assert status == 200
+    assert content_type.startswith("application/x-ndjson")
+    assert json.loads(body.splitlines()[-1])["is_error"] is False
+    assert len(seen) == 1
+
+
 async def _failed_download(**kwargs):
     yield {"type": "result", "content": [{"type": "text", "text": "导入未完成"}], "is_error": True}
 
@@ -3148,16 +3167,38 @@ def test_tool_call_workspace_git_unexpected_error_is_scrubbed(tmp_path, caplog) 
     assert secret not in caplog.text
 
 
-def test_default_workspace_git_adapter_maps_internal_instruction(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("url", "auth", "none_platform_config"),
+    [
+        (
+            "https://coding.example.test/group/repo.git",
+            {"type": "basic", "username": "git-user", "secret": "adapter-secret"},
+            False,
+        ),
+        (
+            "ssh://git@coding.example.test/group/repo.git",
+            {"type": "ssh_key", "private_key": "adapter-private-key"},
+            False,
+        ),
+        (
+            "https://coding.example.test/group/repo.git",
+            {"type": "basic", "username": "git-user", "secret": "adapter-secret"},
+            True,
+        ),
+    ],
+)
+def test_default_workspace_git_adapter_maps_internal_instruction(
+    tmp_path, monkeypatch, url, auth, none_platform_config
+) -> None:
     instruction = {
         "operation": "pull",
         "path": "repo",
-        "url": "https://coding.example.test/group/repo.git",
+        "url": url,
         "remote": "origin",
         "ref": None,
         "branch": None,
         "allow_push": False,
-        "auth": {"type": "basic", "username": "git-user", "secret": "adapter-secret"},
+        "auth": auth,
         "credential_ref_id": "credential-1",
         "tool_use_id": "tool-git-default",
     }
@@ -3172,12 +3213,13 @@ def test_default_workspace_git_adapter_maps_internal_instruction(tmp_path, monke
         }
 
     monkeypatch.setattr("core.agent_sdk.node.workspace.git_executor.run_workspace_git", workspace_git)
+    platform_config = None if none_platform_config else {"ssrf_proxy_https_url": "http://proxy.internal:3128"}
 
     async def scenario():
         app, manager, _ = _make_app(
             tmp_path,
             tool_caller=FakeToolCaller(body={"workspace_git": instruction}),
-            platform_config_provider=lambda: {"ssrf_proxy_https_url": "http://proxy.internal:3128"},
+            platform_config_provider=lambda: platform_config,
         )
         _bind(manager, tmp_path)
         tokens = RunnerTokenStore()
@@ -3203,7 +3245,8 @@ def test_default_workspace_git_adapter_maps_internal_instruction(tmp_path, monke
     assert seen[0]["auth"] is instruction["auth"]
     assert seen[0]["credential_ref_id"] == "credential-1"
     assert seen[0]["tool_use_id"] == "tool-git-default"
-    assert seen[0]["proxy_url"] == "http://proxy.internal:3128"
+    assert seen[0]["proxy_url"] == (None if none_platform_config else "http://proxy.internal:3128")
+    assert "ssh_known_hosts" not in seen[0]
     assert "parameters" not in seen[0]
     assert "commit_executor" not in seen[0]
 

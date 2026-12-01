@@ -172,7 +172,6 @@ def test_git_rejects_invalid_ref_and_branch_without_leaking_auth(bad_ref: str) -
         "https://coding.example/group/repo.git#fragment",
         "https://coding.example/group/repo.git#",
         "file:///tmp/repo.git",
-        "ssh://git@coding.example/group/repo.git",
         "git@coding.example:group/repo.git",
         "/tmp/repo.git",
         "https:///repo.git",

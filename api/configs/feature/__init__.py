@@ -1265,7 +1265,9 @@ class CeleryScheduleTasksConfig(BaseSettings):
         default=30,
     )
     ENABLE_AGENT_APP_DELETION_RECONCILE_TASK: bool = Field(
-        description="Enable the bounded sweep that drains DELETING app runtime instances (guaranteed app-delete cleanup)",
+        description=(
+            "Enable the bounded sweep that drains DELETING app runtime instances (guaranteed app-delete cleanup)"
+        ),
         default=True,
     )
     AGENT_APP_DELETION_RECONCILE_INTERVAL_SECONDS: PositiveInt = Field(
@@ -1273,7 +1275,9 @@ class CeleryScheduleTasksConfig(BaseSettings):
         default=60,
     )
     AGENT_APP_DELETION_RECONCILE_MAX_AGE_SECONDS: PositiveInt = Field(
-        description="Max age (seconds) a DELETING instance retries node destroy before being finalized as de-facto-gone",
+        description=(
+            "Max age (seconds) a DELETING instance retries node destroy before being finalized as de-facto-gone"
+        ),
         default=72 * 3600,
     )
 

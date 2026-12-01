@@ -178,9 +178,11 @@ RUN groupadd -r -g ${dify_uid} dify && \
     chown -R dify:dify /app && \
     mkdir -p /app-data && chown dify:dify /app-data
 
-# node + claude-code CLI are the only OS-level runtime deps: the Runner drives a
-# `claude` subprocess through the SDK. The full image's gmpy2/CJK-font/libmagic/
-# security-pin packages are platform-API concerns and are intentionally omitted.
+# node + claude-code CLI + git are the OS-level runtime deps: the Runner drives a
+# `claude` subprocess through the SDK, while git serves local workspace operations.
+# Remote authenticated Git stays on the Node and never receives runner credentials.
+# The full image's gmpy2/CJK-font/libmagic/security-pin packages are platform-API
+# concerns and are intentionally omitted.
 RUN \
     sed -i 's@deb.debian.org@mirrors.ustc.edu.cn@g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
@@ -199,6 +201,7 @@ RUN \
         > /etc/apt/sources.list.d/nodesource.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
+        git \
         nodejs=${NODE_PACKAGE_VERSION} \
     && npm install -g @anthropic-ai/claude-code \
     && apt-get autoremove -y \

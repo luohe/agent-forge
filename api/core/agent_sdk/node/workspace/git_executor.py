@@ -13,7 +13,12 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from core.agent_sdk.node.workspace.git_auth import GitAuth, GitAuthError, temporary_git_auth
+from core.agent_sdk.node.workspace.git_auth import (
+    GitAuth,
+    GitAuthError,
+    cleanup_expired_ssh_auth,
+    temporary_git_auth,
+)
 from core.agent_sdk.node.workspace.git_command import (
     GitCommandError,
     GitCommandResult,
@@ -42,6 +47,7 @@ from core.agent_sdk.node.workspace.git_repository import (
     validate_ref,
     validate_repository,
     validate_repository_url,
+    validate_ssh_repository_url,
     write_binding,
 )
 from core.agent_sdk.node.workspace.url_import import (
@@ -75,6 +81,7 @@ GIT_IN_PROGRESS_TEXT = IMPORT_IN_PROGRESS_TEXT
 GIT_TOO_LARGE_TEXT = IMPORT_TOO_LARGE_TEXT
 GIT_INCOMPLETE_TEXT = "Git 操作未完成"
 GIT_AUTH_FAILED_TEXT = "Git 认证或仓库权限校验失败，请检查 ERP、Git HTTPS 密码和仓库权限"
+GIT_SSH_AUTH_FAILED_TEXT = "Git SSH 认证或仓库权限校验失败，请检查私钥和仓库权限"
 GIT_NETWORK_FAILED_TEXT = "Git 网络连接失败，请稍后重试"
 GIT_DENIED_TEXT = "Git 操作被拒绝"
 _OPERATIONS = {"clone", "fetch", "pull", "ls_remote", "push"}
@@ -106,6 +113,7 @@ async def run_workspace_git(
     runner = command_runner or GitCommandRunner()
     parsed_path: WorkspacePath | None = None
     result_path = path if isinstance(path, str) else ""
+    origin_url = ""
     staging: Path | None = None
     operation_acquired = False
     lock_acquired = False
@@ -120,7 +128,10 @@ async def run_workspace_git(
         parsed_path = _require_dest(path)
         result_path = parsed_path.value
         _require_tool_use_id(tool_use_id)
-        operation, origin_url, ref, branch = _validate_operation(operation, remote, url, ref, branch, allow_push)
+        auth_type = _validate_auth(auth)
+        operation, origin_url, ref, branch = _validate_operation(
+            operation, remote, url, ref, branch, allow_push, auth_type
+        )
         if (
             not isinstance(credential_ref_id, str)
             or not credential_ref_id
@@ -128,7 +139,6 @@ async def run_workspace_git(
             or any(ord(character) < 32 or ord(character) == 127 for character in credential_ref_id)
         ):
             raise _GitFailedError(GIT_INVALID_TEXT)
-        _validate_auth(auth)
 
         _reject_symlinks(workspace, parsed_path)
         target = workspace / parsed_path.value
@@ -160,10 +170,19 @@ async def run_workspace_git(
                 await _run_sync_to_completion(None, shutil.rmtree, staging)
             staging.mkdir(parents=True)
 
-        async with temporary_git_auth(data_path, auth, proxy_url) as git_auth:
+        if auth_type == "ssh_key":
+            cleanup_expired_ssh_auth()
+        async with temporary_git_auth(
+            data_path,
+            auth,
+            proxy_url,
+            url=origin_url,
+        ) as git_auth:
 
             async def perform() -> str:
                 nonlocal binding_written, landed
+                if auth_type == "ssh_key":
+                    await _validate_ssh_private_key(runner, git_auth, limits)
                 if operation == "clone":
                     assert staging is not None
                     files, size, head = await _clone(
@@ -256,10 +275,16 @@ async def run_workspace_git(
                 failure.returncode,
                 failure.reason,
             )
+            is_ssh_origin = origin_url.startswith("ssh://")
             if failure.reason == "authentication_failed":
-                text = GIT_AUTH_FAILED_TEXT
+                text = GIT_SSH_AUTH_FAILED_TEXT if is_ssh_origin else GIT_AUTH_FAILED_TEXT
             elif failure.reason == "network_failed":
                 text = GIT_NETWORK_FAILED_TEXT
+            elif is_ssh_origin:
+                if failure.reason == "ssh_authentication_failed":
+                    text = GIT_SSH_AUTH_FAILED_TEXT
+                elif failure.reason == "ssh_network_failed":
+                    text = GIT_NETWORK_FAILED_TEXT
         yield _result(text, is_error=True)
     except Exception:
         # Do not log exception text: third-party errors can contain upstream data.
@@ -300,7 +325,9 @@ class _GitFailedError(Exception):
         self.text = text
 
 
-def _validate_operation(operation, remote, url, ref, branch, allow_push) -> tuple[str, str, str | None, str | None]:
+def _validate_operation(
+    operation, remote, url, ref, branch, allow_push, auth_type
+) -> tuple[str, str, str | None, str | None]:
     if (
         not isinstance(operation, str)
         or operation not in _OPERATIONS
@@ -308,7 +335,7 @@ def _validate_operation(operation, remote, url, ref, branch, allow_push) -> tupl
         or not isinstance(allow_push, bool)
     ):
         raise _GitFailedError(GIT_INVALID_TEXT)
-    origin_url = validate_repository_url(url)
+    origin_url = validate_ssh_repository_url(url) if auth_type == "ssh_key" else validate_repository_url(url)
     if operation == "clone":
         if branch is not None:
             raise _GitFailedError(GIT_INVALID_TEXT)
@@ -324,15 +351,37 @@ def _validate_operation(operation, remote, url, ref, branch, allow_push) -> tupl
     return operation, origin_url, None, None
 
 
-def _validate_auth(auth: Mapping[str, str]) -> None:
-    if not isinstance(auth, Mapping) or set(auth) != {"type", "username", "secret"}:
+def _validate_auth(auth: Mapping[str, str]) -> str:
+    if not isinstance(auth, Mapping):
         raise _GitFailedError(GIT_INVALID_TEXT)
-    if auth.get("type") != "basic":
-        raise _GitFailedError(GIT_INVALID_TEXT)
-    for key in ("username", "secret"):
-        value = auth.get(key)
-        if not isinstance(value, str) or not value or "\x00" in value:
+    auth_type = auth.get("type")
+    if auth_type == "basic":
+        if set(auth) != {"type", "username", "secret"}:
             raise _GitFailedError(GIT_INVALID_TEXT)
+        for key in ("username", "secret"):
+            value = auth.get(key)
+            if not isinstance(value, str) or not value or "\x00" in value:
+                raise _GitFailedError(GIT_INVALID_TEXT)
+        return auth_type
+    if auth_type == "ssh_key":
+        if set(auth) != {"type", "private_key"} or not isinstance(auth.get("private_key"), str):
+            raise _GitFailedError(GIT_INVALID_TEXT)
+        return auth_type
+    raise _GitFailedError(GIT_INVALID_TEXT)
+
+
+async def _validate_ssh_private_key(runner: GitCommandRunner, auth: GitAuth, limits: ImportLimits) -> None:
+    try:
+        # Deliberately bypass _run_with_progress: ssh-keygen must not receive Git -c args.
+        await runner.run(
+            list(auth.validate_argv),
+            env=auth.env,
+            idle_seconds=min(limits.idle_seconds, 20),
+        )
+    except (GitCommandTimeoutError, TimeoutError):
+        raise
+    except Exception:
+        raise _GitFailedError(GIT_SSH_AUTH_FAILED_TEXT) from None
 
 
 async def _clone(

@@ -62,7 +62,8 @@ max_filedescriptors 65536
 connect_timeout 30 seconds
 request_timeout 2 minutes
 read_timeout 2 minutes
-client_lifetime 5 minutes
+# Keep long-lived SSH CONNECT transfers alive; request/read idle timeouts still apply.
+client_lifetime 1 day
 shutdown_lifetime 30 seconds
 
 server_persistent_connections on

@@ -8,6 +8,7 @@ Hostname resolution happens on the node, before it opens the connection.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import logging
 import re
@@ -29,6 +30,13 @@ _GIT_OPERATIONS = frozenset({"clone", "fetch", "pull", "ls_remote", "push"})
 # Same shape the node enforces (url_import._TOOL_USE_ID): the id lands in file
 # paths on the node, so it must stay within [A-Za-z0-9_-] to avoid traversal.
 _TOOL_USE_ID = re.compile(r"^[A-Za-z0-9_-]{1,255}$")
+_SSH_USERNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+_SSH_DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_SSH_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}")
+_SSH_PEM_HEADER = re.compile(
+    r"-----BEGIN (OPENSSH PRIVATE KEY|RSA PRIVATE KEY|EC PRIVATE KEY|DSA PRIVATE KEY|PRIVATE KEY)-----"
+)
+_SSH_BASE64_LINE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _NOT_AN_IP = object()
 
 
@@ -140,7 +148,16 @@ def _git_instruction_from_spec(
     url = git["url"]
     if not isinstance(url, str):
         return _error(IMPORT_INVALID_TEXT), path, False
-    if not _git_url_allowed(url):
+    try:
+        is_ssh = urlsplit(url).scheme == "ssh"
+    except ValueError:
+        return _error(URL_REJECTED_TEXT), path, False
+    if is_ssh:
+        normalized_url = _normalize_ssh_git_url(url)
+        if normalized_url is None:
+            return _error(URL_REJECTED_TEXT), path, False
+        url = normalized_url
+    elif not _git_url_allowed(url):
         return _error(URL_REJECTED_TEXT), path, False
     remote = git.get("remote", "origin")
     ref = git.get("ref")
@@ -158,12 +175,26 @@ def _git_instruction_from_spec(
     elif ref is not None:
         return _error(IMPORT_INVALID_TEXT), path, False
     auth = git["auth"]
-    if not isinstance(auth, dict) or set(auth) != {"type", "username", "secret"}:
+    if not isinstance(auth, dict):
         return _error(IMPORT_INVALID_TEXT), path, False
-    if auth.get("type") != "basic" or any(
-        not isinstance(auth[key], str) or not auth[key] for key in ("username", "secret")
-    ):
-        return _error(IMPORT_INVALID_TEXT), path, False
+    if is_ssh:
+        if set(auth) != {"type", "private_key"} or auth.get("type") != "ssh_key":
+            return _error(IMPORT_INVALID_TEXT), path, False
+        private_key = auth.get("private_key")
+        if not isinstance(private_key, str):
+            return _error(IMPORT_INVALID_TEXT), path, False
+        normalized_key = _normalize_ssh_private_key(private_key)
+        if normalized_key is None:
+            return _error(IMPORT_INVALID_TEXT), path, False
+        internal_auth = {"type": "ssh_key", "private_key": normalized_key}
+    else:
+        if set(auth) != {"type", "username", "secret"}:
+            return _error(IMPORT_INVALID_TEXT), path, False
+        if auth.get("type") != "basic" or any(
+            not isinstance(auth[key], str) or not auth[key] for key in ("username", "secret")
+        ):
+            return _error(IMPORT_INVALID_TEXT), path, False
+        internal_auth = {"type": "basic", "username": auth["username"], "secret": auth["secret"]}
     if operation == "push" and not git["allow_push"]:
         return _error(GIT_OPERATION_DENIED_TEXT), path, False
     return (
@@ -176,7 +207,7 @@ def _git_instruction_from_spec(
                 "ref": ref,
                 "branch": branch,
                 "allow_push": git["allow_push"],
-                "auth": {"type": "basic", "username": auth["username"], "secret": auth["secret"]},
+                "auth": internal_auth,
                 "credential_ref_id": credential_ref_id,
                 "tool_use_id": tool_use_id,
             }
@@ -198,6 +229,74 @@ def _git_ref_ok(ref: Any) -> bool:
 
 def _tool_use_id_ok(tool_use_id: Any) -> bool:
     return isinstance(tool_use_id, str) and _TOOL_USE_ID.fullmatch(tool_use_id) is not None
+
+
+def _normalize_ssh_private_key(private_key: str) -> str | None:
+    try:
+        if len(private_key.encode("utf-8")) > 64 * 1024:
+            return None
+    except UnicodeError:
+        return None
+    normalized = private_key.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    if len(lines) < 4 or lines[-1] != "":
+        return None
+    header = _SSH_PEM_HEADER.fullmatch(lines[0])
+    if header is None or lines[-2] != f"-----END {header.group(1)}-----":
+        return None
+    body_lines = lines[1:-2]
+    if not body_lines or any(_SSH_BASE64_LINE.fullmatch(line) is None for line in body_lines):
+        return None
+    body = "".join(body_lines)
+    try:
+        decoded = base64.b64decode(body, validate=True)
+    except ValueError:
+        return None
+    if not decoded or base64.b64encode(decoded).decode("ascii") != body:
+        return None
+    return normalized
+
+
+def _normalize_ssh_git_url(url: str) -> str | None:
+    if (
+        not url
+        or not url.isascii()
+        or any(character in url for character in "?#%\\")
+        or any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in url)
+    ):
+        return None
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    username = parsed.username
+    hostname = parsed.hostname
+    if (
+        parsed.scheme != "ssh"
+        or not username
+        or _SSH_USERNAME.fullmatch(username) is None
+        or parsed.password is not None
+        or not hostname
+        or len(hostname) > 253
+        or hostname.endswith(".")
+        or port not in {None, 22}
+        or _ip_literal(hostname) is not _NOT_AN_IP
+    ):
+        return None
+    authority = parsed.netloc.rpartition("@")[2]
+    if ":" in authority:
+        _, separator, port_text = authority.rpartition(":")
+        if not separator or port_text != "22":
+            return None
+    if any(_SSH_DNS_LABEL.fullmatch(label) is None for label in hostname.split(".")):
+        return None
+    if not parsed.path.startswith("/"):
+        return None
+    segments = parsed.path[1:].split("/")
+    if any(_SSH_PATH_SEGMENT.fullmatch(segment) is None or segment in {".", ".."} for segment in segments):
+        return None
+    return f"ssh://{username}@{hostname.lower()}{parsed.path}"
 
 
 def _git_url_allowed(url: str) -> bool:

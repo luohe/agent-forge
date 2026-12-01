@@ -81,12 +81,16 @@ describe('BaseForm', () => {
           {
             id: 'git',
             label: 'Git Credentials',
+            badge: 'As needed',
+            description: 'Clone and synchronize repositories',
             tooltip: 'Git credentials help',
             fields: ['kind', 'title'],
           },
           {
             id: 'api',
             label: 'Open API',
+            badge: 'As needed',
+            description: 'Query repositories and merge requests',
             tooltip: 'Open API help',
             fields: ['api_key'],
           },
@@ -96,6 +100,10 @@ describe('BaseForm', () => {
 
     const gitGroup = screen.getByRole('group', { name: 'Git Credentials' })
     const apiGroup = screen.getByRole('group', { name: 'Open API' })
+    expect(within(gitGroup).getByText('As needed')).toBeInTheDocument()
+    expect(within(gitGroup).getByText('Clone and synchronize repositories')).toBeInTheDocument()
+    expect(within(apiGroup).getByText('Query repositories and merge requests')).toBeInTheDocument()
+    expect(gitGroup).toHaveAccessibleDescription('Clone and synchronize repositories')
     expect(within(gitGroup).getByDisplayValue('show')).toBeInTheDocument()
     expect(within(gitGroup).getByDisplayValue('Initial title')).toBeInTheDocument()
     expect(within(gitGroup).queryByText('API Key')).not.toBeInTheDocument()
@@ -105,6 +113,33 @@ describe('BaseForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Git credentials help' }))
     expect(await screen.findByRole('dialog')).toHaveTextContent('Git credentials help')
     expect(screen.getByRole('button', { name: 'Open API help' })).toBeInTheDocument()
+  })
+
+  it('should give repeated group descriptions instance-unique DOM ids', () => {
+    const formGroups = [
+      {
+        id: 'git',
+        label: 'Git Credentials',
+        description: 'Clone and synchronize repositories',
+        fields: ['kind'],
+      },
+    ]
+
+    render(
+      <>
+        <BaseForm formSchemas={baseSchemas} formGroups={formGroups} />
+        <BaseForm formSchemas={baseSchemas} formGroups={formGroups} />
+      </>,
+    )
+
+    const groups = screen.getAllByRole('group', { name: 'Git Credentials' })
+    const descriptions = screen.getAllByText('Clone and synchronize repositories')
+    expect(groups).toHaveLength(2)
+    expect(descriptions[0]!.id).not.toBe(descriptions[1]!.id)
+    groups.forEach((group, index) => {
+      expect(group).toHaveAttribute('aria-describedby', descriptions[index]!.id)
+      expect(group).toHaveAccessibleDescription('Clone and synchronize repositories')
+    })
   })
 
   it('should keep the original flat layout when no groups are configured', () => {

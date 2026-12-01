@@ -157,12 +157,13 @@ class GitCommandRunner:
     ) -> GitCommandResult:
         if not argv or any(not isinstance(value, str) or "\x00" in value for value in argv):
             raise GitCommandError
+        environment = scrubbed_environment(env)
         process = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=scrubbed_environment(env),
+            env=environment,
             start_new_session=True,
         )
         try:
@@ -171,6 +172,7 @@ class GitCommandRunner:
                 idle_seconds=idle_seconds,
                 on_activity=on_activity,
                 poll=poll,
+                ssh_transport=bool(environment.get("GIT_SSH") or environment.get("GIT_SSH_COMMAND")),
             )
         except BaseException:
             await _terminate_process_group(process)
@@ -183,6 +185,7 @@ class GitCommandRunner:
         idle_seconds: float,
         on_activity: Callable[[], None] | None,
         poll: Callable[[], None] | None,
+        ssh_transport: bool = False,
     ) -> GitCommandResult:
         assert process.stdout is not None
         assert process.stderr is not None
@@ -226,7 +229,7 @@ class GitCommandRunner:
             returncode = await process.wait()
             if returncode != 0:
                 # Keep bounded stderr local. Only a fixed category crosses this boundary.
-                raise GitCommandError(returncode, reason=_failure_reason(bytes(stderr)))
+                raise GitCommandError(returncode, reason=_failure_reason(bytes(stderr), ssh_transport=ssh_transport))
             return GitCommandResult(bytes(stdout), stdout_truncated)
         finally:
             for task in reads:
@@ -234,9 +237,37 @@ class GitCommandRunner:
             await asyncio.gather(*reads, return_exceptions=True)
 
 
-def _failure_reason(stderr: bytes) -> str:
+def _failure_reason(stderr: bytes, *, ssh_transport: bool = False) -> str:
     """Classify known Git failures without retaining or exposing upstream text."""
     text = stderr.decode("utf-8", "replace").lower()
+    if ssh_transport:
+        if any(
+            marker in text
+            for marker in (
+                "workspace_git_ssh_proxy_failed",
+                "workspace_git_ssh_config_failed",
+            )
+        ):
+            return "ssh_network_failed"
+        if (
+            "permission denied (publickey" in text
+            or "permission denied(publickey" in text
+            or "invalid key" in text
+            or "signing failed" in text
+            or ("load key" in text and "invalid format" in text)
+        ):
+            return "ssh_authentication_failed"
+        if any(
+            marker in text
+            for marker in (
+                "connection reset",
+                "ssh_exchange_identification",
+                "kex_exchange_identification",
+                "connection closed by",
+                "no route to host",
+            )
+        ):
+            return "ssh_network_failed"
     if any(
         marker in text
         for marker in (
@@ -280,11 +311,11 @@ async def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
+    # The Git leader may exit while SSH/helper descendants still own the pipes.
+    # Give the whole group the full grace period even when that leader is gone.
+    await asyncio.sleep(_TERMINATE_GRACE_SECONDS)
     try:
-        await asyncio.wait_for(process.wait(), timeout=_TERMINATE_GRACE_SECONDS)
-    except TimeoutError:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        await process.wait()
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    await process.wait()

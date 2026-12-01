@@ -22,11 +22,10 @@ import { Infotip } from '@/app/components/base/infotip'
 import Input from '@/app/components/base/input'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { useTriggerPluginDynamicOptions } from '@/service/use-triggers'
+import SecretInput from './secret-input'
 
 const getExtraProps = (type: FormTypeEnum) => {
   switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'new-password' }
     case FormTypeEnum.textNumber:
       return { type: 'number' }
     default:
@@ -157,6 +156,7 @@ const BaseField = ({
     if (!results[1]) results[1] = t(($) => $['placeholder.input'], { ns: 'common' })
     return results
   }, [label, placeholder, tooltip, description, help, renderI18nObject, t])
+  const labelTooltip = translatedTooltip || (url ? '' : translatedHelp)
 
   const watchedVariables = useMemo(() => {
     const variables = new Set<string>()
@@ -246,16 +246,31 @@ const BaseField = ({
           {required && !isValidElement(label) && (
             <span className="ml-1 text-text-destructive-secondary">*</span>
           )}
-          {translatedTooltip && (
-            <Infotip aria-label={translatedTooltip} className="ml-0.5" popupClassName="w-[200px]">
-              {translatedTooltip}
+          {labelTooltip && (
+            <Infotip aria-label={labelTooltip} className="ml-0.5" popupClassName="w-[280px]">
+              {labelTooltip}
             </Infotip>
           )}
         </div>
         <div className={cn(inputContainerClassName)}>
-          {[FormTypeEnum.textInput, FormTypeEnum.secretInput, FormTypeEnum.textNumber].includes(
-            formItemType,
-          ) && (
+          {formItemType === FormTypeEnum.secretInput && (
+            <SecretInput
+              id={field.name}
+              name={field.name}
+              className={cn(
+                inputClassName,
+                VALIDATE_STATUS_STYLE_MAP[fieldState?.validateStatus as FormItemValidateStatusEnum]
+                  ?.componentClassName,
+              )}
+              value={stringValue ?? ''}
+              onChange={handleChange}
+              onBlur={field.handleBlur}
+              disabled={disabled}
+              placeholder={translatedPlaceholder}
+              showCopy={showCopy}
+            />
+          )}
+          {[FormTypeEnum.textInput, FormTypeEnum.textNumber].includes(formItemType) && (
             <Input
               id={field.name}
               name={field.name}

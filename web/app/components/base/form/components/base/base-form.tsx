@@ -9,7 +9,7 @@ import type {
 } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useStore } from '@tanstack/react-form'
-import { memo, useCallback, useImperativeHandle, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useImperativeHandle, useMemo, useState } from 'react'
 import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
 import { Infotip } from '@/app/components/base/infotip'
@@ -47,6 +47,7 @@ const BaseForm = ({
   onSubmit,
   preventDefaultSubmit = false,
 }: BaseFormProps) => {
+  const formId = useId()
   const initialDefaultValues = useMemo(() => {
     if (defaultValues) return defaultValues
 
@@ -191,15 +192,23 @@ const BaseForm = ({
         .map((name) => formSchemas.find((item) => item.name === name))
         .filter((item): item is FormSchema => !!item)
 
+      const descriptionId = group.description ? `${formId}-${group.id}-description` : undefined
+
       return (
         <fieldset
           key={group.id}
           aria-label={typeof group.label === 'string' ? group.label : undefined}
+          aria-describedby={descriptionId}
           className="min-w-0 rounded-lg border border-divider-subtle bg-background-section-burn p-4"
         >
           <legend className="system-sm-semibold text-text-primary">
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1.5">
               {group.label}
+              {group.badge && (
+                <span className="rounded border border-divider-subtle px-1.5 py-0.5 system-2xs-regular text-text-tertiary">
+                  {group.badge}
+                </span>
+              )}
               {group.tooltip && (
                 <Infotip aria-label={group.tooltip} popupClassName="w-[280px]">
                   {group.tooltip}
@@ -207,6 +216,11 @@ const BaseForm = ({
               )}
             </span>
           </legend>
+          {group.description && (
+            <div id={descriptionId} className="mt-1 system-xs-regular text-text-tertiary">
+              {group.description}
+            </div>
+          )}
           <div className="mt-3 space-y-4">{schemas.map(renderFieldWrapper)}</div>
         </fieldset>
       )

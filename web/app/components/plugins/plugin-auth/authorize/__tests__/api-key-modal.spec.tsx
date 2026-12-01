@@ -1,4 +1,5 @@
 import type { ApiKeyModalProps } from '../api-key-modal'
+import type { BaseFormProps } from '@/app/components/base/form/components/base/base-form'
 import type { FormSchema } from '@/app/components/base/form/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -36,8 +37,18 @@ vi.mock('@/context/account-state', async () => {
   const { createAccountStateModuleMock } = await import('@/test/console/state-fixture')
   return createAccountStateModuleMock(() => ({ userProfile: {} }))
 })
+
+vi.mock('@/service/use-triggers', () => ({
+  useTriggerPluginDynamicOptions: () => ({ data: undefined, isLoading: false, error: null }),
+}))
+
 const mockAddPluginCredential = vi.fn().mockResolvedValue({})
 const mockUpdatePluginCredential = vi.fn().mockResolvedValue({})
+const mockCopy = vi.fn()
+
+vi.mock('foxact/use-clipboard', () => ({
+  useClipboard: () => ({ copied: false, copy: mockCopy }),
+}))
 const defaultCredentialSchemas = [
   { name: 'api_key', label: 'API Key', type: 'secret-input', required: true },
 ]
@@ -53,6 +64,7 @@ const defaultFormValues: MockFormValues = {
 let mockCredentialSchemas = defaultCredentialSchemas
 let mockIsSchemaLoading = false
 let mockFormValues = defaultFormValues
+let mockUseRealAuthForm = false
 const mockAuthFormProps = vi.fn()
 
 vi.mock('../../hooks/use-credential', () => ({
@@ -76,26 +88,23 @@ vi.mock('@/app/components/base/encrypted-bottom', () => ({
   EncryptedBottom: () => <div data-testid="encrypted-bottom" />,
 }))
 
-vi.mock('@/app/components/base/form/form-scenarios/auth', () => {
-  const MockAuthForm = ({
-    ref,
-    ...props
-  }: { ref?: React.Ref<unknown> } & Record<string, unknown>) => {
+vi.mock('@/app/components/base/form/form-scenarios/auth', async (importOriginal) => {
+  const { default: RealAuthForm } =
+    await importOriginal<typeof import('@/app/components/base/form/form-scenarios/auth')>()
+  const MockAuthFormValues = ({ ref, ...props }: BaseFormProps) => {
     mockAuthFormProps(props)
-    React.useImperativeHandle(ref, () => ({
+    React.useImperativeHandle(ref as React.Ref<unknown>, () => ({
       getFormValues: () => mockFormValues,
     }))
     return <div data-testid="auth-form" />
   }
+  const MockAuthForm = (props: BaseFormProps) =>
+    mockUseRealAuthForm ? <RealAuthForm {...props} /> : <MockAuthFormValues {...props} />
 
   return {
     default: MockAuthForm,
   }
 })
-
-vi.mock('@/app/components/base/form/types', () => ({
-  FormTypeEnum: { textInput: 'text-input' },
-}))
 
 const basePayload = {
   category: AuthCategory.tool,
@@ -166,6 +175,7 @@ describe('ApiKeyModal', () => {
     mockCredentialSchemas = defaultCredentialSchemas
     mockIsSchemaLoading = false
     mockFormValues = defaultFormValues
+    mockUseRealAuthForm = false
     mockAddPluginCredential.mockResolvedValue({})
     mockUpdatePluginCredential.mockResolvedValue({})
     const mod = await import('../api-key-modal')
@@ -184,7 +194,78 @@ describe('ApiKeyModal', () => {
     expect(screen.getByTestId('auth-form')).toBeInTheDocument()
   })
 
-  it('should configure visual groups for Coding Git and Open API credentials', () => {
+  it('should configure on-demand capability groups for SSH-only Coding credentials', () => {
+    mockCredentialSchemas = [
+      { name: 'ssh_private_key', label: 'SSH Private Key', type: 'secret-input', required: false },
+      { name: 'private_token', label: 'API Token', type: 'secret-input', required: false },
+      { name: 'enable_push', label: 'Git Push', type: 'select', required: false },
+    ]
+
+    render(<ApiKeyModal pluginPayload={{ ...basePayload, provider: 'coding_tools' }} />)
+
+    expect(screen.getByRole('note')).toHaveTextContent('plugin.auth.credentialGroups.notice')
+    expect(mockAuthFormProps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formGroups: [
+          expect.objectContaining({
+            id: 'git-credentials',
+            badge: 'plugin.auth.credentialGroups.onDemand',
+            description: 'plugin.auth.credentialGroups.gitSshDescription',
+            fields: ['ssh_private_key', 'enable_push'],
+          }),
+          expect.objectContaining({
+            id: 'api-token',
+            badge: 'plugin.auth.credentialGroups.onDemand',
+            description: 'plugin.auth.credentialGroups.apiDescription',
+            fields: ['private_token'],
+          }),
+        ],
+      }),
+    )
+  })
+
+  it('should enable SSH private-key copying through the real form when Coding schema omits showCopy', async () => {
+    const privateKey =
+      '-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n-----END OPENSSH PRIVATE KEY-----'
+    const sshSchema = {
+      name: 'ssh_private_key',
+      label: 'SSH Private Key',
+      type: 'secret-input',
+      required: false,
+    }
+    mockUseRealAuthForm = true
+    mockCredentialSchemas = [
+      sshSchema,
+      { name: 'private_token', label: 'API Token', type: 'secret-input', required: false },
+    ]
+
+    render(
+      <ApiKeyModal
+        pluginPayload={{ ...basePayload, provider: 'langgenius/coding-tools:0.2.3' }}
+        editValues={{ ssh_private_key: privateKey }}
+      />,
+    )
+
+    const gitGroup = screen.getByRole('group', {
+      name: 'plugin.auth.credentialGroups.git',
+    })
+    const apiGroup = screen.getByRole('group', { name: 'plugin.auth.credentialGroups.api' })
+    const copyButton = within(gitGroup).getByRole('button', {
+      name: 'appOverview.overview.appInfo.embedded.copy',
+    })
+    expect(document.getElementById('ssh_private_key')?.tagName).toBe('TEXTAREA')
+    expect(
+      within(apiGroup).queryByRole('button', {
+        name: 'appOverview.overview.appInfo.embedded.copy',
+      }),
+    ).not.toBeInTheDocument()
+    expect(sshSchema).not.toHaveProperty('showCopy')
+
+    await userEvent.click(copyButton)
+    expect(mockCopy).toHaveBeenCalledWith(privateKey)
+  })
+
+  it('should keep grouping legacy Coding credentials without requiring transport fields', () => {
     mockCredentialSchemas = [
       { name: 'git_username', label: 'ERP', type: 'text-input', required: false },
       { name: 'git_secret', label: 'Password', type: 'secret-input', required: false },
@@ -192,25 +273,71 @@ describe('ApiKeyModal', () => {
       { name: 'enable_push', label: 'Git Push', type: 'select', required: false },
     ]
 
-    render(<ApiKeyModal pluginPayload={basePayload} />)
+    render(<ApiKeyModal pluginPayload={{ ...basePayload, provider: 'coding_tools' }} />)
 
     expect(mockAuthFormProps).toHaveBeenCalledWith(
       expect.objectContaining({
         formGroups: [
           expect.objectContaining({
             id: 'git-credentials',
+            description: 'plugin.auth.credentialGroups.gitLegacyDescription',
             fields: ['git_username', 'git_secret', 'enable_push'],
-            tooltip: 'plugin.auth.credentialGroups.gitTooltip',
           }),
           expect.objectContaining({
             id: 'api-token',
             fields: ['private_token'],
-            tooltip: 'plugin.auth.credentialGroups.apiTooltip',
           }),
         ],
       }),
     )
   })
+
+  it('should use neutral transport copy when SSH and legacy Coding credentials coexist', () => {
+    mockCredentialSchemas = [
+      { name: 'git_username', label: 'ERP', type: 'text-input', required: false },
+      { name: 'git_secret', label: 'Password', type: 'secret-input', required: false },
+      { name: 'ssh_private_key', label: 'SSH Private Key', type: 'secret-input', required: false },
+      { name: 'enable_push', label: 'Git Push', type: 'select', required: false },
+    ]
+
+    render(<ApiKeyModal pluginPayload={{ ...basePayload, provider: 'coding_tools' }} />)
+
+    expect(mockAuthFormProps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formGroups: [
+          expect.objectContaining({
+            id: 'git-credentials',
+            description: 'plugin.auth.credentialGroups.gitTransportDescription',
+            fields: ['git_username', 'git_secret', 'ssh_private_key', 'enable_push'],
+          }),
+        ],
+      }),
+    )
+  })
+
+  it.each(['test-provider', '__proto__', 'constructor', 'toString'])(
+    'should not apply Coding presentation or inherited registry keys to provider %s',
+    (provider) => {
+      mockCredentialSchemas = [
+        {
+          name: 'ssh_private_key',
+          label: 'SSH Private Key',
+          type: 'secret-input',
+          required: false,
+        },
+        { name: 'private_token', label: 'API Token', type: 'secret-input', required: false },
+      ]
+
+      render(<ApiKeyModal pluginPayload={{ ...basePayload, provider }} />)
+
+      expect(screen.queryByRole('note')).not.toBeInTheDocument()
+      expect(mockAuthFormProps).toHaveBeenCalledWith(expect.objectContaining({ formGroups: [] }))
+      const props = mockAuthFormProps.mock.calls.at(-1)?.[0] as BaseFormProps
+      expect(
+        props.formSchemas?.find((schema) => schema.name === 'ssh_private_key'),
+      ).not.toHaveProperty('showCopy')
+    },
+  )
 
   it('should prefer formSchemas prop and apply schema defaults', () => {
     const customSchemas: FormSchema[] = [

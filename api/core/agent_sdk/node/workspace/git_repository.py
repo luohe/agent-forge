@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -17,6 +18,10 @@ from core.agent_sdk.node.workspace.git_command import GitCommandResult, config_a
 from core.agent_sdk.node.workspace.url_import import ImportLimits
 
 GIT_REPOSITORY_MISMATCH_TEXT = "Git 仓库不匹配"
+_SSH_USERNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+_SSH_DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_SSH_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}")
+_NOT_AN_IP = object()
 
 
 class GitValidationError(Exception):
@@ -54,6 +59,91 @@ def validate_repository_url(url: Any) -> str:
     ):
         raise GitValidationError
     return url
+
+
+def validate_ssh_repository_url(url: Any) -> str:
+    """Validate and canonicalize SSH syntax without enabling SSH execution."""
+    if not isinstance(url, str):
+        raise GitValidationError from None
+    if (
+        not url
+        or not url.isascii()
+        or any(character in url for character in "?#%\\")
+        or any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in url)
+    ):
+        raise GitValidationError from None
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        raise GitValidationError from None
+    username = parsed.username
+    hostname = parsed.hostname
+    if (
+        parsed.scheme != "ssh"
+        or not username
+        or _SSH_USERNAME.fullmatch(username) is None
+        or parsed.password is not None
+        or not hostname
+        or len(hostname) > 253
+        or hostname.endswith(".")
+        or port not in {None, 22}
+        or _ssh_ip_literal(hostname) is not _NOT_AN_IP
+    ):
+        raise GitValidationError from None
+    authority = parsed.netloc.rpartition("@")[2]
+    if ":" in authority:
+        _, separator, port_text = authority.rpartition(":")
+        if not separator or port_text != "22":
+            raise GitValidationError from None
+    if any(_SSH_DNS_LABEL.fullmatch(label) is None for label in hostname.split(".")):
+        raise GitValidationError from None
+    if not parsed.path.startswith("/"):
+        raise GitValidationError from None
+    segments = parsed.path[1:].split("/")
+    if any(_SSH_PATH_SEGMENT.fullmatch(segment) is None or segment in {".", ".."} for segment in segments):
+        raise GitValidationError from None
+    return f"ssh://{username}@{hostname.lower()}{parsed.path}"
+
+
+def _ssh_ip_literal(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None | object:
+    if ":" in hostname:
+        return None
+    try:
+        return ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    parts = hostname.split(".")
+    if not 1 <= len(parts) <= 4 or any(not part for part in parts):
+        return _NOT_AN_IP
+    for part in parts:
+        lower = part.lower()
+        if lower.startswith("0x"):
+            if not lower[2:] or any(character not in "0123456789abcdef" for character in lower[2:]):
+                return _NOT_AN_IP
+        elif not part.isdigit():
+            return _NOT_AN_IP
+    try:
+        values = []
+        for part in parts:
+            lower = part.lower()
+            if lower.startswith("0x"):
+                values.append(int(lower, 16))
+            elif len(part) > 1 and part.startswith("0"):
+                values.append(int(part, 8))
+            else:
+                values.append(int(part, 10))
+        if len(values) == 1 and values[0] <= 0xFFFFFFFF:
+            return ipaddress.IPv4Address(values[0])
+        if len(values) == 2 and values[0] <= 0xFF and values[1] <= 0xFFFFFF:
+            return ipaddress.IPv4Address((values[0] << 24) | values[1])
+        if len(values) == 3 and values[0] <= 0xFF and values[1] <= 0xFF and values[2] <= 0xFFFF:
+            return ipaddress.IPv4Address((values[0] << 24) | (values[1] << 16) | values[2])
+        if len(values) == 4 and all(value <= 0xFF for value in values):
+            return ipaddress.IPv4Address(sum(value << (24 - index * 8) for index, value in enumerate(values)))
+    except ValueError:
+        return None
+    return None
 
 
 def validate_ref(ref: Any) -> str | None:
