@@ -50,11 +50,12 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeInstance
 from core.agent_sdk.node.container_manager import ContainerManager
 from core.agent_sdk.node.http_surface import create_node_app, set_identity_switched_hook
 from core.agent_sdk.node.self_config import NodeSelfConfig
+from core.agent_sdk.node.workspace.ownership import container_uid_for_host
+from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 from core.agent_sdk.node.workspace_backup.scheduler import WorkspaceBackupService
 
 _MODEL_IDENTITY_FORGET = web.AppKey("model_identity_forget", object)
 _MODEL_HTTP_HANDLER = web.AppKey("model_http_handler", object)
-from core.agent_sdk.node.workspace.secure_posix_store import SecurePosixWorkspaceStore
 
 
 def sample_resources(apps_root: str) -> dict[str, float | int]:
@@ -169,10 +170,15 @@ def build_node_app(
         docker_client, identity_forget=identity_forget, node_id=lambda: self_config.effective_node_id
     )
 
+    workspace_container_uid = container_uid_for_host(dify_config.AGENT_APP_CONTAINER_UID)
+
     def file_store_factory(key: RuntimeInstanceKey, data_path: str | None) -> SecurePosixWorkspaceStore:
         if not data_path:
             raise ValueError("local_data_path is required")
-        return SecurePosixWorkspaceStore(root=Path(data_path) / "workspace")
+        return SecurePosixWorkspaceStore(
+            root=Path(data_path) / "workspace",
+            container_uid=workspace_container_uid,
+        )
 
     def attachment_store_factory(key: RuntimeInstanceKey, data_path: str, scope: AttachmentScope):
         # Imported here so the HTTP wiring remains mergeable while the attachment
@@ -203,6 +209,7 @@ def build_node_app(
             locator=manager, node_id=self_config.effective_node_id, apps_root=apps_root, runner_tokens=runner_tokens
         ),
         file_store_factory=file_store_factory,
+        workspace_container_uid=workspace_container_uid,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=RedisAttachmentUploadStore(redis.from_url(_redis_url(dify_config))),
         control_token=control_token,

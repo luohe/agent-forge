@@ -44,12 +44,13 @@ _RENAME_NOREPLACE = 1
 class SecurePosixWorkspaceStore:
     """POSIX Workspace operations anchored to an open root directory descriptor."""
 
-    def __init__(self, *, root: Path, max_scan_entries: int = 10_000) -> None:
+    def __init__(self, *, root: Path, max_scan_entries: int = 10_000, container_uid: int | None = None) -> None:
         root_stat = os.lstat(root)
         if stat_module.S_ISLNK(root_stat.st_mode) or not stat_module.S_ISDIR(root_stat.st_mode):
             raise WorkspaceInvalidPath("workspace root must be a real directory")
         self.root = root
         self._max_scan_entries = max_scan_entries
+        self._container_uid = container_uid
         self._root_fd = os.open(root, _OPEN_DIRECTORY_FLAGS)
         try:
             opened = os.fstat(self._root_fd)
@@ -222,12 +223,17 @@ class SecurePosixWorkspaceStore:
                 dir_fd=parent_fd,
             )
             try:
+                if self._container_uid is not None:
+                    os.fchown(file_fd, self._container_uid, self._container_uid)
                 view = memoryview(command.content)
                 written = 0
                 while written < len(view):
                     written += os.write(file_fd, view[written:])
                 os.fchmod(file_fd, command.mode & 0o777)
                 os.fsync(file_fd)
+            except BaseException:
+                os.unlink(temporary, dir_fd=parent_fd)
+                raise
             finally:
                 os.close(file_fd)
             try:
@@ -264,6 +270,16 @@ class SecurePosixWorkspaceStore:
                 os.mkdir(name, command.mode & 0o777, dir_fd=parent_fd)
             except FileExistsError as error:
                 raise WorkspaceDestinationExists("workspace destination already exists") from error
+            if self._container_uid is not None:
+                try:
+                    child_fd = os.open(name, _OPEN_DIRECTORY_FLAGS, dir_fd=parent_fd)
+                    try:
+                        os.fchown(child_fd, self._container_uid, self._container_uid)
+                    finally:
+                        os.close(child_fd)
+                except BaseException:
+                    os.rmdir(name, dir_fd=parent_fd)
+                    raise
             self._sync_directory(parent_fd)
             return self._entry(command.path.value, name, self._stat_at(parent_fd, name))
 

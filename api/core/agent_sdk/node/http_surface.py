@@ -2074,6 +2074,7 @@ def create_node_app(
     tool_caller: _ToolCallerLike | None = None,
     workspace_import_runner: Callable[..., Any] | None = None,
     workspace_git_runner: Callable[..., Any] | None = None,
+    workspace_container_uid: int | None = None,
     platform_config_provider: Callable[[], dict[str, Any]] | None = None,
     workspace_backup_service: WorkspaceBackupService | None = None,
     service_state: Callable[[], str | None] = lambda: "serving",
@@ -2148,6 +2149,7 @@ def create_node_app(
             runtime_role=runtime_role,
             serving=serving,
             commit_executor=workspace_import_commit_executor,
+            container_uid=workspace_container_uid,
         )
 
     app[_WORKSPACE_IMPORT_KEY] = workspace_import_runner or default_workspace_import
@@ -2173,6 +2175,7 @@ def create_node_app(
             app_id=app_id,
             runtime_role=runtime_role,
             serving=serving,
+            container_uid=workspace_container_uid,
         )
 
     app[_WORKSPACE_GIT_KEY] = workspace_git_runner or default_workspace_git

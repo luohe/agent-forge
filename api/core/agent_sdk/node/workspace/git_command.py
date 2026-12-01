@@ -41,8 +41,13 @@ def git_executable() -> str:
     return _GIT_EXECUTABLE
 
 
-def base_git_argv() -> list[str]:
-    return [_GIT_EXECUTABLE]
+def base_git_argv(repo: Path | None = None) -> list[str]:
+    argv = [_GIT_EXECUTABLE]
+    if repo is not None:
+        # The root Node operates on repositories owned by the Runner UID. Trust
+        # only this exact repository; never enable the safe.directory=* wildcard.
+        argv.extend(["-c", f"safe.directory={repo.absolute()}"])
+    return argv
 
 
 def clone_argv(url: str, staging: Path, *, ref: str | None) -> list[str]:
@@ -54,11 +59,11 @@ def clone_argv(url: str, staging: Path, *, ref: str | None) -> list[str]:
 
 
 def checkout_argv(repo: Path, ref: str) -> list[str]:
-    return base_git_argv() + ["-C", str(repo), "checkout", "--no-guess", ref, "--"]
+    return base_git_argv(repo) + ["-C", str(repo), "checkout", "--no-guess", ref, "--"]
 
 
 def checkout_branch_argv(repo: Path, branch: str, remote_ref: str) -> list[str]:
-    return base_git_argv() + [
+    return base_git_argv(repo) + [
         "-C",
         str(repo),
         "checkout",
@@ -72,19 +77,19 @@ def checkout_branch_argv(repo: Path, branch: str, remote_ref: str) -> list[str]:
 
 
 def fetch_argv(repo: Path) -> list[str]:
-    return base_git_argv() + ["-C", str(repo), "fetch", "--progress", "origin"]
+    return base_git_argv(repo) + ["-C", str(repo), "fetch", "--progress", "origin"]
 
 
 def pull_argv(repo: Path) -> list[str]:
-    return base_git_argv() + ["-C", str(repo), "pull", "--ff-only", "origin"]
+    return base_git_argv(repo) + ["-C", str(repo), "pull", "--ff-only", "origin"]
 
 
 def ls_remote_argv(repo: Path) -> list[str]:
-    return base_git_argv() + ["-C", str(repo), "ls-remote", "--heads", "--tags", "origin"]
+    return base_git_argv(repo) + ["-C", str(repo), "ls-remote", "--heads", "--tags", "origin"]
 
 
 def push_argv(repo: Path, branch: str) -> list[str]:
-    return base_git_argv() + [
+    return base_git_argv(repo) + [
         "-C",
         str(repo),
         "push",
@@ -104,7 +109,14 @@ def config_argv(repo: Path, *args: str) -> list[str]:
 
 
 def local_argv(repo: Path, *args: str) -> list[str]:
-    return base_git_argv() + ["-C", str(repo), *args]
+    return base_git_argv(repo) + ["-C", str(repo), *args]
+
+
+def status_argv(repo: Path) -> list[str]:
+    # A read-only dirty check must not refresh and replace the Runner-owned index.
+    argv = base_git_argv(repo)
+    argv.insert(1, "--no-optional-locks")
+    return argv + ["-C", str(repo), "status", "--porcelain=v1"]
 
 
 def check_branch_argv(branch: str) -> list[str]:

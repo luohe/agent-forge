@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from core.agent_sdk.node.workspace import git_executor
+from core.agent_sdk.node.workspace import git_executor, url_import
 from core.agent_sdk.node.workspace.git_auth import temporary_git_auth
 from core.agent_sdk.node.workspace.git_command import (
     GitCommandError,
@@ -90,6 +90,10 @@ class LocalRemoteRunner:
         self.calls: list[tuple[list[str], dict[str, str]]] = []
 
     async def run(self, argv, **kwargs) -> GitCommandResult:
+        if "-C" in argv:
+            command_index = argv.index("-C")
+            repository = Path(argv[command_index + 1]).absolute()
+            assert argv[command_index - 2:command_index] == ["-c", f"safe.directory={repository}"], argv
         env = dict(kwargs.get("env") or {})
         env.update(
             {
@@ -274,6 +278,264 @@ async def test_branch_ref_clone_creates_tracking_branch_for_subsequent_pull(tmp_
     )
     assert_success(pulled, "pull")
     assert git(repo, "rev-parse", "HEAD") == new_head
+
+
+@async_test
+async def test_clone_hands_repository_and_new_parents_to_container_uid(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+    calls = []
+
+    def record_tree(path: Path, uid: int) -> None:
+        calls.append(("tree", path, uid))
+
+    def record_paths(paths, uid: int) -> None:
+        calls.append(("parents", tuple(paths), uid))
+
+    monkeypatch.setattr(git_executor, "chown_tree", record_tree)
+    monkeypatch.setattr(git_executor, "chown_paths", record_paths)
+    monkeypatch.setattr(git_executor.os, "fchown", lambda *_args: None)
+
+    events = await collect(
+        options(
+            tmp_path,
+            remote,
+            path="nested/group/repo",
+            container_uid=1001,
+        )
+    )
+
+    assert_success(events, "clone")
+    assert calls[0][0] == "tree"
+    assert calls[0][1].name == "repository"
+    assert calls[0][2] == 1001
+    assert calls[1] == (
+        "parents",
+        (
+            tmp_path / "node/workspace/nested",
+            tmp_path / "node/workspace/nested/group",
+        ),
+        1001,
+    )
+    assert (tmp_path / "node/workspace/nested/group/repo/.git").is_dir()
+
+
+@async_test
+async def test_clone_ownership_failure_does_not_land_or_bind_repository(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+
+    def fail_chown(path: Path, uid: int) -> None:
+        raise PermissionError("simulated chown failure")
+
+    monkeypatch.setattr(git_executor, "chown_tree", fail_chown)
+
+    events = await collect(options(tmp_path, remote, container_uid=1001))
+
+    assert result(events) == git_executor.GIT_INCOMPLETE_TEXT
+    assert not (tmp_path / "node/workspace/repo").exists()
+    assert not list((tmp_path / "node/import-results/git-repositories").glob("*"))
+
+
+@async_test
+async def test_clone_rechowns_parent_directories_recreated_before_landing(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+    directory_calls = []
+    fchown_calls = []
+
+    def remove_created_parents(_repository: Path, parents: list[Path], _uid: int) -> None:
+        for parent in sorted(parents, key=lambda path: len(path.parts), reverse=True):
+            parent.rmdir()
+
+    monkeypatch.setattr(git_executor, "_chown_clone_output", remove_created_parents)
+    monkeypatch.setattr(
+        url_import,
+        "chown_directory",
+        lambda path, uid: directory_calls.append((path, uid)),
+    )
+    monkeypatch.setattr(git_executor.os, "fchown", lambda *args: fchown_calls.append(args))
+
+    events = await collect(
+        options(
+            tmp_path,
+            remote,
+            path="nested/group/repo",
+            container_uid=1001,
+        )
+    )
+
+    assert_success(events, "clone")
+    assert directory_calls == [
+        (tmp_path / "node/workspace/nested", 1001),
+        (tmp_path / "node/workspace/nested/group", 1001),
+    ]
+    assert len(fchown_calls) == 1
+    assert fchown_calls[0][1:] == (1001, 1001)
+    assert (tmp_path / "node/workspace/nested/group/repo/.git").is_dir()
+
+
+@async_test
+async def test_fetch_and_pull_restore_repository_ownership(tmp_path: Path, monkeypatch) -> None:
+    source, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    repo = tmp_path / "node/workspace/repo"
+    new_head = commit_file(source, "remote.txt", "from remote\n", "remote update")
+    git(source, "push", "origin", "main")
+    calls = []
+    monkeypatch.setattr(git_executor, "chown_tree", lambda path, uid: calls.append((path, uid)))
+
+    fetched = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            tool_use_id="tool-fetch",
+            command_runner=runner,
+            container_uid=1001,
+        )
+    )
+    pulled = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="pull",
+            tool_use_id="tool-pull",
+            command_runner=runner,
+            container_uid=1001,
+        )
+    )
+
+    assert_success(fetched, "fetch")
+    assert_success(pulled, "pull")
+    assert git(repo, "rev-parse", "HEAD") == new_head
+    assert calls == [(repo, 1001), (repo, 1001)]
+
+
+@async_test
+@pytest.mark.parametrize("operation", ["fetch", "pull"])
+async def test_fetch_and_pull_restore_ownership_after_command_failure(
+    tmp_path: Path, monkeypatch, operation: str
+) -> None:
+    _, remote = make_remote(tmp_path)
+    await collect(options(tmp_path, remote))
+    repo = tmp_path / "node/workspace/repo"
+    calls = []
+
+    original_run = git_executor._run_with_progress
+
+    async def fail_remote(runner, argv, *args, **kwargs):
+        if operation in argv:
+            (repo / "partial.txt").write_text("partial")
+            raise GitCommandError(1, reason="network_failed")
+        return await original_run(runner, argv, *args, **kwargs)
+
+    monkeypatch.setattr(git_executor, "_run_with_progress", fail_remote)
+    monkeypatch.setattr(git_executor, "chown_tree", lambda path, uid: calls.append((path, uid)))
+
+    events = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation=operation,
+            tool_use_id=f"failed-{operation}",
+            container_uid=1001,
+        )
+    )
+
+    assert result(events) == git_executor.GIT_NETWORK_FAILED_TEXT
+    assert calls == [(repo, 1001)]
+    assert (repo / "partial.txt").read_text() == "partial"
+
+
+@async_test
+async def test_pull_rejected_before_remote_start_does_not_chown_repository(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+    runner = LocalRemoteRunner(remote)
+    await collect(options(tmp_path, remote, command_runner=runner))
+    repo = tmp_path / "node/workspace/repo"
+    (repo / "dirty.txt").write_text("dirty")
+    calls = []
+    monkeypatch.setattr(git_executor, "chown_tree", lambda path, uid: calls.append((path, uid)))
+
+    events = await collect(
+        options(
+            tmp_path,
+            remote,
+            operation="pull",
+            tool_use_id="dirty-no-chown",
+            container_uid=1001,
+            command_runner=runner,
+        )
+    )
+
+    assert result(events) == git_executor.GIT_INCOMPLETE_TEXT
+    assert calls == []
+    status_command = next(argv for argv, _ in runner.calls if "status" in argv)
+    assert "--no-optional-locks" in status_command
+    assert status_command.index("--no-optional-locks") < status_command.index("-C")
+    assert "--porcelain=v1" in status_command
+
+
+@async_test
+async def test_fetch_ownership_failure_after_git_failure_returns_incomplete(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+    await collect(options(tmp_path, remote))
+
+    original_run = git_executor._run_with_progress
+
+    async def fail_fetch(runner, argv, *args, **kwargs):
+        if "fetch" in argv:
+            raise GitCommandError(1, reason="network_failed")
+        return await original_run(runner, argv, *args, **kwargs)
+
+    def fail_handoff(_path: Path, _uid: int) -> None:
+        raise PermissionError("simulated chown failure")
+
+    monkeypatch.setattr(git_executor, "_run_with_progress", fail_fetch)
+    monkeypatch.setattr(git_executor, "chown_tree", fail_handoff)
+
+    events = await collect(
+        options(tmp_path, remote, operation="fetch", tool_use_id="handoff-failed", container_uid=1001)
+    )
+
+    assert result(events) == git_executor.GIT_INCOMPLETE_TEXT
+
+
+@async_test
+async def test_cancelled_fetch_restores_ownership_before_propagating_cancellation(tmp_path: Path, monkeypatch) -> None:
+    _, remote = make_remote(tmp_path)
+    await collect(options(tmp_path, remote))
+    repo = tmp_path / "node/workspace/repo"
+    started = asyncio.Event()
+    calls = []
+
+    original_run = git_executor._run_with_progress
+
+    async def blocking_fetch(runner, argv, *args, **kwargs):
+        if "fetch" in argv:
+            started.set()
+            await asyncio.Event().wait()
+        return await original_run(runner, argv, *args, **kwargs)
+
+    monkeypatch.setattr(git_executor, "_run_with_progress", blocking_fetch)
+    monkeypatch.setattr(git_executor, "chown_tree", lambda path, uid: calls.append((path, uid)))
+    stream = run_workspace_git(
+        **options(
+            tmp_path,
+            remote,
+            operation="fetch",
+            tool_use_id="cancel-fetch",
+            container_uid=1001,
+        )
+    )
+    assert (await anext(stream))["type"] == "progress"
+    pending = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(started.wait(), 1)
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+
+    assert calls == [(repo, 1001)]
+    assert not list((tmp_path / "node/import-results/locks").iterdir())
 
 
 @async_test

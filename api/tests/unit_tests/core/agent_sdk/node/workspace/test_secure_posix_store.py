@@ -81,6 +81,33 @@ def test_file_and_directory_crud(store: SecurePosixWorkspaceStore) -> None:
     assert store.list_dir(WorkspacePath.root()).entries == ()
 
 
+def test_new_files_and_directories_are_handed_to_container_uid(workspace_root: Path, monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(os, "fchown", lambda fd, uid, gid: calls.append((fd, uid, gid)))
+
+    with SecurePosixWorkspaceStore(root=workspace_root, container_uid=1001) as owned_store:
+        owned_store.create_directory(CreateDirectoryCommand(path=WorkspacePath.parse("src")))
+        owned_store.write_file(
+            WriteFileCommand(path=WorkspacePath.parse("src/main.py"), content=b"print('hello')\n", create_only=True)
+        )
+
+    assert len(calls) == 2
+    assert all((uid, gid) == (1001, 1001) for _, uid, gid in calls)
+    assert (workspace_root / "src/main.py").read_bytes() == b"print('hello')\n"
+
+
+def test_file_ownership_failure_removes_temporary_file(workspace_root: Path, monkeypatch) -> None:
+    def fail_chown(*_args):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(os, "fchown", fail_chown)
+    with SecurePosixWorkspaceStore(root=workspace_root, container_uid=1001) as owned_store:
+        with pytest.raises(PermissionError):
+            owned_store.write_file(WriteFileCommand(path=WorkspacePath.parse("new.txt"), content=b"new"))
+
+    assert list(workspace_root.iterdir()) == []
+
+
 def test_list_directories_first_with_stable_names(store: SecurePosixWorkspaceStore) -> None:
     store.write_file(WriteFileCommand(path=WorkspacePath.parse("b.txt"), content=b"b"))
     store.write_file(WriteFileCommand(path=WorkspacePath.parse("A.txt"), content=b"a"))

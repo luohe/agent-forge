@@ -34,6 +34,7 @@ import httpx
 
 from core.agent_sdk.application.workspace.contracts import WorkspacePath
 from core.agent_sdk.application.workspace.errors import WorkspaceInvalidPath, WorkspaceRootOperationForbidden
+from core.agent_sdk.node.workspace.ownership import chown_directory
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +167,7 @@ async def run_workspace_import(
     fetcher: Callable[[str, str, float, list[str]], Awaitable[DownloadBody]] | None = None,
     disk_free: Callable[[Path], int] | None = None,
     commit_executor: Executor | None = None,
+    container_uid: int | None = None,
 ):
     """Yield progress events, then one result event. Clean staging on every exit."""
     acquired = False
@@ -260,6 +262,7 @@ async def run_workspace_import(
                 limits,
                 created,
                 cancel_event=commit_cancel,
+                container_uid=container_uid,
             )
         )
         try:
@@ -538,6 +541,7 @@ def _commit(
     created: list[Path],
     *,
     cancel_event: threading.Event | None = None,
+    container_uid: int | None = None,
 ) -> tuple[int, int]:
     _raise_if_cancelled(cancel_event)
     if unpack == "none":
@@ -549,12 +553,31 @@ def _commit(
                 data_path,
                 budget=limits.max_extracted_bytes,
                 cancel_event=cancel_event,
+                container_uid=container_uid,
             )
         return 1, size
     try:
         if unpack == "zip":
-            return _unpack_zip(data_path, workspace, dest, payload, limits, created, cancel_event=cancel_event)
-        return _unpack_tar(data_path, workspace, dest, payload, limits, created, cancel_event=cancel_event)
+            return _unpack_zip(
+                data_path,
+                workspace,
+                dest,
+                payload,
+                limits,
+                created,
+                cancel_event=cancel_event,
+                container_uid=container_uid,
+            )
+        return _unpack_tar(
+            data_path,
+            workspace,
+            dest,
+            payload,
+            limits,
+            created,
+            cancel_event=cancel_event,
+            container_uid=container_uid,
+        )
     except _NotAnArchiveError:
         with payload.open("rb") as source:
             size = _copy_new_file(
@@ -564,6 +587,7 @@ def _commit(
                 data_path,
                 budget=limits.max_extracted_bytes,
                 cancel_event=cancel_event,
+                container_uid=container_uid,
             )
         return 1, size
 
@@ -581,6 +605,7 @@ def _unpack_zip(
     created: list[Path],
     *,
     cancel_event: threading.Event | None = None,
+    container_uid: int | None = None,
 ) -> tuple[int, int]:
     try:
         archive = zipfile.ZipFile(payload)
@@ -599,7 +624,7 @@ def _unpack_zip(
                 continue
             target = _member_path(dest, member)
             if info.is_dir():
-                _ensure_dir(workspace / target.value, created, data_path)
+                _ensure_dir(workspace / target.value, created, data_path, container_uid=container_uid)
                 continue
             files, landed = _account(files, landed, info.file_size, limits)
             with archive.open(info) as source:
@@ -610,6 +635,7 @@ def _unpack_zip(
                     data_path,
                     budget=limits.max_extracted_bytes - actual_bytes,
                     cancel_event=cancel_event,
+                    container_uid=container_uid,
                 )
     return files, actual_bytes
 
@@ -623,6 +649,7 @@ def _unpack_tar(
     created: list[Path],
     *,
     cancel_event: threading.Event | None = None,
+    container_uid: int | None = None,
 ) -> tuple[int, int]:
     try:
         archive = tarfile.open(payload, "r:*")  # noqa: SIM115 - closed by the validated context below
@@ -638,7 +665,7 @@ def _unpack_tar(
                 raise _ImportFailedError(IMPORT_INVALID_TEXT)
             target = _member_path(dest, member.name)
             if member.isdir():
-                _ensure_dir(workspace / target.value, created, data_path)
+                _ensure_dir(workspace / target.value, created, data_path, container_uid=container_uid)
                 continue
             files, landed = _account(files, landed, member.size, limits)
             extracted = archive.extractfile(member)
@@ -652,6 +679,7 @@ def _unpack_tar(
                     data_path,
                     budget=limits.max_extracted_bytes - actual_bytes,
                     cancel_event=cancel_event,
+                    container_uid=container_uid,
                 )
     return files, actual_bytes
 
@@ -708,6 +736,7 @@ def _copy_new_file(
     budget: int | None = None,
     *,
     cancel_event: threading.Event | None = None,
+    container_uid: int | None = None,
 ) -> int:
     """Copy one stream to a new file, refusing to write past ``budget`` bytes.
 
@@ -721,7 +750,7 @@ def _copy_new_file(
         # Keep parent creation and the O_EXCL file create atomic with respect to
         # another import's rollback. Once this file exists, an empty-parent rmdir
         # from that rollback cannot remove the directory underneath this writer.
-        _ensure_dir(path.parent, created, floor)
+        _ensure_dir(path.parent, created, floor, container_uid=container_uid)
         parent_fd = _open_parent_directory(path.parent, floor)
         try:
             try:
@@ -738,6 +767,12 @@ def _copy_new_file(
         finally:
             os.close(parent_fd)
         created.append(path)
+        try:
+            if container_uid is not None:
+                os.fchown(fd, container_uid, container_uid)
+        except BaseException:
+            os.close(fd)
+            raise
     size = 0
     with os.fdopen(fd, "wb") as handle:
         while chunk := source.read(_READ_SIZE):
@@ -756,11 +791,25 @@ def _write_new_file(
     floor: Path,
     *,
     cancel_event: threading.Event | None = None,
+    container_uid: int | None = None,
 ) -> int:
-    return _copy_new_file(path, io.BytesIO(content), created, floor, cancel_event=cancel_event)
+    return _copy_new_file(
+        path,
+        io.BytesIO(content),
+        created,
+        floor,
+        cancel_event=cancel_event,
+        container_uid=container_uid,
+    )
 
 
-def _ensure_dir(path: Path, created: list[Path], floor: Path) -> None:
+def _ensure_dir(
+    path: Path,
+    created: list[Path],
+    floor: Path,
+    *,
+    container_uid: int | None = None,
+) -> None:
     with _WORKSPACE_MUTATION_LOCK:
         if path == floor:
             if path.is_symlink() or not path.is_dir():
@@ -772,7 +821,7 @@ def _ensure_dir(path: Path, created: list[Path], floor: Path) -> None:
             return
         if path.exists():
             raise _ImportFailedError(DEST_OCCUPIED_TEXT)
-        _ensure_dir(path.parent, created, floor)
+        _ensure_dir(path.parent, created, floor, container_uid=container_uid)
         try:
             path.mkdir()
         except FileExistsError:
@@ -784,6 +833,8 @@ def _ensure_dir(path: Path, created: list[Path], floor: Path) -> None:
         else:
             # Only directories created by this operation are rollback-owned.
             created.append(path)
+            if container_uid is not None:
+                chown_directory(path, container_uid)
 
 
 def _rollback(created: list[Path]) -> None:

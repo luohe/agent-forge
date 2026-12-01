@@ -33,6 +33,7 @@ from core.agent_sdk.node.workspace.git_command import (
     ls_remote_argv,
     pull_argv,
     push_argv,
+    status_argv,
 )
 from core.agent_sdk.node.workspace.git_repository import (
     GIT_REPOSITORY_MISMATCH_TEXT,
@@ -50,6 +51,7 @@ from core.agent_sdk.node.workspace.git_repository import (
     validate_ssh_repository_url,
     write_binding,
 )
+from core.agent_sdk.node.workspace.ownership import chown_paths, chown_tree
 from core.agent_sdk.node.workspace.url_import import (
     DEST_OCCUPIED_TEXT,
     IMPORT_IN_PROGRESS_TEXT,
@@ -108,6 +110,7 @@ async def run_workspace_git(
     runtime_role: str = "",
     command_runner: GitCommandRunner | None = None,
     disk_free: Callable[[Path], int] | None = None,
+    container_uid: int | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Run one fixed operation. No event contains a URL, auth value, or stderr."""
     runner = command_runner or GitCommandRunner()
@@ -193,14 +196,31 @@ async def run_workspace_git(
                         origin_url,
                         ref,
                     )
+                    if container_uid is not None:
+                        # Parent directories must be writable too when dest is nested.
+                        # Finish ownership before binding/landing so failure leaves no repository.
+                        _ensure_dir(target.parent, created, workspace)
+                        await _run_sync_to_completion(
+                            None,
+                            _chown_clone_output,
+                            staging / "repository",
+                            created,
+                            container_uid,
+                        )
                     write_binding(data_path, parsed_path.value, origin_url, credential_ref_id)
                     binding_written = True
-                    _land_clone(staging, target, workspace, parsed_path, created)
+                    _land_clone(staging, target, workspace, parsed_path, created, container_uid)
                     landed = True
                     text = _clone_text(parsed_path.value, files, size, head)
                     _write_clone_record(data_path, tool_use_id, parsed_path.value, origin_url, credential_ref_id, text)
                     return text
-                return await _remote_operation(
+                remote_started = False
+
+                def mark_remote_started() -> None:
+                    nonlocal remote_started
+                    remote_started = True
+
+                remote_operation = _remote_operation(
                     runner,
                     git_auth,
                     limits,
@@ -212,7 +232,33 @@ async def run_workspace_git(
                     operation,
                     branch,
                     allow_push,
+                    on_remote_start=mark_remote_started,
                 )
+                if container_uid is None or operation not in {"fetch", "pull"}:
+                    return await remote_operation
+                try:
+                    text = await remote_operation
+                except BaseException as operation_error:
+                    if not remote_started:
+                        raise
+                    try:
+                        # Fetch/pull may have written objects or refs before failing.
+                        await _run_sync_to_completion(None, chown_tree, target, container_uid)
+                    except asyncio.CancelledError:
+                        raise
+                    except OSError as handoff_error:
+                        if isinstance(operation_error, asyncio.CancelledError):
+                            logger.exception(
+                                "workspace git ownership handoff failed after cancellation dest=%s operation=%s",
+                                result_path,
+                                operation,
+                            )
+                        else:
+                            raise handoff_error from operation_error
+                    raise
+                # The root Node writes new objects/refs; return them to the Runner UID.
+                await _run_sync_to_completion(None, chown_tree, target, container_uid)
+                return text
 
             pending = asyncio.create_task(perform())
             try:
@@ -444,6 +490,8 @@ async def _remote_operation(
     operation: str,
     branch: str | None,
     allow_push: bool,
+    *,
+    on_remote_start: Callable[[], None] | None = None,
 ) -> str:
     load_binding(data_path, path, url, credential_ref_id)
     if operation == "push" and not allow_push:
@@ -452,16 +500,18 @@ async def _remote_operation(
     lines = [path, f"operation={operation}", "result=success"]
     if operation == "fetch":
         before = await _refs_snapshot(runner, repo, auth, limits)
+        if on_remote_start is not None:
+            on_remote_start()
         await _run_with_progress(runner, fetch_argv(repo), auth, limits)
         after = await _refs_snapshot(runner, repo, auth, limits)
         updated = sum(after.get(ref) != before.get(ref) for ref in before.keys() | after.keys())
         lines.append(f"updated_refs={updated}")
     elif operation == "pull":
-        status = await _run_with_progress(
-            runner, local_argv(repo, "status", "--porcelain"), auth, limits, emit_progress=False
-        )
+        status = await _run_with_progress(runner, status_argv(repo), auth, limits, emit_progress=False)
         if status.stdout:
             raise _GitFailedError(GIT_INCOMPLETE_TEXT)
+        if on_remote_start is not None:
+            on_remote_start()
         await _run_with_progress(runner, pull_argv(repo), auth, limits)
         lines.append(f"head={await _head(runner, repo, auth, limits)}")
     elif operation == "ls_remote":
@@ -582,13 +632,27 @@ def _current_size(staging: Path | None, target: Path, operation: str) -> int:
         return 0
 
 
-def _land_clone(staging: Path, target: Path, workspace: Path, parsed_path: WorkspacePath, created: list[Path]) -> None:
+def _chown_clone_output(repository: Path, created: list[Path], container_uid: int) -> None:
+    chown_tree(repository, container_uid)
+    chown_paths(created, container_uid)
+
+
+def _land_clone(
+    staging: Path,
+    target: Path,
+    workspace: Path,
+    parsed_path: WorkspacePath,
+    created: list[Path],
+    container_uid: int | None = None,
+) -> None:
     _reject_symlinks(workspace, parsed_path)
     if target.exists() or target.is_symlink():
         raise _GitFailedError(DEST_OCCUPIED_TEXT)
-    _ensure_dir(target.parent, created, workspace)
+    _ensure_dir(target.parent, created, workspace, container_uid=container_uid)
     parent_fd = _open_parent_directory(target.parent, workspace)
     try:
+        if container_uid is not None:
+            os.fchown(parent_fd, container_uid, container_uid)
         os.rename(staging / "repository", target.name, dst_dir_fd=parent_fd)
     except FileExistsError as error:
         raise _GitFailedError(DEST_OCCUPIED_TEXT) from error

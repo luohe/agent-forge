@@ -117,6 +117,82 @@ async def test_download_progress_and_file_land(tmp_path: Path) -> None:
 
 
 @async_test
+@pytest.mark.parametrize("kind", ["none", "zip", "tar"])
+async def test_downloaded_files_and_new_directories_belong_to_container_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    existing = workspace / "existing.txt"
+    existing.write_text("keep")
+    data = io.BytesIO()
+    if kind == "zip":
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("nested/file.txt", "hello world")
+        dest = "bundle"
+    elif kind == "tar":
+        with tarfile.open(fileobj=data, mode="w") as archive:
+            info = tarfile.TarInfo("nested/file.txt")
+            content = b"hello world"
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+        dest = "bundle"
+    else:
+        data.write(b"hello world")
+        dest = "imports/result.txt"
+    fchown_calls = []
+    chown_calls = []
+    monkeypatch.setattr(
+        url_import.os,
+        "fchown",
+        lambda fd, uid, gid: fchown_calls.append((fd, uid, gid)),
+    )
+    monkeypatch.setattr(
+        url_import,
+        "chown_directory",
+        lambda path, uid: chown_calls.append((path, uid)),
+    )
+
+    events = await collect(
+        tmp_path,
+        data=data.getvalue(),
+        dest=dest,
+        unpack=kind,
+        limits=limits(max_archive_bytes=16 * 1024),
+        container_uid=1001,
+    )
+
+    assert_success(events, dest=dest)
+    assert len(fchown_calls) == 1
+    assert fchown_calls[0][1:] == (1001, 1001)
+    assert chown_calls
+    assert all(call[1] == 1001 for call in chown_calls)
+    assert existing.read_text() == "keep"
+    assert existing not in {call[0] for call in chown_calls}
+
+
+@async_test
+async def test_download_ownership_failure_rolls_back_new_file_and_parents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    existing = workspace / "existing.txt"
+    existing.write_text("keep")
+
+    def fail_chown(*_args):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(url_import.os, "fchown", fail_chown)
+
+    events = await collect(tmp_path, container_uid=1001)
+
+    assert result(events) == url_import.IMPORT_INCOMPLETE_TEXT
+    assert not (workspace / "imports").exists()
+    assert existing.read_text() == "keep"
+
+
+@async_test
 async def test_success_is_replayed_without_downloading(tmp_path: Path) -> None:
     (tmp_path / "workspace").mkdir()
     await collect(tmp_path)
@@ -295,8 +371,8 @@ async def test_parent_symlink_swap_is_rejected_without_outside_write(
     created_root = "folder" if unpack == "zip" else "parent"
     ensure_dir = url_import._ensure_dir
 
-    def swap_parent(path, created, floor):
-        ensure_dir(path, created, floor)
+    def swap_parent(path, created, floor, *, container_uid=None):
+        ensure_dir(path, created, floor, container_uid=container_uid)
         if path.name == "parent":
             path.rename(outside / "original-parent")
             path.symlink_to(outside, target_is_directory=True)

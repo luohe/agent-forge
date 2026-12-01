@@ -255,6 +255,7 @@ def _make_app(
         container_manager=manager,
         runner_proxy=proxy,
         file_store_factory=file_store_factory,
+        workspace_container_uid=1001,
         attachment_store_factory=attachment_store_factory,
         attachment_state_store=attachment_state_store,
         control_token="control-secret",
@@ -3023,6 +3024,7 @@ def test_tool_call_workspace_download_streams_ndjson_and_platform_config(tmp_pat
     assert seen[0]["tool_use_id"] == "tool-1"
     assert seen[0]["data_path"] == tmp_path / "preview" / "app-1"
     assert seen[0]["limits"].max_archive_bytes == 1234
+    assert seen[0]["container_uid"] == 1001
 
 
 def test_default_workspace_download_none_platform_config_still_streams_ndjson(tmp_path, monkeypatch) -> None:
@@ -3246,6 +3248,7 @@ def test_default_workspace_git_adapter_maps_internal_instruction(
     assert seen[0]["credential_ref_id"] == "credential-1"
     assert seen[0]["tool_use_id"] == "tool-git-default"
     assert seen[0]["proxy_url"] == (None if none_platform_config else "http://proxy.internal:3128")
+    assert seen[0]["container_uid"] == 1001
     assert "ssh_known_hosts" not in seen[0]
     assert "parameters" not in seen[0]
     assert "commit_executor" not in seen[0]
