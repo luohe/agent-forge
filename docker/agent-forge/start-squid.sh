@@ -13,6 +13,9 @@ export HTTP_PORT=${SSRF_HTTP_PORT:-127.0.0.1:3128}
 export COREDUMP_DIR=${SSRF_COREDUMP_DIR:-/var/spool/squid}
 export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/export/logs/squid}
 mkdir -p "$SQUID_LOG_DIR"
+# Squid and its log daemon run as proxy; root-created files otherwise crash the service.
+touch "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"
+chown proxy:proxy "$SQUID_LOG_DIR" "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"
 
 ALLOW_PRIVATE_CONF=/etc/squid/dify_allow_private.conf
 write_optional_private_allowlist() {

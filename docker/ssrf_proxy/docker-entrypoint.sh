@@ -18,6 +18,9 @@
 
 export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/var/log/squid}
 mkdir -p "$SQUID_LOG_DIR"
+# Squid and its log daemon run as proxy; preserve writability for custom log directories too.
+touch "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"
+chown proxy:proxy "$SQUID_LOG_DIR" "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"
 
 echo "[ENTRYPOINT] re-create snakeoil self-signed certificate removed in the build process"
 if [ ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]; then

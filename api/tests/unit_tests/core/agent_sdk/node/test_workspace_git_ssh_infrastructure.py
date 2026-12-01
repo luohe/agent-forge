@@ -150,6 +150,18 @@ def test_agent_forge_embedded_squid_writes_logs_under_export() -> None:
     assert "export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/var/log/squid}" in standalone_entrypoint
     assert 'tail -F "$SQUID_LOG_DIR/access.log"' in standalone_entrypoint
 
+    # Both entrypoints run as root, while Squid and its log daemon use proxy.
+    # Create only the two configured files explicitly: recursive chown on an
+    # operator-provided directory would be unsafe (for example, SQUID_LOG_DIR=/).
+    touch = 'touch "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"'
+    chown = 'chown proxy:proxy "$SQUID_LOG_DIR" "$SQUID_LOG_DIR/access.log" "$SQUID_LOG_DIR/cache.log"'
+    for script in (start_squid, standalone_entrypoint):
+        mkdir_index = script.index('mkdir -p "$SQUID_LOG_DIR"')
+        touch_index = script.index(touch)
+        chown_index = script.index(chown)
+        assert mkdir_index < touch_index < chown_index
+        assert 'chown -R proxy:proxy "$SQUID_LOG_DIR"' not in script
+
 
 def test_agent_node_sshd_writes_terminal_log_under_export() -> None:
     supervisor = AGENT_NODE_SUPERVISOR.read_text(encoding="utf-8")
