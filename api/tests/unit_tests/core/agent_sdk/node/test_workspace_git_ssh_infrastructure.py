@@ -5,6 +5,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[6]
 AGENT_NODE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-node/Dockerfile"
+AGENT_NODE_SUPERVISOR = REPOSITORY_ROOT / "docker/agent-node/dind-supervisord.conf"
 AGENT_FORGE_DOCKERFILE = REPOSITORY_ROOT / "docker/agent-forge/Dockerfile"
 AGENT_FORGE_START_SQUID = REPOSITORY_ROOT / "docker/agent-forge/start-squid.sh"
 SSRF_PROXY_ENTRYPOINT = REPOSITORY_ROOT / "docker/ssrf_proxy/docker-entrypoint.sh"
@@ -148,3 +149,10 @@ def test_agent_forge_embedded_squid_writes_logs_under_export() -> None:
     # The standalone SSRF image retains its existing log directory.
     assert "export SQUID_LOG_DIR=${SQUID_LOG_DIR:-/var/log/squid}" in standalone_entrypoint
     assert 'tail -F "$SQUID_LOG_DIR/access.log"' in standalone_entrypoint
+
+
+def test_agent_node_sshd_writes_terminal_log_under_export() -> None:
+    supervisor = AGENT_NODE_SUPERVISOR.read_text(encoding="utf-8")
+
+    assert "command=/app/bin/logwrap.sh /export/logs/sshd.log /usr/sbin/sshd -D -e" in supervisor
+    assert "/var/log/agentforge/sshd.log" not in supervisor
