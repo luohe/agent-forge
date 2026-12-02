@@ -25,6 +25,8 @@ from typing import Any
 
 import aiohttp
 
+from core.agent_sdk.adapters.bounded_json_response import DEFAULT_MAX_RESPONSE_BYTES, read_bounded_json
+
 logger = logging.getLogger(__name__)
 
 _TOOL_CALL_PATH = "nodes/apps/{app_id}/roles/{runtime_role}/internal/tool-call"
@@ -55,6 +57,7 @@ class NodeKnowledgeInvoker:
         token: str,
         attempts: int = 3,
         timeout_seconds: float = 120.0,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
     ) -> None:
         self._url = f"{node_url.rstrip('/')}/{_TOOL_CALL_PATH.format(app_id=app_id, runtime_role=runtime_role)}"
         self._token = token
@@ -62,6 +65,9 @@ class NodeKnowledgeInvoker:
         self._generation = generation
         self._attempts = attempts
         self._timeout_seconds = timeout_seconds
+        if max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be positive")
+        self._max_response_bytes = max_response_bytes
 
     async def search(self, descriptor: dict[str, Any], args: dict[str, Any], session_id: str) -> dict[str, Any]:
         """Resolve one generated-query set by ``set_name`` and return the SDK content contract."""
@@ -133,24 +139,42 @@ class NodeKnowledgeInvoker:
             "generation": self._generation,
         }
         headers = {"Authorization": f"Bearer {self._token}"}
+        timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         last_status: int | None = None
         for attempt in range(self._attempts):
+            session = aiohttp.ClientSession(timeout=timeout)
             try:
-                timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.post(self._url, json=payload, headers=headers) as response:
-                        last_status = response.status
-                        if response.status < 300:
-                            return await response.json()
-                        if response.status < 500:
-                            detail = await response.json(content_type=None)
-                            return _error_result(f"knowledge retrieval rejected (HTTP {response.status}): {detail}")
+                response = await session.post(self._url, json=payload, headers=headers)
             except (TimeoutError, aiohttp.ClientError):
-                pass
+                await session.close()
+                if attempt + 1 < self._attempts:
+                    await asyncio.sleep(0.1 * (2**attempt))
+                continue
             except Exception as exc:
+                await session.close()
                 logger.warning("knowledge retrieval failed (%s): %s", last_status, exc)
                 return _error_result(f"knowledge retrieval transport failure: {exc}")
-            await asyncio.sleep(0.1 * (2**attempt))
+            except BaseException:
+                await session.close()
+                raise
+
+            last_status = response.status
+            if response.status >= 500:
+                response.close()
+                await session.close()
+                if attempt + 1 < self._attempts:
+                    await asyncio.sleep(0.1 * (2**attempt))
+                continue
+            try:
+                detail = await read_bounded_json(response, self._max_response_bytes)
+                if response.status < 300:
+                    return detail
+                return _error_result(f"knowledge retrieval rejected (HTTP {response.status}): {detail}")
+            except Exception as exc:
+                logger.warning("knowledge retrieval body read failed (%s): %s", last_status, exc)
+                return _error_result(f"knowledge retrieval failed: {exc}")
+            finally:
+                await session.close()
         return _error_result(f"knowledge retrieval unreachable after {self._attempts} attempts (HTTP {last_status})")
 
 

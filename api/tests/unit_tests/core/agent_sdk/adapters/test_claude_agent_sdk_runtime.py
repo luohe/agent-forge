@@ -300,6 +300,35 @@ def test_build_options_registers_dify_tools_with_single_mcp_prefix() -> None:
     assert "mcp__dify_tools__mcp__dify_tools__parse" not in o.allowed_tools
 
 
+def test_dify_tool_persists_large_result_before_returning_to_sdk(tmp_path) -> None:
+    import json
+
+    async def run() -> None:
+        large_text = json.dumps({"rows": ["中文日志" * 20000]})
+        observed_by_invoker = {"called": False}
+
+        async def invoker(_desc: dict, _args: dict, *_args_extra: object, **_kwargs: object) -> dict:
+            observed_by_invoker["called"] = True
+            return {"content": [{"type": "text", "text": large_text}]}
+
+        store = car.ToolResultArtifactStore(tmp_path, session_id="platform-session")
+        tools = car._build_dify_sdk_tools(
+            [{"name": "query", "description": "query", "json_schema": {}}],
+            invoker,
+            session_id="platform-session",
+            artifact_store=store,
+        )
+
+        result = await tools[0].handler({})
+
+        assert observed_by_invoker["called"] is True
+        assert len(json.dumps(result, ensure_ascii=False).encode("utf-8")) < 32 * 1024
+        metadata = json.loads(result["content"][0]["text"])
+        assert (tmp_path / metadata["workspace_path"]).read_text(encoding="utf-8") == large_text
+
+    asyncio.run(run())
+
+
 def test_dify_tool_resolves_conversation_key_without_replacing_actor_session_id() -> None:
     async def run() -> None:
         seen: list[tuple[str | None, str | None]] = []

@@ -94,6 +94,58 @@ async def test_progress_frames_are_forwarded_to_callback() -> None:
 
 
 @async_test
+async def test_ndjson_terminal_frame_above_512_kib_supports_arbitrary_chunks() -> None:
+    import json
+
+    text = "x" * 600_000
+    terminal = (
+        json.dumps({"type": "result", "content": [{"type": "text", "text": text}], "is_error": False}).encode() + b"\n"
+    )
+    assert len(terminal) > 512 * 1024
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
+        await response.prepare(request)
+        await response.write(b'{"type":"progress","bytes_written":1,"bytes_total":null}\n')
+        chunk_size = 17 * 1024 + 3
+        for start in range(0, len(terminal), chunk_size):
+            await response.write(terminal[start : start + chunk_size])
+        await response.write_eof()
+        return response
+
+    app = web.Application()
+    app.router.add_post(_route(), handler)
+    async with TestServer(app) as server:
+        result = await _invoker(server)(_descriptor(), {})
+
+    assert result == {"content": [{"type": "text", "text": text}], "is_error": False}
+
+
+@async_test
+async def test_ndjson_incremental_reader_enforces_total_cap() -> None:
+    import json
+
+    terminal = json.dumps({"type": "result", "content": [{"type": "text", "text": "x" * 600_000}]}).encode() + b"\n"
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
+        await response.prepare(request)
+        for start in range(0, len(terminal), 8191):
+            await response.write(terminal[start : start + 8191])
+        await response.write_eof()
+        return response
+
+    app = web.Application()
+    app.router.add_post(_route(), handler)
+    async with TestServer(app) as server:
+        result = await _invoker(server, max_response_bytes=1024)(_descriptor(), {})
+
+    assert result["is_error"] is True
+    assert "transport limit" in result["content"][0]["text"]
+    assert "524288" not in result["content"][0]["text"]
+
+
+@async_test
 async def test_ndjson_error_result_is_preserved() -> None:
     async def handler(request: web.Request) -> web.StreamResponse:
         response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
@@ -124,6 +176,45 @@ async def test_ordinary_tool_returns_json_unchanged() -> None:
         result = await _invoker(server)(_descriptor(), {})
 
     assert result == {"content": [{"type": "text", "text": "ok"}], "is_error": False}
+
+
+@async_test
+async def test_json_response_content_length_is_bounded_before_reading() -> None:
+    calls = 0
+
+    async def handler(request: web.Request) -> web.Response:
+        nonlocal calls
+        calls += 1
+        return web.json_response({"content": [{"type": "text", "text": "x" * 2048}]})
+
+    app = web.Application()
+    app.router.add_post(_route(), handler)
+    async with TestServer(app) as server:
+        result = await _invoker(server, attempts=3, max_response_bytes=128)(_descriptor(), {})
+
+    assert calls == 1  # a rejected response body must not be retried
+    assert result["is_error"] is True
+    assert "transport limit" in result["content"][0]["text"]
+    assert "pagination" in result["content"][0]["text"]
+
+
+@async_test
+async def test_chunked_json_response_is_bounded_while_reading() -> None:
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"Content-Type": "application/json"})
+        await response.prepare(request)
+        await response.write(b'{"content":[')
+        await response.write(b'{"type":"text","text":"' + b"x" * 1024 + b'"}]}')
+        await response.write_eof()
+        return response
+
+    app = web.Application()
+    app.router.add_post(_route(), handler)
+    async with TestServer(app) as server:
+        result = await _invoker(server, max_response_bytes=128)(_descriptor(), {})
+
+    assert result["is_error"] is True
+    assert "transport limit" in result["content"][0]["text"]
 
 
 @async_test
@@ -226,12 +317,15 @@ def test_read_ndjson_result_parses_terminal_frame() -> None:
         def __init__(self, frames: list[str]) -> None:
             self._frames = iter(frames)
 
+        def iter_chunked(self, _size: int):
+            return self
+
         def __aiter__(self):
             return self
 
         async def __anext__(self) -> bytes:
             try:
-                return next(self._frames).encode()
+                return next(self._frames).encode() + b"\n"
             except StopIteration:
                 raise StopAsyncIteration
 

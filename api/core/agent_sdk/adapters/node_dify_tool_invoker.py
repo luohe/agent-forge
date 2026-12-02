@@ -17,14 +17,22 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import aiohttp
 
+from core.agent_sdk.adapters.bounded_json_response import (
+    DEFAULT_MAX_RESPONSE_BYTES,
+    ResponseTooLargeError,
+    read_bounded_json,
+    response_size_error,
+)
+
 logger = logging.getLogger(__name__)
 
 _TOOL_CALL_PATH = "nodes/apps/{app_id}/roles/{runtime_role}/internal/tool-call"
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 class NodeDifyToolInvoker:
@@ -41,6 +49,7 @@ class NodeDifyToolInvoker:
         token: str,
         attempts: int = 3,
         timeout_seconds: float = 60.0,
+        max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
     ) -> None:
         self._url = f"{node_url.rstrip('/')}/{_TOOL_CALL_PATH.format(app_id=app_id, runtime_role=runtime_role)}"
         self._token = token
@@ -48,6 +57,9 @@ class NodeDifyToolInvoker:
         self._generation = generation
         self._attempts = attempts
         self._timeout_seconds = timeout_seconds
+        if max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be positive")
+        self._max_response_bytes = max_response_bytes
 
     async def __call__(
         self,
@@ -141,11 +153,18 @@ class NodeDifyToolInvoker:
         on_progress: Callable[[str, int, int | None], None] | None = None,
     ) -> dict[str, Any]:
         """Read one 2xx/4xx response body. Never retried past this point."""
+        if response.content_length is not None and response.content_length > self._max_response_bytes:
+            raise ResponseTooLargeError(response_size_error(self._max_response_bytes))
         if response.content_type == "application/x-ndjson":
-            return await _read_ndjson_result(response, tool_use_id=tool_use_id, on_progress=on_progress)
+            return await _read_ndjson_result(
+                response,
+                tool_use_id=tool_use_id,
+                on_progress=on_progress,
+                max_response_bytes=self._max_response_bytes,
+            )
+        detail = await read_bounded_json(response, self._max_response_bytes)
         if response.status < 300:
-            return await response.json()
-        detail = await response.json(content_type=None)
+            return detail
         return _error_result(f"tool execution rejected (HTTP {response.status}): {detail}")
 
 
@@ -154,30 +173,56 @@ async def _read_ndjson_result(
     *,
     tool_use_id: str | None = None,
     on_progress: Callable[[str, int, int | None], None] | None = None,
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
 ) -> dict[str, Any]:
     """Consume progress frames and return the single terminal tool result."""
-    async for raw_line in response.content:
-        line = raw_line.decode("utf-8").strip()
-        if not line:
-            continue
-        try:
-            frame = json.loads(line)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            return _error_result(f"invalid tool response stream: {exc}")
-        if not isinstance(frame, dict):
-            return _error_result("invalid tool response stream: frame must be an object")
-        frame_type = frame.get("type")
-        if frame_type == "progress":
-            if on_progress is not None and tool_use_id is not None:
-                on_progress(tool_use_id, frame.get("bytes_written"), frame.get("bytes_total"))
-            continue
-        if frame_type == "result":
-            content = frame.get("content")
-            if isinstance(content, list):
-                return {"content": content, "is_error": bool(frame.get("is_error", False))}
-            return _error_result("invalid tool response stream: malformed result")
-        return _error_result(f"invalid tool response stream: unknown frame type {frame_type!r}")
+    try:
+        async for raw_line in _iter_bounded_ndjson_lines(response, max_response_bytes):
+            line = raw_line.decode("utf-8").strip()
+            if not line:
+                continue
+            try:
+                frame = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                return _error_result(f"invalid tool response stream: {exc}")
+            if not isinstance(frame, dict):
+                return _error_result("invalid tool response stream: frame must be an object")
+            frame_type = frame.get("type")
+            if frame_type == "progress":
+                if on_progress is not None and tool_use_id is not None:
+                    on_progress(tool_use_id, frame.get("bytes_written"), frame.get("bytes_total"))
+                continue
+            if frame_type == "result":
+                content = frame.get("content")
+                if isinstance(content, list):
+                    return {"content": content, "is_error": bool(frame.get("is_error", False))}
+                return _error_result("invalid tool response stream: malformed result")
+            return _error_result(f"invalid tool response stream: unknown frame type {frame_type!r}")
+    except ResponseTooLargeError as error:
+        return _error_result(str(error))
     return _error_result("tool response stream ended without a result")
+
+
+async def _iter_bounded_ndjson_lines(response: aiohttp.ClientResponse, max_bytes: int) -> AsyncIterator[bytes]:
+    """Split NDJSON without aiohttp's 512 KiB per-line readuntil limit."""
+    received_bytes = 0
+    line = bytearray()
+    async for chunk in response.content.iter_chunked(_READ_CHUNK_BYTES):
+        received_bytes += len(chunk)
+        if received_bytes > max_bytes:
+            raise ResponseTooLargeError(response_size_error(max_bytes))
+        start = 0
+        while True:
+            newline = chunk.find(b"\n", start)
+            if newline < 0:
+                line.extend(chunk[start:])
+                break
+            line.extend(chunk[start : newline + 1])
+            yield bytes(line)
+            line.clear()
+            start = newline + 1
+    if line:
+        yield bytes(line)
 
 
 def _error_result(message: str) -> dict[str, Any]:

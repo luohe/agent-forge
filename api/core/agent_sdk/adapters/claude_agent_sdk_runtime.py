@@ -68,6 +68,7 @@ from claude_agent_sdk import (
 from claude_agent_sdk.types import HookCallback
 
 from core.agent_sdk.adapters.node_knowledge_invoker import EagerKnowledgeError
+from core.agent_sdk.adapters.tool_result_artifacts import ToolResultArtifactStore
 from core.agent_sdk.application.attachments.content import (
     AttachmentContent,
     AttachmentContentInvalidError,
@@ -450,6 +451,7 @@ def build_options(
     dify_invoker = request.dify_tool_invoker
     progress_relay = _ProgressRelay()
     dify_session_identity = _DifySessionIdentity(request.session_id)
+    artifact_store = ToolResultArtifactStore(request.cwd, session_id=request.session_id)
     if request.dify_tools and dify_invoker is not None:
         dify_server = create_sdk_mcp_server("dify_tools")
         dify_tools = _build_dify_sdk_tools(
@@ -459,6 +461,7 @@ def build_options(
             conversation_key_provider=dify_session_identity.current,
             request_context=lambda: dify_server["instance"].request_context,
             on_progress=progress_relay.emit,
+            artifact_store=artifact_store,
         )
         dify_server = create_sdk_mcp_server("dify_tools", tools=dify_tools)
         mcp_servers = {"dify_tools": dify_server}
@@ -468,7 +471,10 @@ def build_options(
     knowledge_invoker = request.knowledge_tool_invoker
     if request.knowledge_tools and knowledge_invoker is not None:
         knowledge_tools = _build_dify_sdk_tools(
-            request.knowledge_tools, knowledge_invoker, session_id=request.session_id
+            request.knowledge_tools,
+            knowledge_invoker,
+            session_id=request.session_id,
+            artifact_store=artifact_store,
         )
         mcp_servers["knowledge"] = create_sdk_mcp_server("knowledge", tools=knowledge_tools)
         # Knowledge retrieval is a read-only RAG lookup: auto-approve like Dify tools.
@@ -524,6 +530,7 @@ def _build_dify_sdk_tools(
     conversation_key_provider: Callable[[], str | None] | None = None,
     request_context: Callable[[], Any] | None = None,
     on_progress: Callable[[str, int, int | None], None] | None = None,
+    artifact_store: ToolResultArtifactStore | None = None,
 ) -> list[SdkMcpTool[Any]]:
     """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node).
 
@@ -545,20 +552,29 @@ def _build_dify_sdk_tools(
                 conversation_kwargs = {"conversation_key": conversation_key} if conversation_key is not None else {}
                 if request_context is not None:
                     if session_id is None:
-                        return await invoker(
+                        result = await invoker(
                             desc, args, tool_use_id=tool_use_id, on_progress=on_progress, **conversation_kwargs
                         )
-                    return await invoker(
-                        desc,
-                        args,
-                        session_id,
-                        tool_use_id=tool_use_id,
-                        on_progress=on_progress,
-                        **conversation_kwargs,
-                    )
-                if session_id is None:
-                    return await invoker(desc, args, **conversation_kwargs)
-                return await invoker(desc, args, session_id, **conversation_kwargs)
+                    else:
+                        result = await invoker(
+                            desc,
+                            args,
+                            session_id,
+                            tool_use_id=tool_use_id,
+                            on_progress=on_progress,
+                            **conversation_kwargs,
+                        )
+                elif session_id is None:
+                    result = await invoker(desc, args, **conversation_kwargs)
+                else:
+                    result = await invoker(desc, args, session_id, **conversation_kwargs)
+                if artifact_store is None:
+                    return result
+                return await artifact_store.transform(
+                    result,
+                    tool_name=str(desc["name"]),
+                    tool_use_id=tool_use_id,
+                )
 
             return _handler
 
