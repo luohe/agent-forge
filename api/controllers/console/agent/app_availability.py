@@ -10,7 +10,6 @@ node (no id/url), only the availability answer.
 from __future__ import annotations
 
 from flask_restx import Resource
-from sqlalchemy import select
 
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
@@ -20,7 +19,7 @@ from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
 from models.agent import Agent
-from models.agent_app_instance import AgentAppNodeBinding, Node, ServiceState
+from services.agent_runtime_availability import get_app_runtime_availability
 
 
 class AppRuntimeAvailabilityResponse(ResponseModel):
@@ -50,19 +49,9 @@ class AgentPreviewAvailabilityApi(Resource):
                 payload: dict = {"available": False, "reason": "app_not_found"}
             else:
                 runtime_app_id = agent.backing_app_id or agent.app_id
-                binding = (
-                    session.scalar(select(AgentAppNodeBinding).where(AgentAppNodeBinding.app_id == runtime_app_id))
+                payload = (
+                    get_app_runtime_availability(session, str(runtime_app_id))
                     if runtime_app_id
-                    else None
+                    else {"available": False, "reason": "app_unbound"}
                 )
-                if binding is None:
-                    payload = {"available": False, "reason": "app_unbound"}
-                else:
-                    node = session.get(Node, binding.node_id)
-                    if node is None or node.physical_node_id is None:
-                        payload = {"available": False, "reason": "app_unbound"}
-                    elif node.service_state != ServiceState.SERVING:
-                        payload = {"available": False, "reason": "node_maintenance"}
-                    else:
-                        payload = {"available": True, "reason": None}
         return dump_response(AppRuntimeAvailabilityResponse, payload), 200

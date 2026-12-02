@@ -1,8 +1,11 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
+import { PASSPORT_HEADER_NAME, WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
+import { agentSessionJsonRequest } from '@/service/agent-session'
 // oxlint-disable-next-line no-restricted-imports -- fallback for paths without a generated contract (same pattern as agent-nodes mgmt)
 import { get } from '@/service/base'
+import { getWebAppPassport } from '@/service/webapp-auth'
 
 export type RuntimeAvailabilityReason = 'node_maintenance' | 'app_unbound' | 'app_not_found' | null
 
@@ -18,8 +21,25 @@ export type RuntimeAvailability = {
 export function useRuntimeAvailability(agentId: string) {
   return useQuery<RuntimeAvailability>({
     queryKey: ['agent-runtime-availability', agentId],
-    queryFn: () => get<RuntimeAvailability>(`/agent/${encodeURIComponent(agentId)}/preview/availability`),
+    queryFn: () =>
+      get<RuntimeAvailability>(`/agent/${encodeURIComponent(agentId)}/preview/availability`),
     enabled: !!agentId,
+    refetchInterval: 10000,
+    staleTime: 0,
+  })
+}
+
+export function usePublishedRuntimeAvailability(shareCode: string) {
+  return useQuery<RuntimeAvailability>({
+    queryKey: ['published-agent-runtime-availability', shareCode],
+    enabled: Boolean(shareCode),
+    queryFn: () =>
+      agentSessionJsonRequest<RuntimeAvailability>('published', 'agent/availability', {
+        headers: {
+          [WEB_APP_SHARE_CODE_HEADER_NAME]: shareCode,
+          [PASSPORT_HEADER_NAME]: getWebAppPassport(shareCode),
+        },
+      }),
     refetchInterval: 10000,
     staleTime: 0,
   })

@@ -46,10 +46,21 @@ vi.mock('@/service/use-share', () => ({
   useGetWebAppInfo: () => appInfo,
 }))
 
+const availabilityState = vi.hoisted(() => ({
+  current: { data: { available: true as boolean, reason: null as string | null } },
+}))
+vi.mock(
+  '@/features/agent-v2/agent-detail/configure/components/preview/use-runtime-availability',
+  () => ({
+    usePublishedRuntimeAvailability: () => availabilityState.current,
+  }),
+)
+
 describe('PublishedAgentSessionChat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     webAppStoreState.shareCode = 'share-code-9'
+    availabilityState.current = { data: { available: true, reason: null } }
   })
 
   it('binds a published transport for the current share code and passes site metadata', async () => {
@@ -65,6 +76,19 @@ describe('PublishedAgentSessionChat', () => {
     expect(props.agentName).toBe('Support Agent')
     expect(props.agentIcon).toBe('🤖')
     expect(screen.getByTestId('agent-session-chat')).toHaveTextContent('Support Agent')
+  })
+
+  it('shows node maintenance without mounting chat or workspace while the node is offline', async () => {
+    availabilityState.current = { data: { available: false, reason: 'node_maintenance' } }
+    const { PublishedAgentSessionChat } = await import('../published-agent-session-chat')
+    render(<PublishedAgentSessionChat />)
+
+    expect(
+      screen.getByText('agentV2.agentDetail.configure.preview.nodeMaintenanceTitle'),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('agent-session-chat')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('workspace-files')).not.toBeInTheDocument()
+    expect(agentSessionChatMock).not.toHaveBeenCalled()
   })
 
   it('falls back to an empty share code without crashing when none is set', async () => {

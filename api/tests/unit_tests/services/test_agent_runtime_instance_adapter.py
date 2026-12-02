@@ -30,6 +30,7 @@ def _identity() -> ResolvedRuntimeIdentity:
 
 def test_resolve_maps_trusted_instance_binding() -> None:
     service = Mock()
+    service.is_app_in_maintenance.return_value = False
     service.get_instance.return_value = SimpleNamespace(
         instance_id="instance-a",
         app_id="app-a",
@@ -79,6 +80,7 @@ def test_resolve_selects_published_role() -> None:
         }
     )
     service = Mock()
+    service.is_app_in_maintenance.return_value = False
     service.get_instance.return_value = SimpleNamespace(
         instance_id="instance-a",
         app_id="app-a",
@@ -109,6 +111,7 @@ def test_resolve_selects_published_role() -> None:
 
 def test_mark_unavailable_is_generation_fenced() -> None:
     service = Mock()
+    service.is_app_in_maintenance.return_value = False
     service.transition.return_value = False
     adapter = AgentRuntimeInstanceAdapter(service=service, provision=Mock(), rebuild=Mock())
     binding = InstanceBinding(
@@ -129,12 +132,56 @@ def test_mark_unavailable_is_generation_fenced() -> None:
     }
 
 
+def test_resolve_maps_offline_node_to_maintenance_for_both_roles() -> None:
+    service = Mock()
+    service.is_app_in_maintenance.return_value = False
+    service.get_instance.return_value = SimpleNamespace(
+        instance_id="instance-a",
+        app_id="app-a",
+        tenant_id="tenant-a",
+        runtime_role=RuntimeRole.PUBLISHED,
+        node_id="node-a",
+        status="unavailable",
+        generation=2,
+        applied_config_source_kind="frozen_snapshot",
+        applied_config_source_id="snapshot-a",
+        applied_config_fingerprint="fingerprint-a",
+        local_data_path="/data/agent-apps/published/app-a",
+        fault_code=None,
+    )
+    service.is_app_in_maintenance.return_value = True
+    adapter = AgentRuntimeInstanceAdapter(service=service, provision=Mock(), rebuild=Mock())
+
+    binding = adapter.resolve(_identity())
+
+    assert binding is not None
+    assert binding.status == "maintenance"
+    service.is_app_in_maintenance.assert_called_once_with("app-a")
+
+
+def test_offline_node_skips_provision_and_rebuild_dispatch() -> None:
+    service = Mock()
+    service.is_app_in_maintenance.return_value = False
+    service.is_app_in_maintenance.return_value = True
+    provision = Mock()
+    rebuild = Mock()
+    adapter = AgentRuntimeInstanceAdapter(service=service, provision=provision, rebuild=rebuild)
+
+    adapter.request_provision(_identity())
+    adapter.request_rebuild(_identity())
+
+    provision.assert_not_called()
+    rebuild.assert_not_called()
+
+
 def test_lifecycle_dispatch_forwards_trusted_role() -> None:
     # The dispatch must carry the resolved role so a provision/rebuild lands on the
     # role's own container, never silently on preview. app_id + role together.
     provision = Mock()
     rebuild = Mock()
-    adapter = AgentRuntimeInstanceAdapter(service=Mock(), provision=provision, rebuild=rebuild)
+    service = Mock()
+    service.is_app_in_maintenance.return_value = False
+    adapter = AgentRuntimeInstanceAdapter(service=service, provision=provision, rebuild=rebuild)
 
     adapter.request_provision(_identity())
     adapter.request_rebuild(_identity())
@@ -153,7 +200,9 @@ def test_lifecycle_dispatch_forwards_published_role() -> None:
     )
     provision = Mock()
     rebuild = Mock()
-    adapter = AgentRuntimeInstanceAdapter(service=Mock(), provision=provision, rebuild=rebuild)
+    service = Mock()
+    service.is_app_in_maintenance.return_value = False
+    adapter = AgentRuntimeInstanceAdapter(service=service, provision=provision, rebuild=rebuild)
 
     adapter.request_provision(published)
     adapter.request_rebuild(published)

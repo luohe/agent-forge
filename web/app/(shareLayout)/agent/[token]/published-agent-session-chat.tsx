@@ -3,8 +3,10 @@
 import { useMemo, useState } from 'react'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AgentSessionChat } from '@/features/agent-v2/agent-detail/configure/components/preview/agent-session-chat'
+import { NodeMaintenanceNotice } from '@/features/agent-v2/agent-detail/configure/components/preview/node-maintenance-notice'
 import { createPublishedSessionManagementTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-management/transport'
 import { createPublishedSessionTransport } from '@/features/agent-v2/agent-detail/configure/components/preview/session-transport'
+import { usePublishedRuntimeAvailability } from '@/features/agent-v2/agent-detail/configure/components/preview/use-runtime-availability'
 import { WorkspaceFilesPanel } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/panel'
 import { createPublishedWorkspaceTransport } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/transport'
 import { AgentWorkspaceShell } from '@/features/agent-v2/agent-detail/configure/components/workspace-files/workspace-shell'
@@ -35,6 +37,10 @@ export function PublishedAgentSessionChat() {
   // Published sessions are not addressed by a URL param; the hook picks the most
   // recent stored session (or creates one) once the instance is probed.
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const availability = usePublishedRuntimeAvailability(cacheIdentity)
+
+  if (availability.data?.available === false && availability.data.reason === 'node_maintenance')
+    return <NodeMaintenanceNotice />
 
   return (
     <AgentWorkspaceShell

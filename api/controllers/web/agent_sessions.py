@@ -100,6 +100,7 @@ from core.agent_sdk.application.session_runtime.errors import (
     UnsupportedAttachment,
 )
 from core.agent_sdk.permission_modes import SessionPermissionMode
+from core.db.session_factory import session_factory
 from models import App, EndUser
 
 _MAX_ATTACHMENT_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -288,6 +289,17 @@ def _translate_runtime_fault(call: Callable[[], Any]) -> Any:
         raise RuntimeControlRejectedHTTPError() from exc
     except SessionManagementError as exc:
         raise SessionManagementHTTPError(exc) from exc
+
+
+@web_ns.route("/agent/availability")
+class PublishedRuntimeAvailabilityApi(WebApiResource):
+    @web_ns.doc(description="Published Agent 运行态可用性；只返回 available/reason，不泄漏节点信息。")
+    def get(self, app_model: App, end_user: EndUser):
+        from services.agent_runtime_availability import get_app_runtime_availability
+
+        with session_factory.create_session() as session:
+            payload = get_app_runtime_availability(session, str(app_model.id))
+        return payload, 200
 
 
 @web_ns.route("/agent/sessions/<string:session_id>/messages/<uuid:message_uuid>/attachments/<int:block_index>/content")

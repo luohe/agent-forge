@@ -67,6 +67,10 @@ def create_agent_app_instance_task(self, app_id: str, runtime_role: str | None =
         logger.info("create_agent_app_instance_task: app %s no longer exists, skipping", app_id)
         return
 
+    if _app_in_maintenance(app_id):
+        logger.info("create_agent_app_instance_task: app %s node is offline, skipping provision", app_id)
+        return
+
     service = build_provisioning_instance_service()
     try:
         service.create_instance(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
@@ -91,6 +95,15 @@ def _resolve_tenant_id(app_id: str) -> str | None:
 
     with session_factory.create_session() as session:
         return session.scalar(select(App.tenant_id).where(App.id == app_id))
+
+
+def _app_in_maintenance(app_id: str) -> bool:
+    """Recheck node state when a queued task runs, not only when it was enqueued."""
+    from core.db.session_factory import session_factory
+    from services.agent_runtime_availability import get_app_runtime_availability
+
+    with session_factory.create_session() as session:
+        return get_app_runtime_availability(session, app_id)["reason"] == "node_maintenance"
 
 
 def _load_desired_config(app_id: str, tenant_id: str, runtime_role: RuntimeRole):
@@ -426,6 +439,10 @@ def refresh_agent_app_instance_config_task(self, app_id: str, runtime_role: str 
         if tenant_id is None:
             # App was deleted between save and execution — nothing to rebuild.
             logger.info("refresh_agent_app_instance_config_task: app %s no longer exists, skipping", app_id)
+            return
+
+        if _app_in_maintenance(app_id):
+            logger.info("refresh_agent_app_instance_config_task: app %s node is offline, skipping rebuild", app_id)
             return
 
         service = build_provisioning_instance_service()

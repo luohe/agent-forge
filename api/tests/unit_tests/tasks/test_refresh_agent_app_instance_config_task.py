@@ -18,6 +18,13 @@ from core.agent_sdk.application.session_runtime.contracts import RuntimeRole
 from services.agent_node_scheduler import NoAvailableNode
 
 
+@pytest.fixture(autouse=True)
+def _node_serving_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    monkeypatch.setattr(task_module, "_app_in_maintenance", Mock(return_value=False), raising=False)
+
+
 def test_queue_refresh_collapses_duplicate_enqueues(monkeypatch: pytest.MonkeyPatch) -> None:
     import tasks.create_agent_app_instance_task as task_module
     from extensions.ext_redis import redis_client
@@ -109,6 +116,22 @@ def test_refresh_task_rebuilds_published_role(monkeypatch: pytest.MonkeyPatch) -
     refresh_agent_app_instance_config_task.run("app-1", "published")
 
     assert calls == [("app-1", "tenant-9", RuntimeRole.PUBLISHED)]
+
+
+def test_refresh_task_skips_container_rebuild_while_node_is_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from extensions.ext_redis import redis_client
+    from tasks.create_agent_app_instance_task import refresh_agent_app_instance_config_task
+
+    service = Mock()
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "_app_in_maintenance", Mock(return_value=True), raising=False)
+    monkeypatch.setattr(task_module, "build_provisioning_instance_service", Mock(return_value=service))
+
+    refresh_agent_app_instance_config_task.run("app-1", "published")
+
+    service.refresh_config.assert_not_called()
+    redis_client.delete.assert_called_once_with("agent_app_instance_rebuild:app-1:published")
 
 
 def test_refresh_task_skips_deleted_app(monkeypatch: pytest.MonkeyPatch) -> None:

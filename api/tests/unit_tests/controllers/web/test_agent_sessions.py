@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -12,6 +13,7 @@ from controllers.web import web_ns
 from controllers.web.agent_sessions import (
     PublishedAppEventsApi,
     PublishedAttachmentUploadApi,
+    PublishedRuntimeAvailabilityApi,
     PublishedSessionDetailApi,
     PublishedSessionEventsApi,
     PublishedSessionListApi,
@@ -73,7 +75,24 @@ def test_published_transport_is_registered_on_expected_paths() -> None:
     assert routes[PublishedSessionMessagesApi] == ("/agent/sessions/<string:session_id>/messages",)
     assert routes[PublishedSessionEventsApi] == ("/agent/sessions/<string:session_id>/events",)
     assert routes[PublishedAppEventsApi] == ("/agent/app-events",)
+    assert routes[PublishedRuntimeAvailabilityApi] == ("/agent/availability",)
     assert routes[PublishedSessionStopApi] == ("/agent/sessions/<string:session_id>/stop",)
+
+
+def test_published_availability_uses_authenticated_app_scope(app: Flask, monkeypatch) -> None:
+    probe = Mock(return_value={"available": False, "reason": "node_maintenance"})
+    monkeypatch.setattr("services.agent_runtime_availability.get_app_runtime_availability", probe)
+    monkeypatch.setattr(
+        "controllers.web.agent_sessions.session_factory.create_session",
+        lambda: nullcontext(SimpleNamespace()),
+    )
+
+    with app.test_request_context("/api/agent/availability"):
+        body, status = PublishedRuntimeAvailabilityApi().get(_app(), _end_user())
+
+    assert status == 200
+    assert body == {"available": False, "reason": "node_maintenance"}
+    assert probe.call_args.args[1] == "app-a"
 
 
 def test_published_attachment_upload_uses_authenticated_app_scope(app: Flask, monkeypatch) -> None:
@@ -349,8 +368,7 @@ def test_app_events_relay_raw_frames_verbatim_without_session(app: Flask, monkey
     # two-level byte passthrough: the Envelope is yielded verbatim (``type`` not
     # ``event``, original key order) and the ping comment is preserved.
     assert body == (
-        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n'
-        ": ping\n\n"
+        'data: {"v":1,"type":"session_run_state_changed","app_id":"app-a","session_id":"s-other","seq":1}\n\n: ping\n\n'
     )
     # app-scoped: subscribe_app_events takes only the published request, never a
     # session_id — the stream survives session switches.

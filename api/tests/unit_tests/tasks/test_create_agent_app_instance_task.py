@@ -17,6 +17,13 @@ from services.agent_app_instance_service import RuntimeLifecycleOperation
 from services.agent_node_scheduler import NoAvailableNode
 
 
+@pytest.fixture(autouse=True)
+def _node_serving_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+
+    monkeypatch.setattr(task_module, "_app_in_maintenance", Mock(return_value=False), raising=False)
+
+
 def test_task_uses_agent_app_queue() -> None:
     from tasks.create_agent_app_instance_task import create_agent_app_instance_task
 
@@ -61,6 +68,20 @@ def test_task_provisions_published_role(monkeypatch: pytest.MonkeyPatch) -> None
     create_agent_app_instance_task.run("app-1", "published")
 
     assert calls == [("app-1", "tenant-9", RuntimeRole.PUBLISHED)]
+
+
+def test_task_skips_container_provision_while_node_is_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tasks.create_agent_app_instance_task as task_module
+    from tasks.create_agent_app_instance_task import create_agent_app_instance_task
+
+    service = Mock()
+    monkeypatch.setattr(task_module, "_resolve_tenant_id", lambda app_id: "tenant-9")
+    monkeypatch.setattr(task_module, "_app_in_maintenance", Mock(return_value=True), raising=False)
+    monkeypatch.setattr(task_module, "build_provisioning_instance_service", Mock(return_value=service))
+
+    create_agent_app_instance_task.run("app-1", "published")
+
+    service.create_instance.assert_not_called()
 
 
 def test_task_swallows_no_available_node(monkeypatch: pytest.MonkeyPatch) -> None:

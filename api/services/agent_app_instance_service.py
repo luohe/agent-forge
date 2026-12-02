@@ -305,6 +305,13 @@ class AgentAppInstanceService:
             instance = query.one_or_none()
             return _to_resolved(instance) if instance is not None else None
 
+    def is_app_in_maintenance(self, app_id: str) -> bool:
+        """Whether the app's bound node is explicitly offline for maintenance."""
+        from services.agent_runtime_availability import get_app_runtime_availability
+
+        with self._session_factory() as session:
+            return get_app_runtime_availability(session, app_id)["reason"] == "node_maintenance"
+
     def list_instances_for_app(self, *, app_id: str, tenant_id: str) -> list[ResolvedInstance]:
         """Return the durable role bindings that an app deletion must clean."""
         with self._session_factory() as session:

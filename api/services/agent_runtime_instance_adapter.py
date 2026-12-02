@@ -33,13 +33,14 @@ class AgentRuntimeInstanceAdapter:
         )
         if resolved is None:
             return None
+        status = "maintenance" if self._service.is_app_in_maintenance(identity.app_id) else str(resolved.status)
         return InstanceBinding(
             instance_id=resolved.instance_id,
             app_id=resolved.app_id,
             tenant_id=resolved.tenant_id,
             role=resolved.runtime_role,
             node_id=resolved.node_id,
-            status=str(resolved.status),
+            status=status,
             generation=resolved.generation,
             applied_config_source_kind=resolved.applied_config_source_kind,
             applied_config_source_id=resolved.applied_config_source_id,
@@ -49,9 +50,13 @@ class AgentRuntimeInstanceAdapter:
         )
 
     def request_provision(self, identity: ResolvedRuntimeIdentity) -> None:
+        if self._service.is_app_in_maintenance(identity.app_id):
+            return
         self._provision(identity.app_id, identity.config_identity.role)
 
     def request_rebuild(self, identity: ResolvedRuntimeIdentity) -> None:
+        if self._service.is_app_in_maintenance(identity.app_id):
+            return
         self._rebuild(identity.app_id, identity.config_identity.role)
 
     def mark_unavailable(self, instance: InstanceBinding) -> bool:
