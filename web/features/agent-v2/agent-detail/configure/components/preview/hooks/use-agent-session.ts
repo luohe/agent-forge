@@ -39,6 +39,29 @@ import { SendMessageError } from '../session-transport'
 
 type PreviewInstanceStatus = 'initializing' | 'ready' | 'unavailable' | 'maintenance'
 
+type RunSnapshot = Pick<SessionState, 'currentRunId' | 'queuedRunIds'>
+
+function snapshotRuns(state: SessionState): RunSnapshot {
+  return { currentRunId: state.currentRunId, queuedRunIds: [...state.queuedRunIds] }
+}
+
+function isSameRunSnapshot(snapshot: RunSnapshot, state: SessionState): boolean {
+  return (
+    snapshot.currentRunId === state.currentRunId &&
+    snapshot.queuedRunIds.length === state.queuedRunIds.length &&
+    snapshot.queuedRunIds.every((runId, index) => runId === state.queuedRunIds[index])
+  )
+}
+
+function hasNewAcceptedRun(snapshot: RunSnapshot, state: SessionState): boolean {
+  const knownRunIds = new Set(snapshot.queuedRunIds)
+  if (snapshot.currentRunId !== null) knownRunIds.add(snapshot.currentRunId)
+  return (
+    (state.currentRunId !== null && !knownRunIds.has(state.currentRunId)) ||
+    state.queuedRunIds.some((runId) => !knownRunIds.has(runId))
+  )
+}
+
 type PreviewMessageStatus = 'sending' | 'streaming' | 'done' | 'error'
 
 export type PreviewChatMessage = {
@@ -439,7 +462,8 @@ export function useAgentSession({
   // instead of sitting under later assistant output that leapfrogged it.
   const sendAnchorsRef = useRef(new Map<string, string | null>())
   // True while isRunning was inferred from the session detail's run_status
-  // rather than a live SSE frame. An idle detail may clear only that case.
+  // rather than a live SSE frame. A confirmed idle detail may clear either a
+  // server-adopted run or the same locally accepted run snapshot.
   const serverAdoptedRef = useRef(false)
   // Monotonic token so a slow detail response cannot overwrite a newer one.
   const detailEpochRef = useRef(0)
@@ -837,51 +861,67 @@ export function useAgentSession({
   // Fold one session detail into history + the composer running flag. A webhook
   // or schedule run is already in the transcript and in `session.run_status`,
   // but its `message_accepted` frame is not replayed on the events channel.
-  const applyLoadedDetail = useCallback((res: SessionDetail, preserveLocalOnly: boolean) => {
-    runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
-    const serverRunning = res.session?.run_status === 'running'
-    setHistory((items) =>
-      withServerInFlightPlaceholder(
-        replaceWithAuthoritativeHistory(
-          items,
-          projectHistory(res.messages),
-          preserveLocalOnly,
-          (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
-          acceptedClientMessageIdsRef.current,
+  const applyLoadedDetail = useCallback(
+    (res: SessionDetail, preserveLocalOnly: boolean, requestedRuns: RunSnapshot) => {
+      runClientMessageIdsRef.current = hydrateRunClientMessageMap(res.messages)
+      const current = runStateRef.current
+      // Only a snapshot-valid running response may create a streaming placeholder
+      // or adopt a server run; a stale response must not revive either one.
+      const serverRunning =
+        res.session?.run_status === 'running' && isSameRunSnapshot(requestedRuns, current)
+      const showServerInFlightPlaceholder =
+        serverRunning ||
+        (res.session?.run_status === 'unknown' && current.isRunning && serverAdoptedRef.current)
+      setHistory((items) =>
+        withServerInFlightPlaceholder(
+          replaceWithAuthoritativeHistory(
+            items,
+            projectHistory(res.messages),
+            preserveLocalOnly,
+            (message) => releaseMessageObjectUrls(message, messageObjectUrlsRef.current),
+            acceptedClientMessageIdsRef.current,
+          ),
+          showServerInFlightPlaceholder,
         ),
-        serverRunning,
-      ),
-    )
-    const current = runStateRef.current
-    if (serverRunning) {
-      if (current.isRunning) return
-      serverAdoptedRef.current = true
-      const next = { ...current, isRunning: true }
+      )
+      if (serverRunning) {
+        if (current.isRunning) return
+        serverAdoptedRef.current = true
+        const next = { ...current, isRunning: true }
+        runStateRef.current = next
+        setRunState(next)
+        return
+      }
+      // A failed runtime status lookup is UNKNOWN, not proof of completion. Only
+      // a confirmed idle response may recover a local run whose terminal SSE frame
+      // was missed. Runs already known at request time may finish or advance;
+      // only a newly accepted current or queued run invalidates this response.
+      if (res.session?.run_status !== 'idle' || !current.isRunning) {
+        if (!current.isRunning) serverAdoptedRef.current = false
+        return
+      }
+      if (hasNewAcceptedRun(requestedRuns, current)) return
+      if (requestedRuns.currentRunId === null && !serverAdoptedRef.current) return
+      serverAdoptedRef.current = false
+      const next = { ...current, isRunning: false, currentRunId: null, queuedRunIds: [] }
       runStateRef.current = next
       setRunState(next)
-      return
-    }
-    if (!serverAdoptedRef.current || !current.isRunning) {
-      serverAdoptedRef.current = false
-      return
-    }
-    serverAdoptedRef.current = false
-    const next = { ...current, isRunning: false, currentRunId: null, queuedRunIds: [] }
-    runStateRef.current = next
-    setRunState(next)
-  }, [])
+    },
+    [],
+  )
 
   const reloadDetail = useCallback(() => {
     const activeSessionId = sessionIdRef.current
     if (!activeSessionId) return Promise.resolve()
     const epoch = ++detailEpochRef.current
+    const requestedRuns = snapshotRuns(runStateRef.current)
     return transport
       .getSession(activeSessionId)
       .then((res) => {
         if (epoch !== detailEpochRef.current) return
         if (sessionIdRef.current !== activeSessionId) return
         setInstanceStatus('ready')
-        applyLoadedDetail(res, true)
+        applyLoadedDetail(res, true, requestedRuns)
       })
       .catch(() => {})
   }, [transport, applyLoadedDetail])
@@ -932,6 +972,7 @@ export function useAgentSession({
     void transport.listSessions().catch(() => [])
 
     const epoch = ++detailEpochRef.current
+    const requestedRuns = snapshotRuns(runStateRef.current)
     transport
       .getSession(sessionId)
       .then((res) => {
@@ -943,7 +984,7 @@ export function useAgentSession({
         // History is authoritative for committed messages, while active local
         // optimistic turns survive a late hydrate until their commit arrives.
         // `run_status` covers a run this client did not start (webhook).
-        applyLoadedDetail(res, hasLocalActivityRef.current)
+        applyLoadedDetail(res, hasLocalActivityRef.current, requestedRuns)
       })
       .catch((probeError) => {
         if (cancelled) return
@@ -985,6 +1026,7 @@ export function useAgentSession({
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null
         const epoch = ++detailEpochRef.current
+        const requestedRuns = snapshotRuns(runStateRef.current)
         void transport
           .getSession(activeSessionId)
           .then((res) => {
@@ -995,7 +1037,7 @@ export function useAgentSession({
             // 409 would stay on "正在准备预览" forever: no message can be sent
             // (composer closed), so the `message_accepted` recovery never fires.
             setInstanceStatus('ready')
-            applyLoadedDetail(res, true)
+            applyLoadedDetail(res, true, requestedRuns)
           })
           .catch(() => {})
           .finally(subscribe)

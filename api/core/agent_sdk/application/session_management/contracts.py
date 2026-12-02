@@ -66,6 +66,7 @@ class RunStatus(StrEnum):
 
     IDLE = "idle"
     RUNNING = "running"
+    UNKNOWN = "unknown"
 
 
 class GroupFilter(StrEnum):
@@ -94,7 +95,7 @@ class AgentSessionSummary(BaseModel):
     id: str
     title: str
     status: AgentSessionStatus
-    run_status: RunStatus = RunStatus.IDLE
+    run_status: RunStatus = RunStatus.UNKNOWN
     group_id: str | None = None
     unread: bool = False
     revision: int
