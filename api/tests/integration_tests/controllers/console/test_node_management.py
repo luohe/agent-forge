@@ -634,7 +634,7 @@ class TestNodeBindActions:
         assert online.get_json()["service_state"] == "serving"
 
     def test_availability_reason_transitions(self, owner_caller, bound_node):
-        """A3 availability 端点: serving → offline ⇒ reason 翻转为 node_maintenance。"""
+        """A3 availability 端点: serving → offline/unbound ⇒ node_maintenance。"""
         from models.agent import Agent
 
         node_id = bound_node["node_id"]
@@ -665,6 +665,14 @@ class TestNodeBindActions:
         assert offline.status_code == 200
         down = owner_caller.get(f"{_MGMT_BASE}/agent/{real_agent_id}/preview/availability")
         assert down.get_json() == {"available": False, "reason": "node_maintenance"}
+
+        # unbound physical node → same user-facing maintenance state
+        online = owner_caller.post(f"{_MGMT}/{node_id}/online")
+        assert online.status_code == 200
+        unbound = owner_caller.post(f"{_MGMT}/{node_id}/unbind")
+        assert unbound.status_code == 200
+        detached = owner_caller.get(f"{_MGMT_BASE}/agent/{real_agent_id}/preview/availability")
+        assert detached.get_json() == {"available": False, "reason": "node_maintenance"}
 
         # 清理 agent
         with session_factory.create_session() as session:
