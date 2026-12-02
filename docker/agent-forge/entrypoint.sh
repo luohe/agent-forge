@@ -110,6 +110,10 @@ export DB_SSL_MODE=${DB_SSL_MODE:-disable}
 export SSRF_PROXY_HTTP_URL=${SSRF_PROXY_HTTP_URL:-http://127.0.0.1:3128}
 export SSRF_PROXY_HTTPS_URL=${SSRF_PROXY_HTTPS_URL:-http://127.0.0.1:3128}
 
+# 账号与工作区:SSO 首次登录默认自动开通;平台 env KV 或配置文件可显式覆盖
+export ALLOW_REGISTER=${ALLOW_REGISTER:-true}
+export ALLOW_CREATE_WORKSPACE=${ALLOW_CREATE_WORKSPACE:-true}
+
 # 存储与迁移:migration 由 bootstrap 程序统一执行,业务进程不再触发
 export STORAGE_TYPE=${STORAGE_TYPE:-opendal}
 export OPENDAL_SCHEME=${OPENDAL_SCHEME:-fs}
