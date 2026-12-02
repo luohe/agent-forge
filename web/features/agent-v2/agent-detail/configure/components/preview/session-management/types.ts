@@ -5,7 +5,7 @@
 
 export type AgentSessionStatus = 'active' | 'archived' | 'deleting'
 
-export type SessionRunStatus = 'idle' | 'running'
+export type SessionRunStatus = 'idle' | 'running' | 'unknown'
 
 export type TranscriptStatus = 'available' | 'missing' | 'corrupt'
 

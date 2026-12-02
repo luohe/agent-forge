@@ -26,8 +26,8 @@ def get_app_runtime_availability(session: Session, app_id: str) -> AppRuntimeAva
     if binding is None:
         return {"available": False, "reason": "app_unbound"}
     node = session.get(Node, binding.node_id)
-    if node is None or node.physical_node_id is None:
+    if node is None:
         return {"available": False, "reason": "app_unbound"}
-    if node.service_state != ServiceState.SERVING:
+    if node.physical_node_id is None or node.service_state != ServiceState.SERVING:
         return {"available": False, "reason": "node_maintenance"}
     return {"available": True, "reason": None}

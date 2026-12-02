@@ -1593,7 +1593,7 @@ describe('useAgentSession', () => {
     expect(result.current.messages[1]).toMatchObject({ content: 'done', status: 'done' })
   })
 
-  it('does not clear a live run when a later detail snapshot is idle', async () => {
+  it('clears an accepted local run when a later detail snapshot is idle', async () => {
     let detail = sessionDetail([], null)
     const getSession = vi.fn(async () => detail)
     const { transport, captured } = createFakeTransport({ getSession })
@@ -1607,7 +1607,174 @@ describe('useAgentSession', () => {
     await act(async () => {
       await result.current.reloadDetail()
     })
+    expect(result.current.isRunning).toBe(false)
+  })
+
+  it('does not clear a newer accepted run with a stale idle detail response', async () => {
+    let resolveReload: ((value: SessionDetail) => void) | undefined
+    const getSession = vi
+      .fn<() => Promise<SessionDetail>>()
+      .mockResolvedValueOnce(sessionDetail([], null))
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionDetail>((resolve) => {
+            resolveReload = resolve
+          }),
+      )
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1))
+
+    const reload = result.current.reloadDetail()
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r-new' })))
+    await act(async () => {
+      resolveReload?.(sessionDetail([], 'idle'))
+      await reload
+    })
+
     expect(result.current.isRunning).toBe(true)
+  })
+
+  it('does not clear an accepted run when runtime status is unknown', async () => {
+    let detail = sessionDetail([], null)
+    const getSession = vi.fn(async () => detail)
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1))
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' })))
+
+    detail = sessionDetail([], 'unknown')
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+
+    expect(result.current.isRunning).toBe(true)
+  })
+
+  it('keeps a server-adopted run and placeholder when status becomes unknown', async () => {
+    let detail = sessionDetail([], 'running')
+    const getSession = vi.fn(async () => detail)
+    const { transport } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(result.current.isRunning).toBe(true))
+    expect(
+      result.current.messages.some((message) => message.id === 'server-inflight-assistant'),
+    ).toBe(true)
+
+    detail = sessionDetail([], 'unknown')
+    await act(async () => {
+      await result.current.reloadDetail()
+    })
+
+    expect(result.current.isRunning).toBe(true)
+    expect(
+      result.current.messages.some(
+        (message) => message.id === 'server-inflight-assistant' && message.status === 'streaming',
+      ),
+    ).toBe(true)
+  })
+
+  it('does not erase a newly queued run with a stale idle detail response', async () => {
+    let resolveReload: ((value: SessionDetail) => void) | undefined
+    const getSession = vi
+      .fn<() => Promise<SessionDetail>>()
+      .mockResolvedValueOnce(sessionDetail([], null))
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionDetail>((resolve) => {
+            resolveReload = resolve
+          }),
+      )
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1))
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' })))
+
+    const reload = result.current.reloadDetail()
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 1, runId: 'r2' })))
+    await act(async () => {
+      resolveReload?.(sessionDetail([], 'idle'))
+      await reload
+    })
+    act(() =>
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'r1', code: 'agent_stopped', neutral: true }),
+      ),
+    )
+
+    expect(result.current.isRunning).toBe(true)
+  })
+
+  it('clears known queued runs that advance before a confirmed idle response', async () => {
+    let resolveReload: ((value: SessionDetail) => void) | undefined
+    const getSession = vi
+      .fn<() => Promise<SessionDetail>>()
+      .mockResolvedValueOnce(sessionDetail([], null))
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionDetail>((resolve) => {
+            resolveReload = resolve
+          }),
+      )
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1))
+    act(() => {
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
+      captured.onEvent(evt({ event: 'message_accepted', sequence: 1, runId: 'r2' }))
+    })
+
+    const reload = result.current.reloadDetail()
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    act(() =>
+      captured.onEvent(
+        evt({ event: 'error', sequence: 2, runId: 'r1', code: 'agent_stopped', neutral: true }),
+      ),
+    )
+    await act(async () => {
+      resolveReload?.(sessionDetail([], 'idle'))
+      await reload
+    })
+
+    expect(result.current.isRunning).toBe(false)
+  })
+
+  it('does not revive a finished run with a stale running detail response', async () => {
+    let resolveReload: ((value: SessionDetail) => void) | undefined
+    const getSession = vi
+      .fn<() => Promise<SessionDetail>>()
+      .mockResolvedValueOnce(sessionDetail([], null))
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionDetail>((resolve) => {
+            resolveReload = resolve
+          }),
+      )
+    const { transport, captured } = createFakeTransport({ getSession })
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(1))
+    act(() => captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' })))
+
+    const reload = result.current.reloadDetail()
+    await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2))
+    act(() =>
+      captured.onEvent(
+        evt({ event: 'error', sequence: 1, runId: 'r1', code: 'agent_stopped', neutral: true }),
+      ),
+    )
+    await act(async () => {
+      resolveReload?.(sessionDetail([], 'running'))
+      await reload
+    })
+
+    expect(result.current.isRunning).toBe(false)
+    expect(
+      result.current.messages.some(
+        (message) => message.id === 'server-inflight-assistant' && message.status === 'streaming',
+      ),
+    ).toBe(false)
   })
 
   it('renders a CLI-written (synthetic) user row as a system note, not a user bubble', async () => {

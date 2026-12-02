@@ -1,8 +1,8 @@
 """Node-backed :class:`RunStatusPort` adapter (best-effort, read-only).
 
 Projects ``run_status`` from the Node's live actors. Every failure path returns
-``{}`` so the management facade overlays its default ``IDLE`` rather than
-propagating a transient runtime fault into the session list/detail read path.
+``{}`` so the management facade keeps the non-authoritative ``UNKNOWN`` status
+rather than propagating a transient runtime fault into the session read path.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from collections.abc import Callable
 from typing import Any
 
 from core.agent_sdk.application.session_management.contracts import RunStatus, SessionScope
-from core.agent_sdk.application.session_management.ports import RunStatusPort
 from core.agent_sdk.application.session_runtime.contracts import RuntimeInstanceKey
 
 

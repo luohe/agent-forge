@@ -200,13 +200,13 @@ def test_get_session_overlays_run_status():
     run_status.run_statuses.assert_called_once()
 
 
-def test_get_session_runtime_unavailable_falls_back_to_idle():
+def test_get_session_runtime_unavailable_returns_unknown_status():
     run_status = Mock()
     run_status.run_statuses.side_effect = RuntimeError("boom")
     facade, catalog, _ = _facade(run_status=run_status)
     catalog.get.return_value = _summary()
 
-    assert facade.get_session(_scope(), "session-1").run_status == RunStatus.IDLE
+    assert facade.get_session(_scope(), "session-1").run_status == RunStatus.UNKNOWN
 
 
 def test_get_session_missing_raises():

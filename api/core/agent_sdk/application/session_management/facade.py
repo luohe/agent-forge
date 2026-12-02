@@ -668,7 +668,7 @@ class AgentSessionManagementFacade:
         if not statuses:
             return items
         return [
-            item.model_copy(update={"run_status": statuses.get(item.id, RunStatus.IDLE)}) for item in items
+            item.model_copy(update={"run_status": statuses.get(item.id, RunStatus.UNKNOWN)}) for item in items
         ]
 
 
