@@ -36,6 +36,7 @@ class FakeActor:
         self.enqueued: list[object] = []
         self.control_error: Exception | None = None
         self.stop_calls = 0
+        self.stop_error: Exception | None = None
         self.close_calls = 0
         self.resolved: list[object] = []
         self.resolve_error: Exception | None = None
@@ -103,6 +104,8 @@ class FakeActor:
     async def stop(self, run_id: str | None = None) -> None:
         self.stop_calls += 1
         self.stop_run_id = run_id
+        if self.stop_error is not None:
+            raise self.stop_error
 
     async def close(self) -> None:
         self.close_calls += 1
@@ -517,6 +520,50 @@ def test_targeted_stop_passes_run_id_to_actor() -> None:
             actor = registry.get("s1")
             assert actor is not None
             assert actor.stop_run_id == "run-target"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_stop_maps_unavailable_writer_to_runtime_control_conflict() -> None:
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    async def run() -> None:
+        client, registry = _make_client(asyncio.get_running_loop())
+        actor = await registry.get_or_create("s1")
+        actor.stop_error = RuntimeControlError("runtime command writer is unavailable")
+        await client.start_server()
+        try:
+            response = await client.post("/sessions/s1/stop", json={"client_message_id": "c"}, headers=_auth())
+            assert response.status == 409
+            assert (await response.json())["code"] == "runtime_control_rejected"
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_messages_map_closing_actor_to_runtime_control_conflict() -> None:
+    from core.agent_sdk.application.runner.session_actor import RuntimeControlError
+
+    async def run() -> None:
+        client, registry = _make_client(asyncio.get_running_loop())
+        actor = await registry.get_or_create("s1")
+
+        async def reject_message(_command) -> None:
+            raise RuntimeControlError("runtime session is closing")
+
+        actor.enqueue = reject_message  # type: ignore[method-assign]
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/sessions/s1/messages",
+                json={"client_message_id": "c", "text": "queued", "files": []},
+                headers=_auth(),
+            )
+            assert response.status == 409
+            assert (await response.json())["code"] == "runtime_control_rejected"
         finally:
             await client.close()
 

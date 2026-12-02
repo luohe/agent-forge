@@ -173,7 +173,10 @@ async def _post_messages(request: web.Request) -> web.StreamResponse:
 
     registry: _RegistryLike = request.app[_REGISTRY_KEY]
     actor = await registry.get_or_create(session_id)
-    await actor.enqueue(command)
+    try:
+        await actor.enqueue(command)
+    except RuntimeControlError as error:
+        return web.json_response({"code": "runtime_control_rejected", "message": str(error)}, status=409)
     return web.json_response({"accepted": True})
 
 
@@ -335,6 +338,8 @@ async def _post_stop(request: web.Request) -> web.Response:
             await actor.stop(run_id=command.run_id)
         except RunNotActiveError as error:
             return web.json_response({"code": "run_not_active", "message": str(error)}, status=409)
+        except RuntimeControlError as error:
+            return web.json_response({"code": "runtime_control_rejected", "message": str(error)}, status=409)
     return web.json_response({"accepted": True})
 
 

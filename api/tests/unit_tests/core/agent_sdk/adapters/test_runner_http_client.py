@@ -17,7 +17,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from core.agent_sdk.adapters.runner_http_client import RunnerHttpClient
+from core.agent_sdk.adapters.runner_http_client import RunnerHttpClient, RunnerHttpError
 
 TOKEN = "test-runner-token"
 
@@ -147,6 +147,28 @@ def test_open_sse_post_raises_before_returning_stream() -> None:
             with pytest.raises(aiohttp.ClientResponseError) as excinfo:
                 await client.open_sse_post(base, path, {"text": "hi"})
             assert excinfo.value.status == 409
+        finally:
+            await server.close()
+
+    asyncio.run(run())
+
+
+def test_request_json_preserves_runner_error_code() -> None:
+    async def run() -> None:
+        async def handler(_request: web.Request) -> web.Response:
+            return web.json_response({"code": "runtime_control_rejected", "message": "closing"}, status=409)
+
+        app = web.Application()
+        app.router.add_post("/sessions/s1/stop", handler)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            client = RunnerHttpClient(runner_token=TOKEN, stream_read_timeout_seconds=1200)
+            base, path = _server_url(server, "/sessions/s1/stop")
+            with pytest.raises(RunnerHttpError) as excinfo:
+                await client.request_json("POST", base, path, {"run_id": "run-1"})
+            assert excinfo.value.status == 409
+            assert excinfo.value.response_code == "runtime_control_rejected"
         finally:
             await server.close()
 

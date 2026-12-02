@@ -187,8 +187,12 @@ def error(
     message: str = "",
     sdk_session_id: str | None = None,
     sdk_uuid: str | None = None,
+    client_message_id: str | None = None,
 ) -> SseEvent:
     """A failure or neutral-Stop terminal, carrying ``code``/``status`` in payload."""
+    payload: dict[str, Any] = {"code": code, "status": status, "message": message}
+    if client_message_id is not None:
+        payload["client_message_id"] = client_message_id
     return SseEvent(
         event="error",
         session_id=session_id,
@@ -196,7 +200,7 @@ def error(
         run_id=run_id,
         sequence=sequence,
         sdk_uuid=sdk_uuid,
-        payload={"code": code, "status": status, "message": message},
+        payload=payload,
     )
 
 

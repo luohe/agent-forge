@@ -37,6 +37,22 @@ _JSON_TIMEOUT = aiohttp.ClientTimeout(total=30.0)
 _DRAIN_TIMEOUT = aiohttp.ClientTimeout(total=6.0)
 
 
+class RunnerHttpError(aiohttp.ClientResponseError):
+    """Runner HTTP error preserving its machine-readable JSON response code."""
+
+    def __init__(self, cause: aiohttp.ClientResponseError, *, code: str | None) -> None:
+        super().__init__(
+            cause.request_info,
+            cause.history,
+            status=cause.status,
+            message=cause.message,
+            headers=cause.headers,
+        )
+        # ClientResponseError.code is aiohttp's deprecated alias for status;
+        # use a distinct field so the numeric HTTP status is never overwritten.
+        self.response_code = code
+
+
 class RunnerHttpStream(RunnerEventStream):
     """Already-open Runner response whose status was checked before iteration."""
 
@@ -179,5 +195,13 @@ class RunnerHttpClient:
         """
         async with aiohttp.ClientSession(headers=self._headers, timeout=timeout or _JSON_TIMEOUT) as session:
             async with session.request(method, f"{base_url}{path}", json=body) as response:
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                except aiohttp.ClientResponseError as cause:
+                    try:
+                        payload = await response.json()
+                    except (aiohttp.ClientError, ValueError):
+                        payload = None
+                    code = payload.get("code") if isinstance(payload, dict) else None
+                    raise RunnerHttpError(cause, code=code if isinstance(code, str) else None) from cause
                 return await response.json()

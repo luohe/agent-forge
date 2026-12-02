@@ -30,7 +30,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -97,6 +97,9 @@ class RunNotActiveError(RuntimeError):
 @dataclass(frozen=True)
 class _RunSubscription:
     queue: asyncio.Queue[SseEvent | object]
+    # DONE is a lifecycle signal, not consumer data. It must still end the
+    # generator when a slow consumer has filled every data-queue slot.
+    done: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,14 @@ _EVENTS_DONE = object()
 # channel drop every ping_interval).
 _PING = object()
 
+# A local interrupt control request should ACK quickly. If it does not, keep no
+# run waiting for the SDK's own 60-second timeout (or the stuck-run reaper):
+# settle the affected runs and recycle the broken SDK session instead.
+_INTERRUPT_TIMEOUT_SECONDS = 10.0
+# Attachment reporting must not hold the reader/writer or delay recycle. Detached
+# tasks remain bounded; NodeCompletionReporter's retry budget fits inside it.
+_COMPLETION_TIMEOUT_SECONDS = 20.0
+
 
 class SessionActor:
     """Owns one Session's writer/reader coroutines and its SSE event stream."""
@@ -185,11 +196,19 @@ class SessionActor:
         self._active_execution_policy: RunExecutionPolicy | None = None
         self._previous_permission_mode: LaunchPermissionMode | None = None
         self._run_start_lock = asyncio.Lock()
+        # Serializes normal SDK projection with the synthetic terminal settlement
+        # used when interrupt fails. This prevents a late Result from committing
+        # or finishing the same run twice while the broken actor is recycled.
+        self._projection_lock = asyncio.Lock()
 
         self._session: RuntimeSession | None = None
         self._writer_task: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
         self._recycle_task: asyncio.Task[None] | None = None
+        # Completion HTTP calls outlive reader teardown and ephemeral recycle.
+        # Strong references keep them alive until their own bounded wait ends.
+        self._completion_tasks: set[asyncio.Task[None]] = set()
+        self._interrupt_watchdogs: dict[str, asyncio.Task[None]] = {}
         self._pending_control_futures: set[asyncio.Future[None]] = set()
         # Detached app-event publishes, retained so tests can drain them and so a
         # mid-flight task is never garbage-collected mid-await.
@@ -231,6 +250,10 @@ class SessionActor:
         # tool_result will arrive; we synthesize a failure result for these so the
         # card turns red instead of staying "running" forever (T7).
         self._in_flight_imports: set[str] = set()
+        # ``_closing`` rejects new work before terminal settlement releases the
+        # service lease. Otherwise a queued start_run could acquire the old actor
+        # in the interval between settlement and close/disconnect.
+        self._closing = False
         self._closed = False
         # ``_closed`` marks teardown (coroutines cancelled, HITL settled, stream
         # ended); ``_disconnected`` separately marks that the SDK CLI subprocess
@@ -350,6 +373,8 @@ class SessionActor:
             self._pending_control_futures.discard(completed)
 
     def _ensure_writer_running(self) -> None:
+        if self._closing:
+            raise RuntimeControlError("runtime session is closing")
         if self._closed:
             raise RuntimeControlError("runtime session is closed")
         if self._writer_task is None or self._writer_task.done():
@@ -448,6 +473,7 @@ class SessionActor:
         """Remove a run from the FIFO; emit an end event iff non-empty→empty (ADR D4)."""
         tenant_id = self._run_tenant_ids.pop(run_id, None)
         self._pending_run_ids.remove(run_id)
+        self._cancel_interrupt_watchdog(run_id)
         if not self._pending_run_ids:
             self._emit_run_state_change(tenant_id, is_end=True)
 
@@ -476,6 +502,8 @@ class SessionActor:
 
     def _update_start_gate(self) -> None:
         """Set the start gate exactly when a new Service Run could acquire."""
+        if self._closing or self._closed:
+            return
         if self._active_service_run_id is None and not self._pending_run_ids and not self._interactions.has_pending():
             self._start_gate.set()
 
@@ -494,6 +522,11 @@ class SessionActor:
                 await self._disconnect_sdk()
             return
         self._closed = True
+        current_task = asyncio.current_task()
+        for watchdog in self._interrupt_watchdogs.values():
+            if watchdog is not current_task:
+                watchdog.cancel()
+        self._interrupt_watchdogs.clear()
         # Wake queued start_run waiters so they observe ``_closed`` and raise
         # RuntimeControlError instead of waiting on a gate that will never be
         # re-set by an already-closed actor.
@@ -616,6 +649,8 @@ class SessionActor:
                 continue
             if isinstance(command, StopCommand):
                 await self._handle_stop(session, command.run_id)
+                if self._closing:
+                    return
             elif isinstance(command, (SetPermissionModeCommand, SetModelCommand)):
                 await self._handle_control(session, command)
             elif isinstance(command, _StartRun):
@@ -671,7 +706,7 @@ class SessionActor:
         except Exception as error:
             self._note_run_removed(run_id)
             self._pending_inputs.pop()
-            await self._report_completion(command, committed=False)
+            self._schedule_completion_reports([(command, False)], reason="send failure")
             if run_id == self._active_service_run_id and self._active_execution_policy is not None:
                 try:
                     await self._restore_execution_policy()
@@ -688,8 +723,9 @@ class SessionActor:
         # Stop targets the run currently producing output (the FIFO head).
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
         if run_id is None:
-            if target_run_id is not None:
-                raise RunNotActiveError("target run is not active")
+            # stop() validates an explicit target before enqueueing, but that Run
+            # may finish while this command waits in the FIFO. The accepted Stop
+            # is then an idempotent no-op, never a writer-fatal exception.
             return
         if target_run_id is not None and target_run_id != run_id:
             return  # stale queued Stop must never interrupt a newer Run
@@ -734,7 +770,220 @@ class SessionActor:
                     sdk_session_id=self._sdk_session_id,
                 )
             )
-        await session.interrupt()
+        try:
+            await asyncio.wait_for(session.interrupt(), timeout=_INTERRUPT_TIMEOUT_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("SDK interrupt failed; recycling session actor sid=%s", self._session_id)
+            try:
+                await self._settle_interrupt_failure()
+            except Exception:
+                # Settlement is best-effort; a broken subscriber or callback must
+                # never prevent the actor itself from being reclaimed.
+                logger.exception("interrupt failure settlement failed sid=%s", self._session_id)
+                self._closing = True
+            finally:
+                self._schedule_recycle("interrupt failure")
+        else:
+            # An ACK only proves the control request was accepted. A broken SDK
+            # can still omit the aborted Result, so bound that wait as well.
+            self._arm_interrupt_watchdog(run_id)
+
+    def _arm_interrupt_watchdog(self, run_id: str) -> None:
+        if self._closing or self._closed or run_id not in self._pending_run_ids:
+            return
+
+        async def _watch() -> None:
+            try:
+                await asyncio.sleep(_INTERRUPT_TIMEOUT_SECONDS)
+                settled = await self._settle_interrupt_failure(expected_run_id=run_id)
+                if settled:
+                    self._schedule_recycle("interrupt result timeout")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("interrupt result watchdog failed sid=%s", self._session_id)
+                self._closing = True
+                self._schedule_recycle("interrupt watchdog failure")
+
+        task = asyncio.create_task(_watch())
+        previous = self._interrupt_watchdogs.get(run_id)
+        if previous is not None:
+            previous.cancel()
+        self._interrupt_watchdogs[run_id] = task
+        task.add_done_callback(lambda done, key=run_id: self._forget_interrupt_watchdog(key, done))
+
+    def _forget_interrupt_watchdog(self, run_id: str, task: asyncio.Task[None]) -> None:
+        if self._interrupt_watchdogs.get(run_id) is task:
+            self._interrupt_watchdogs.pop(run_id, None)
+
+    def _cancel_interrupt_watchdog(self, run_id: str) -> None:
+        task = self._interrupt_watchdogs.pop(run_id, None)
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+
+    async def _settle_interrupt_failure(self, *, expected_run_id: str | None = None) -> bool:
+        """Settle the SDK FIFO and every command already accepted by HTTP.
+
+        The projection lock serializes a late Result with this synthetic terminal.
+        Attachment completion is collected here but reported by a bounded detached
+        task, so network retries cannot delay terminal events or actor recycle.
+        """
+        if expected_run_id is None:
+            # Reject new work even if a late reader currently owns the lock.
+            self._closing = True
+        completions: list[SendMessageCommand] = []
+        async with self._projection_lock:
+            if self._closed:
+                return False
+            if expected_run_id is not None and (self._closing or expected_run_id not in self._pending_run_ids):
+                return False
+            self._closing = True
+            for pending in self._interactions.cancel_all(reason="cancelled"):
+                await self._emit(
+                    sse_events.interaction_resolved(
+                        session_id=self._session_id,
+                        run_id=pending.run_id,
+                        sequence=self._next_seq(),
+                        request_id=pending.request_id,
+                        resolution="cancelled",
+                        sdk_session_id=self._sdk_session_id,
+                    )
+                )
+            while self._pending_run_ids:
+                run_id = self._pending_run_ids[0]
+                user_input = self._pending_inputs.popleft()
+                completions.append(user_input)
+                await self._emit(
+                    sse_events.agent_stopped(
+                        session_id=self._session_id,
+                        run_id=run_id,
+                        sequence=self._next_seq(),
+                        sdk_session_id=self._sdk_session_id,
+                    )
+                )
+                # _emit has already terminated the run stream. Remove its registry
+                # entry so close cannot append a contradictory runtime_lost event.
+                self._run_subscriptions.pop(run_id, None)
+                self._aborting_run_ids.discard(run_id)
+                self._run_output_counts.pop(run_id, None)
+                self._note_run_removed(run_id)
+
+            rejected_messages = 0
+            while not self._commands.empty():
+                command = self._commands.get_nowait()
+                if isinstance(command, _StartRun):
+                    run_id = command.run_id
+                    completions.append(command.command)
+                    await self._emit(
+                        sse_events.agent_stopped(
+                            session_id=self._session_id,
+                            run_id=run_id,
+                            sequence=self._next_seq(),
+                            sdk_session_id=self._sdk_session_id,
+                        )
+                    )
+                    self._run_subscriptions.pop(run_id, None)
+                elif isinstance(command, SendMessageCommand):
+                    # The POST already returned accepted, so the optimistic user
+                    # row needs a client-correlatable rejection even though no run
+                    # ID or message_accepted was ever created.
+                    rejected_messages += 1
+                    completions.append(command)
+                    await self._emit(
+                        sse_events.error(
+                            session_id=self._session_id,
+                            run_id=None,
+                            sequence=self._next_seq(),
+                            code="message_rejected",
+                            status=409,
+                            message="Runtime stopped before accepting this message",
+                            sdk_session_id=self._sdk_session_id,
+                            client_message_id=command.client_message_id,
+                        )
+                    )
+                elif isinstance(command, _PendingControl) and not command.completed.done():
+                    command.completed.set_exception(RuntimeControlError("runtime session is closing"))
+            if rejected_messages:
+                logger.warning(
+                    "Rejected %d queued message(s) after interrupt failure sid=%s",
+                    rejected_messages,
+                    self._session_id,
+                )
+
+            self._active_execution_policy = None
+            self._previous_permission_mode = None
+            self._active_service_run_id = None
+            self._in_flight_imports.clear()
+            self._aborting_run_ids.clear()
+            self._idle_event.set()
+            if (state_change := self._state_change) is not None:
+                state_change()
+        self._schedule_failure_completions(completions)
+        return True
+
+    def _schedule_failure_completions(self, commands: list[SendMessageCommand]) -> None:
+        self._schedule_completion_reports(
+            [(command, False) for command in commands],
+            reason="interrupt failure",
+        )
+
+    def _schedule_completion_reports(
+        self,
+        commands: list[tuple[SendMessageCommand, bool]],
+        *,
+        reason: str,
+    ) -> None:
+        if not commands:
+            return
+
+        async def _report() -> None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        *(self._report_completion(command, committed=committed) for command, committed in commands),
+                        return_exceptions=True,
+                    ),
+                    timeout=_COMPLETION_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Completion reporting timed out sid=%s reason=%s count=%d",
+                    self._session_id,
+                    reason,
+                    len(commands),
+                )
+            except Exception:
+                logger.exception("Completion reporting failed sid=%s reason=%s", self._session_id, reason)
+
+        task = asyncio.create_task(_report())
+        self._completion_tasks.add(task)
+        task.add_done_callback(self._completion_tasks.discard)
+
+    def _schedule_recycle(self, reason: str) -> None:
+        """Close and unregister this actor without cancelling its caller."""
+        if self._recycle_task is not None and not self._recycle_task.done():
+            return
+
+        async def _recycle() -> None:
+            try:
+                logger.info("actor self-recycle: sid=%s begin reason=%s", self._session_id, reason)
+                await self.close()
+                # Keep a closed-but-connected actor registered so the registry's
+                # later close/reaper pass can retry disconnect instead of leaking
+                # the CLI process. The callback is actor-identity guarded.
+                if self.is_disconnected and self._close_callback is not None:
+                    await self._close_callback(self._session_id, self)
+                logger.info(
+                    "actor self-recycle: sid=%s done disconnected=%s",
+                    self._session_id,
+                    self.is_disconnected,
+                )
+            except Exception:
+                logger.exception("actor self-recycle failed sid=%s", self._session_id)
+
+        self._recycle_task = asyncio.create_task(_recycle())
 
     async def _handle_set_permission_mode(self, session: RuntimeSession, command: SetPermissionModeCommand) -> None:
         await session.set_permission_mode(command.mode)
@@ -888,7 +1137,16 @@ class SessionActor:
                 self._touch()
                 if self._sdk_session_id is None and message.sdk_session_id:
                     self._sdk_session_id = message.sdk_session_id
-                await self._project(message)
+                async with self._projection_lock:
+                    if self._closing:
+                        break
+                    completion = await self._project(message)
+                # Attachment completion performs network I/O. Keep it outside
+                # both the projection lock and reader lifetime so neither Stop
+                # settlement nor ephemeral recycle can be blocked by it.
+                if completion is not None:
+                    user_input, committed = completion
+                    self._schedule_completion_reports([(user_input, committed)], reason="normal completion")
         except asyncio.CancelledError:
             raise
         except Exception as error:
@@ -896,7 +1154,7 @@ class SessionActor:
 
     async def _project(
         self, message: SdkTextDelta | SdkThinkingDelta | SdkToolEvent | SdkResult | SdkSystemNotice
-    ) -> None:
+    ) -> tuple[SendMessageCommand, bool] | None:
         # System notices are not tied to a run (init / task_* / rate_limit / ...):
         # emit straight through, unaffected by run bookkeeping or aborting state.
         # Claude Code reports internally-triggered mode transitions (for example,
@@ -934,6 +1192,7 @@ class SessionActor:
         run_id = self._pending_run_ids[0] if self._pending_run_ids else None
 
         if isinstance(message, SdkResult):
+            completion: tuple[SendMessageCommand, bool] | None = None
             consumes_pending_run = message.origin_kind in (None, "human")
             result_run_id = run_id if consumes_pending_run else None
             aborting = result_run_id in self._aborting_run_ids
@@ -963,14 +1222,14 @@ class SessionActor:
                             sdk_session_id=self._sdk_session_id,
                         )
                     )
-                await self._report_completion(user_input, committed=committed)
+                completion = (user_input, committed)
                 self._pending_inputs.popleft()
             await self._finish_run(message, result_run_id, aborting, consumes_pending_run)
             # A human Result closes one Claude turn. Mid-turn prompts that Claude
             # absorbed into that turn never get their own Result — reconcile now.
             if consumes_pending_run:
                 await self._reconcile_absorbed_runs()
-            return
+            return completion
 
         aborting = run_id in self._aborting_run_ids
 
@@ -1101,36 +1360,11 @@ class SessionActor:
             if self._state_change is not None:
                 self._state_change()
         self._update_start_gate()
-        # Ephemeral sessions recycle at the terminal regardless of outcome
-        # (success / failed / aborted all converge here). ``_finish_run`` runs on
-        # the actor's reader/writer coroutine, and ``close()`` cancels both of
-        # those tasks — so self-close MUST run detached on its own task, or
-        # ``close()`` cancels the very coroutine awaiting it and never returns
-        # (leaving the SDK subprocess alive). The close callback then drops us
-        # from the registry's actor map (Version A: runtime state only, transcript kept).
+        # Ephemeral sessions recycle at the terminal regardless of outcome. The
+        # detached helper avoids close() cancelling the reader that is finishing
+        # this run; the same rule protects interrupt-failure settlement.
         if self._ephemeral and not self._closed:
-
-            async def _self_recycle() -> None:
-                logger.info("ephemeral self-recycle: sid=%s begin", self._session_id)
-                await self.close()
-                # Drop the actor only once the SDK subprocess is actually freed.
-                # If disconnect() failed (``_disconnected`` false) we keep the entry
-                # in the map so the semi-lazy scheduler retries on a later sweep
-                # instead of orphaning the CLI process.
-                if self.is_disconnected and self._close_callback is not None:
-                    await self._close_callback(self._session_id, self)
-                logger.info(
-                    "ephemeral self-recycle: sid=%s done (disconnected=%s)",
-                    self._session_id,
-                    self.is_disconnected,
-                )
-
-            self._recycle_task = asyncio.create_task(_self_recycle())
-            logger.info(
-                "ephemeral self-recycle: sid=%s scheduled (status=%s)",
-                self._session_id,
-                result.status,
-            )
+            self._schedule_recycle(f"ephemeral run terminal ({result.status})")
 
     async def _reconcile_absorbed_runs(self) -> None:
         """Terminate pending Runs whose prompts Claude absorbed into an earlier turn.
@@ -1185,7 +1419,7 @@ class SessionActor:
         self._note_run_removed(run_id)
         del self._pending_inputs[index]
         self._run_output_counts.pop(run_id, None)
-        await self._report_completion(user_input, committed=True)
+        self._schedule_completion_reports([(user_input, True)], reason="absorbed mid-turn")
         await self._emit(
             sse_events.message_end(
                 session_id=self._session_id,
@@ -1285,6 +1519,8 @@ class SessionActor:
         async def _gen() -> AsyncGenerator[SseEvent, None]:
             try:
                 while True:
+                    if subscription.done.is_set() and subscription.queue.empty():
+                        return
                     item = await subscription.queue.get()
                     if item is _EVENTS_DONE:
                         return
@@ -1332,7 +1568,13 @@ class SessionActor:
 
     def _finish_run_stream(self, run_id: str, subscription: _RunSubscription | None, *, release_lease: bool) -> None:
         if subscription is not None and self._run_subscriptions.get(run_id) is subscription:
-            subscription.queue.put_nowait(_EVENTS_DONE)
+            subscription.done.set()
+            try:
+                subscription.queue.put_nowait(_EVENTS_DONE)
+            except asyncio.QueueFull:
+                # The done Event above ends the generator after it drains the
+                # remaining data; a full queue must never kill the writer.
+                pass
         if release_lease and self._active_service_run_id == run_id:
             self._active_service_run_id = None
         self._update_start_gate()
@@ -1340,6 +1582,7 @@ class SessionActor:
     def _release_run(self, run_id: str, *, release_lease: bool) -> None:
         subscription = self._run_subscriptions.pop(run_id, None)
         if subscription is not None:
+            subscription.done.set()
             try:
                 subscription.queue.put_nowait(_EVENTS_DONE)
             except asyncio.QueueFull:
@@ -1354,6 +1597,12 @@ class SessionActor:
         else:
             cause = task.exception()
             error = RuntimeControlError(str(cause) if cause is not None else "runtime command writer stopped")
+            if cause is not None:
+                logger.error(
+                    "runtime command writer failed sid=%s",
+                    self._session_id,
+                    exc_info=(type(cause), cause, cause.__traceback__),
+                )
             if self._run_subscriptions:
                 asyncio.create_task(self._fail_run_streams(code="runtime_error", message=str(error)))
         self._fail_pending_controls(error)

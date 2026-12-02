@@ -125,7 +125,7 @@ export type UseAgentSessionResult = {
   // until the first runtime_state arrives.
   runtimeState: RuntimeStateView | null
   sendMessage: (input: SendMessageInput) => Promise<boolean>
-  stop: () => void
+  stop: () => Promise<void>
   // Answer a pending interaction (allow/deny + optional answers/plan decision).
   respondInteraction: (requestId: string, body: ResolveInteractionBody) => Promise<void>
   setPermissionMode: (mode: string) => Promise<void>
@@ -659,6 +659,16 @@ export function useAgentSession({
         break
       }
       case 'error':
+        if (event.clientMessageId) {
+          sendAnchorsRef.current.delete(event.clientMessageId)
+          setHistory((items) =>
+            items.map((item) =>
+              item.clientMessageId === event.clientMessageId && item.status === 'sending'
+                ? { ...item, status: 'error' }
+                : item,
+            ),
+          )
+        }
         if (next.error !== null) {
           setError(next.error)
           const mapped = INSTANCE_FAULT_STATUS[event.code ?? '']
@@ -798,14 +808,14 @@ export function useAgentSession({
     [transport, ensureSession, handleStreamError, sessionKeyFor],
   )
 
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
     // Do NOT abort the SSE stream. The backend's interrupt emits an
     // `agent_stopped` terminal frame back over that same live stream, and
     // `onEvent` resets the run state when it arrives. Aborting here would drop
     // that frame, leaving isRunning=true forever so the composer never
     // re-enables — the stream ends on its own once the run is interrupted.
     const activeSessionId = sessionIdRef.current
-    if (activeSessionId) void transport.stop(activeSessionId, '').catch(() => {})
+    if (activeSessionId) await transport.stop(activeSessionId, '')
   }, [transport])
 
   // Answer a pending interaction. The result comes back over the events stream

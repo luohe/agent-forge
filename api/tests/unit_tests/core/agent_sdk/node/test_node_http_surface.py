@@ -2109,6 +2109,73 @@ def test_stop_preserves_runner_run_not_active_conflict(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_stop_preserves_runner_runtime_control_conflict(tmp_path) -> None:
+    import aiohttp
+
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        proxy.stop = AsyncMock(
+            side_effect=aiohttp.ClientResponseError(
+                request_info=Mock(real_url="http://runner/sessions/s1/stop"),
+                history=(),
+                status=409,
+                message="Conflict",
+            )
+        )
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop",
+                json={"client_message_id": "message-1"},
+            )
+            assert response.status == 409
+            assert await response.json() == {"code": "runtime_control_rejected"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
+def test_stop_preserves_runtime_control_code_for_targeted_request(tmp_path) -> None:
+    import aiohttp
+
+    from core.agent_sdk.adapters.runner_http_client import RunnerHttpError
+
+    async def run() -> None:
+        proxy = FakeRunnerProxy()
+        cause = aiohttp.ClientResponseError(
+            request_info=Mock(real_url="http://runner/sessions/s1/stop"),
+            history=(),
+            status=409,
+            message="Conflict",
+        )
+        proxy.stop = AsyncMock(side_effect=RunnerHttpError(cause, code="runtime_control_rejected"))
+        app, _, _ = _make_app(tmp_path, proxy=proxy)
+        client = TestClient(
+            TestServer(app),
+            loop=asyncio.get_running_loop(),
+            headers={"Authorization": "Bearer control-secret"},
+        )
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/nodes/apps/app-1/roles/preview/sessions/s1/stop",
+                json={"run_id": "run-1", "client_message_id": "message-1"},
+            )
+            assert response.status == 409
+            assert await response.json() == {"code": "runtime_control_rejected"}
+        finally:
+            await client.close()
+
+    asyncio.run(run())
+
+
 def test_stop_calls_runner_stop(tmp_path) -> None:
     async def run() -> None:
         app, _, proxy = _make_app(tmp_path)

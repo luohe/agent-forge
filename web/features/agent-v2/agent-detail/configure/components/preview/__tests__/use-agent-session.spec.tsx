@@ -1227,7 +1227,7 @@ describe('useAgentSession', () => {
       captured.onEvent(evt({ event: 'message_accepted', sequence: 0, runId: 'r1' }))
       captured.onEvent(evt({ event: 'message', sequence: 1, runId: 'r1', answer: 'partial' }))
     })
-    act(() => result.current.stop())
+    await act(async () => result.current.stop())
 
     // Stop must NOT abort the SSE stream: the backend's interrupt sends an
     // `agent_stopped` terminal frame back over that same live stream, and the
@@ -1244,6 +1244,40 @@ describe('useAgentSession', () => {
     expect(result.current.isRunning).toBe(false)
     expect(result.current.error).toBeNull()
     expect(result.current.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'partial' })
+  })
+
+  it('propagates stop transport failures instead of swallowing them', async () => {
+    const { transport } = createFakeTransport()
+    vi.mocked(transport.stop).mockRejectedValueOnce(new Error('stop failed'))
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await expect(result.current.stop()).rejects.toThrow('stop failed')
+  })
+
+  it('marks an accepted queued user message errored on message_rejected', async () => {
+    const { transport, captured } = createFakeTransport()
+    const { result } = renderHook(() => useAgentSession({ sessionId: 's', transport }))
+
+    await act(async () => {
+      await result.current.sendMessage({ text: 'queued', attachments: [], uploadIds: [] })
+    })
+    const userMessage = result.current.messages.find((message) => message.role === 'user')
+    expect(userMessage?.status).toBe('sending')
+
+    act(() => {
+      captured.onEvent(
+        evt({
+          event: 'error',
+          sequence: 1,
+          code: 'message_rejected',
+          clientMessageId: userMessage?.clientMessageId,
+        }),
+      )
+    })
+    expect(result.current.messages.find((message) => message.role === 'user')).toMatchObject({
+      content: 'queued',
+      status: 'error',
+    })
   })
 
   it('surfaces a non-neutral error and marks the turn errored', async () => {

@@ -52,7 +52,10 @@ class FakeRuntimeSession:
         self.output_reader_count = 0
         self.send_calls: list[str] = []
         self.interrupt_calls = 0
+        self.interrupt_error: Exception | None = None
+        self.interrupt_block = False
         self.disconnect_calls = 0
+        self.disconnect_error: Exception | None = None
         self.permission_mode_calls: list[str] = []
         self.permission_mode_error: Exception | None = None
         self.disallowed_tool_calls: list[frozenset[str]] = []
@@ -81,6 +84,10 @@ class FakeRuntimeSession:
 
     async def interrupt(self) -> None:
         self.interrupt_calls += 1
+        if self.interrupt_block:
+            await asyncio.Future()
+        if self.interrupt_error is not None:
+            raise self.interrupt_error
 
     async def set_permission_mode(self, mode: str) -> None:
         self.permission_mode_calls.append(mode)
@@ -95,6 +102,8 @@ class FakeRuntimeSession:
 
     async def disconnect(self) -> None:
         self.disconnect_calls += 1
+        if self.disconnect_error is not None:
+            raise self.disconnect_error
 
     # -- test-side emit hooks -------------------------------------------------
     async def emit_text(
@@ -225,9 +234,15 @@ class ActorHarness:
     task can finish.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, completion_callback=None, close_callback=None) -> None:
         self.port = FakeRuntimePort()
-        self.actor = SessionActor(session_id="sess-1", runtime=self.port, options=None)
+        self.actor = SessionActor(
+            session_id="sess-1",
+            runtime=self.port,
+            options=None,
+            completion_callback=completion_callback,
+            close_callback=close_callback,
+        )
         self._events: list[SseEvent] = []
         self._consumer: asyncio.Task[None] | None = None
 
@@ -271,6 +286,26 @@ class ActorHarness:
 
 def user_msg(text: str, client_message_id: str = "cmid") -> SendMessageCommand:
     return SendMessageCommand(client_message_id=client_message_id, text=text)
+
+
+def attachment_msg(text: str, client_message_id: str) -> SendMessageCommand:
+    return SendMessageCommand(
+        client_message_id=client_message_id,
+        text=text,
+        tenant_id="tenant-1",
+        claim_id=f"claim-{client_message_id}",
+        attachments=[
+            RuntimeAttachment(
+                upload_id=f"upload-{client_message_id}",
+                relative_path="attachments/data.txt",
+                original_name="data.txt",
+                kind="text",
+                media_type="text/plain",
+                size=1,
+                sha256="a" * 64,
+            )
+        ],
+    )
 
 
 def stop(client_message_id: str = "stop-cmid") -> StopCommand:
@@ -1768,6 +1803,470 @@ def test_stop_calls_interrupt_once() -> None:
 
         await h.collect()
         assert h.runtime.interrupt_calls == 1
+
+    asyncio.run(run())
+
+
+def test_interrupt_failure_settles_every_pending_run_and_recycles() -> None:
+    async def run() -> None:
+        completions = []
+        closed = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+
+        async def close_callback(session_id: str, actor: SessionActor) -> None:
+            closed.append((session_id, actor))
+
+        h = ActorHarness(completion_callback=record_completion, close_callback=close_callback)
+        await h.start()
+        await h.enqueue(attachment_msg("first", client_message_id="c1"))
+        await h.enqueue(attachment_msg("second", client_message_id="c2"))
+        await h.drain()
+        assert h.runtime.send_calls == ["first", "second"]
+
+        h.runtime.interrupt_error = RuntimeError("interrupt writer unavailable")
+        await h.enqueue(stop())
+        await h.drain()
+        events = await h.collect()
+
+        assert terminal_codes(events) == ["agent_stopped", "agent_stopped"]
+        accepted_ids = [event.run_id for event in events if event.event == "message_accepted"]
+        stopped_ids = [
+            event.run_id for event in events if event.event == "error" and event.payload.get("code") == "agent_stopped"
+        ]
+        assert stopped_ids == accepted_ids
+        assert [completion.outcome for completion in completions] == ["failed", "failed"]
+        assert not any(event.event == "message_committed" for event in events)
+        assert not any(event.payload.get("code") == "runtime_lost" for event in events)
+        assert h.actor.has_active_run is False
+        assert h.actor.is_closed is True
+        assert h.actor.is_disconnected is True
+        assert closed == [("sess-1", h.actor)]
+
+    asyncio.run(run())
+
+
+def test_interrupt_failure_releases_service_stream_and_rejects_queued_start() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        first = await h.actor.start_run(user_msg("service"))
+        await h.drain()
+        second_task = asyncio.create_task(h.actor.start_run(user_msg("queued")))
+        await h.drain()
+        assert not second_task.done()
+
+        h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        await h.actor.stop(run_id=first.run_id)
+        await h.drain()
+
+        events = [event async for event in first.events]
+        assert terminal_codes(events) == ["agent_stopped"]
+        assert not any(event.payload.get("code") == "runtime_lost" for event in events)
+        with pytest.raises(RuntimeControlError, match="closed"):
+            await second_task
+        with pytest.raises(RuntimeControlError, match="clos"):
+            await h.actor.enqueue(user_msg("new work"))
+        assert h.runtime.send_calls == ["service"]
+        assert h.actor.has_active_service_run is False
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_interrupt_timeout_settles_without_waiting_for_stuck_reaper(monkeypatch) -> None:
+    monkeypatch.setattr("core.agent_sdk.application.runner.session_actor._INTERRUPT_TIMEOUT_SECONDS", 0.001)
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("first"))
+        h.runtime.interrupt_block = True
+        started = time.monotonic()
+        await h.enqueue(stop())
+        await asyncio.sleep(0.03)
+        await h.drain()
+        events = await h.collect()
+
+        assert time.monotonic() - started < 1.0
+        assert terminal_codes(events) == ["agent_stopped"]
+        assert h.actor.is_closed is True
+        assert h.actor.is_disconnected is True
+
+    asyncio.run(run())
+
+
+def test_late_result_and_interrupt_failure_do_not_double_settle() -> None:
+    async def run() -> None:
+        completion_started = asyncio.Event()
+        release_completion = asyncio.Event()
+        completions = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+            completion_started.set()
+            await release_completion.wait()
+
+        h = ActorHarness(completion_callback=record_completion)
+        await h.start()
+        await h.enqueue(attachment_msg("first", client_message_id="late-result"))
+        await h.drain()
+        await h.runtime.emit_success_result("done")
+        await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+
+        # Completion reporting is outside the projection lock. The late Result
+        # already popped its FIFO claim, so interrupt settlement must not emit a
+        # second terminal for that run.
+        h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        await h.enqueue(stop())
+        await h.drain()
+        release_completion.set()
+        await h.drain()
+        events = await h.collect()
+
+        assert terminal_codes(events) == ["completed"]
+        assert [completion.outcome for completion in completions] == ["committed"]
+        assert not any(event.payload.get("code") == "agent_stopped" for event in events)
+        assert h.actor.has_active_run is False
+        assert h.actor.is_closed is True
+
+    asyncio.run(run())
+
+
+def test_ephemeral_recycle_does_not_cancel_normal_completion() -> None:
+    async def run() -> None:
+        completion_started = asyncio.Event()
+        release_completion = asyncio.Event()
+        completion_finished = asyncio.Event()
+        completion_cancelled = asyncio.Event()
+
+        async def record_completion(_completion) -> None:
+            completion_started.set()
+            try:
+                await release_completion.wait()
+            except asyncio.CancelledError:
+                completion_cancelled.set()
+                raise
+            completion_finished.set()
+
+        h = ActorHarness(completion_callback=record_completion)
+        h.actor._ephemeral = True
+        await h.start()
+        await h.enqueue(attachment_msg("first", client_message_id="ephemeral-completion"))
+        await h.drain()
+        await h.runtime.emit_success_result("done")
+        await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+        try:
+            for _ in range(100):
+                await asyncio.sleep(0.005)
+                if h.actor.is_closed:
+                    break
+            assert h.actor.is_closed is True
+            assert completion_finished.is_set() is False
+            assert completion_cancelled.is_set() is False
+        finally:
+            release_completion.set()
+            events = await h.collect()
+        await asyncio.wait_for(completion_finished.wait(), timeout=1.0)
+        assert completion_cancelled.is_set() is False
+        assert terminal_codes(events) == ["completed"]
+
+    asyncio.run(run())
+
+
+def test_interrupt_failure_emits_terminal_before_disconnect_retry() -> None:
+    async def run() -> None:
+        closed = []
+
+        async def close_callback(session_id: str, actor: SessionActor) -> None:
+            closed.append((session_id, actor))
+
+        h = ActorHarness(close_callback=close_callback)
+        await h.start()
+        await h.enqueue(user_msg("first"))
+        h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        h.runtime.disconnect_error = RuntimeError("disconnect failed")
+        await h.enqueue(stop())
+        await h.drain()
+
+        assert h.actor.is_closed is True
+        assert h.actor.is_disconnected is False
+        assert h.runtime.disconnect_calls == 1
+        assert closed == []
+        assert terminal_codes(list(h._events)) == ["agent_stopped"]
+
+        h.runtime.disconnect_error = None
+        await h.actor.close()
+        assert h.actor.is_disconnected is True
+        assert h.runtime.disconnect_calls == 2
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_full_run_queue_cannot_prevent_interrupt_failure_recycle() -> None:
+    async def run() -> None:
+        port = FakeRuntimePort()
+        actor = SessionActor(session_id="sess-1", runtime=port, options=None, run_queue_size=1)
+        await actor.start()
+        execution = await actor.start_run(user_msg("service"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        # The unread message_accepted occupies the only queue slot.
+        assert execution.events is not None
+        port.session.interrupt_error = RuntimeError("interrupt failed")
+        try:
+            await actor.enqueue(stop())
+            for _ in range(100):
+                await asyncio.sleep(0)
+                if actor.is_closed:
+                    break
+            assert actor.is_closed is True
+            events = await asyncio.wait_for(_collect_stream(execution.events), timeout=1.0)
+            assert events[-1].payload["code"] == "run_stream_overflow"
+        finally:
+            # Let the original broken implementation clean up after its assertion.
+            actor._run_subscriptions.clear()
+            await actor.close()
+
+    asyncio.run(run())
+
+
+def test_interrupt_failure_rejects_accepted_queued_message() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("first", client_message_id="first-cmid"))
+        await h.drain()
+        interrupt_started = asyncio.Event()
+        release_interrupt = asyncio.Event()
+
+        async def blocked_interrupt() -> None:
+            interrupt_started.set()
+            await release_interrupt.wait()
+            raise RuntimeError("interrupt failed")
+
+        h.runtime.interrupt = blocked_interrupt  # type: ignore[method-assign]
+        await h.actor.stop()
+        await asyncio.wait_for(interrupt_started.wait(), timeout=1.0)
+        # This POST has already returned accepted, but the writer cannot create
+        # its run until the in-flight interrupt settles.
+        await h.actor.enqueue(user_msg("second", client_message_id="second-cmid"))
+        release_interrupt.set()
+        events = await h.collect()
+
+        assert h.runtime.send_calls == ["first"]
+        rejected = [event for event in events if event.payload.get("code") == "message_rejected"]
+        assert len(rejected) == 1
+        assert rejected[0].payload["client_message_id"] == "second-cmid"
+
+    asyncio.run(run())
+
+
+def test_interrupt_failure_recycles_without_waiting_for_completion(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "core.agent_sdk.application.runner.session_actor._COMPLETION_TIMEOUT_SECONDS",
+        0.01,
+        raising=False,
+    )
+
+    async def run() -> None:
+        completion_started = asyncio.Event()
+
+        async def stuck_completion(_completion) -> None:
+            completion_started.set()
+            await asyncio.Future()
+
+        h = ActorHarness(completion_callback=stuck_completion)
+        await h.start()
+        await h.enqueue(attachment_msg("first", client_message_id="attachment-cmid"))
+        await h.drain()
+        h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        try:
+            await h.enqueue(stop())
+            await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+            for _ in range(100):
+                await asyncio.sleep(0)
+                if h.actor.is_closed:
+                    break
+            assert h.actor.is_closed is True
+        finally:
+            events = await h.collect()
+        assert terminal_codes(events) == ["agent_stopped"]
+        await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("interrupt_fails", [True, False])
+def test_normal_completion_cannot_block_stop_settlement(monkeypatch, interrupt_fails: bool) -> None:
+    monkeypatch.setattr("core.agent_sdk.application.runner.session_actor._INTERRUPT_TIMEOUT_SECONDS", 0.01)
+
+    async def run() -> None:
+        completion_started = asyncio.Event()
+
+        async def stuck_completion(_completion) -> None:
+            completion_started.set()
+            await asyncio.Future()
+
+        h = ActorHarness(completion_callback=stuck_completion)
+        await h.start()
+        await h.enqueue(attachment_msg("first", client_message_id="first-cmid"))
+        await h.drain()
+        await h.runtime.emit_success_result("done")
+        await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+        # A second SDK turn is now active while the first turn's completion
+        # callback is permanently blocked in the reader task.
+        await h.enqueue(user_msg("second"))
+        await h.drain()
+        if interrupt_fails:
+            h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        try:
+            await h.enqueue(stop())
+            for _ in range(200):
+                await asyncio.sleep(0.005)
+                if h.actor.is_closed:
+                    break
+            assert h.actor.is_closed is True
+            assert h.actor.has_active_run is False
+        finally:
+            events = await h.collect()
+        assert terminal_codes(events) == ["completed", "agent_stopped"]
+        assert h.runtime.send_calls == ["first", "second"]
+        with pytest.raises(RuntimeControlError, match="runtime session is clos"):
+            await h.actor.enqueue(user_msg("third"))
+        assert h.runtime.send_calls == ["first", "second"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("interrupt_fails", [True, False])
+def test_absorbed_completion_cannot_block_stop_settlement(monkeypatch, interrupt_fails: bool) -> None:
+    monkeypatch.setattr("core.agent_sdk.application.runner.session_actor._INTERRUPT_TIMEOUT_SECONDS", 0.01)
+
+    async def run() -> None:
+        completion_started = asyncio.Event()
+
+        async def stuck_completion(_completion) -> None:
+            completion_started.set()
+            await asyncio.Future()
+
+        h = ActorHarness(completion_callback=stuck_completion)
+        await h.start()
+        await h.enqueue(user_msg("first"))
+        await h.runtime.emit_text("run1")
+        await h.enqueue(attachment_msg("second", client_message_id="absorbed-cmid"))
+        await h.drain()
+        h.actor._count_transcript_absorbs = lambda: 1  # type: ignore[method-assign]
+        await h.runtime.emit_tool("tool-1", name="Bash")
+        await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+        if interrupt_fails:
+            h.runtime.interrupt_error = RuntimeError("interrupt failed")
+        try:
+            await h.enqueue(stop())
+            for _ in range(200):
+                await asyncio.sleep(0.005)
+                if h.actor.is_closed:
+                    break
+            assert h.actor.is_closed is True
+            assert h.actor.has_active_run is False
+        finally:
+            events = await h.collect()
+        assert terminal_codes(events) == ["completed", "agent_stopped"]
+        with pytest.raises(RuntimeControlError, match="runtime session is clos"):
+            await h.actor.enqueue(user_msg("third"))
+
+    asyncio.run(run())
+
+
+def test_send_failure_completion_cannot_block_writer_or_stop() -> None:
+    async def run() -> None:
+        completion_started = asyncio.Event()
+
+        async def stuck_completion(_completion) -> None:
+            completion_started.set()
+            await asyncio.Future()
+
+        async def failing_send(_command) -> None:
+            raise RuntimeError("send failed")
+
+        h = ActorHarness(completion_callback=stuck_completion)
+        h.runtime.send = failing_send  # type: ignore[method-assign]
+        await h.start()
+        try:
+            await h.enqueue(attachment_msg("first", client_message_id="send-failure-cmid"))
+            await asyncio.wait_for(completion_started.wait(), timeout=1.0)
+            for _ in range(100):
+                await asyncio.sleep(0.005)
+                if "runtime_error" in terminal_codes(h._events):
+                    break
+            assert terminal_codes(h._events) == ["runtime_error"]
+            assert h.actor._writer_task is not None
+            assert not h.actor._writer_task.done()
+            await h.enqueue(stop())
+            await asyncio.wait_for(h.drain(), timeout=1.0)
+            assert not h.actor._writer_task.done()
+        finally:
+            events = await h.collect()
+        assert terminal_codes(events) == ["runtime_error"]
+
+    asyncio.run(run())
+
+
+def test_interrupt_ack_without_result_is_settled_by_watchdog(monkeypatch) -> None:
+    monkeypatch.setattr("core.agent_sdk.application.runner.session_actor._INTERRUPT_TIMEOUT_SECONDS", 0.01)
+
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("first"))
+        await h.drain()
+        try:
+            await h.enqueue(stop())
+            for _ in range(100):
+                await asyncio.sleep(0.005)
+                if h.actor.is_closed:
+                    break
+            assert h.actor.is_closed is True
+            assert h.actor.has_active_run is False
+        finally:
+            events = await h.collect()
+        assert terminal_codes(events) == ["agent_stopped"]
+
+    asyncio.run(run())
+
+
+def test_stale_targeted_stop_does_not_kill_writer() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("first"))
+        await h.drain()
+        run_id = next(event.run_id for event in h._events if event.event == "message_accepted")
+        interrupt_started = asyncio.Event()
+        release_interrupt = asyncio.Event()
+
+        async def blocked_interrupt() -> None:
+            interrupt_started.set()
+            await release_interrupt.wait()
+
+        h.runtime.interrupt = blocked_interrupt  # type: ignore[method-assign]
+        try:
+            await h.actor.stop()
+            await asyncio.wait_for(interrupt_started.wait(), timeout=1.0)
+            await h.actor.stop(run_id=run_id)
+            await h.runtime.emit_success_result("done")
+            await h.drain()
+            release_interrupt.set()
+            await h.drain()
+            assert h.actor._writer_task is not None
+            assert not h.actor._writer_task.done()
+            await h.enqueue(user_msg("second"))
+            await h.drain()
+            assert h.runtime.send_calls == ["first", "second"]
+        finally:
+            await h.collect()
 
     asyncio.run(run())
 

@@ -5,6 +5,8 @@ import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.ge
 import type { Ref } from 'react'
 import type { PreviewSystemNotice, UseAgentSessionResult } from './hooks/use-agent-session'
 import type { AgentPreviewChatController } from './session-chat-controller'
+import type { SubscribeAppEventsArgs } from './session-management/app-events'
+import type { SessionManagementTransport } from './session-management/transport'
 import type { SessionTransport } from './session-transport'
 import type {
   DefaultModel,
@@ -12,6 +14,7 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { AppIconType } from '@/types/app'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
+import { toast } from '@langgenius/dify-ui/toast'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -22,8 +25,6 @@ import { useAgentSession } from './hooks/use-agent-session'
 import { toThreadMessageLike } from './preview-message-converter'
 import { PreviewThread } from './preview-thread'
 import { SessionSidebar } from './session-management/session-sidebar'
-import type { SessionManagementTransport } from './session-management/transport'
-import type { SubscribeAppEventsArgs } from './session-management/app-events'
 import { useAppRuntimeEvents } from './session-management/use-app-runtime-events'
 import { projectTaskList } from './task-list-state'
 
@@ -220,9 +221,10 @@ export function AgentSessionChat({
   fallbackModel,
 }: AgentSessionChatProps) {
   const { t } = useTranslation('agentV2')
-  const [isStopping, setIsStopping] = useState(false)
+  const { t: tCommon } = useTranslation('common')
+  const [stoppingSessionIds, setStoppingSessionIds] = useState<ReadonlySet<string>>(() => new Set())
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const isStoppingRef = useRef(false)
+  const stoppingSessionIdsRef = useRef<Set<string>>(new Set())
   const attachments = useChatAttachments(transport, sessionId)
   // The group a just-created draft belongs to (client-side memory, 契约 §5.3):
   // carried on the draft's first message so the backend lands the first Catalog
@@ -368,16 +370,23 @@ export function AgentSessionChat({
   )
 
   const handleStop = useCallback(async () => {
-    if (isStoppingRef.current) return
-    isStoppingRef.current = true
-    setIsStopping(true)
+    const targetSessionId = sessionId
+    if (!targetSessionId || stoppingSessionIdsRef.current.has(targetSessionId)) return
+    stoppingSessionIdsRef.current.add(targetSessionId)
+    setStoppingSessionIds((current) => new Set(current).add(targetSessionId))
     try {
       await stop()
+    } catch {
+      toast.error(tCommon(($) => $['api.actionFailed']))
     } finally {
-      isStoppingRef.current = false
-      setIsStopping(false)
+      stoppingSessionIdsRef.current.delete(targetSessionId)
+      setStoppingSessionIds((current) => {
+        const next = new Set(current)
+        next.delete(targetSessionId)
+        return next
+      })
     }
-  }, [stop])
+  }, [sessionId, stop, tCommon])
 
   // ExternalStore bridge: our self-owned messages/isRunning drive the runtime;
   // onNew forwards the composer's text to our SSE send. convertMessage is the
@@ -571,7 +580,7 @@ export function AgentSessionChat({
                 modelLabel={modelLabel}
                 effortLabel={effortLabel}
                 permissionLabel={permissionLabel}
-                stopPending={isStopping}
+                stopPending={sessionId ? stoppingSessionIds.has(sessionId) : false}
                 onSubmit={submitMessage}
                 onStop={handleStop}
                 sessionId={sessionId}

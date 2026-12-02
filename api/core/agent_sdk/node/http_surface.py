@@ -1203,8 +1203,12 @@ async def _stop(request: web.Request) -> web.Response:
     except RunnerNotReachableError:
         return _container_gone_response()
     except aiohttp.ClientResponseError as exc:
-        if exc.status == 409 and body.get("run_id") is not None:
-            return web.json_response({"code": "run_not_active"}, status=409)
+        if exc.status == 409:
+            response_code = getattr(exc, "response_code", None)
+            if response_code not in ("run_not_active", "runtime_control_rejected"):
+                # Compatibility fallback for transports that only retain status.
+                response_code = "run_not_active" if body.get("run_id") is not None else "runtime_control_rejected"
+            return web.json_response({"code": response_code}, status=409)
         raise
     return web.json_response(result)
 

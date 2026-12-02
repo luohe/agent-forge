@@ -567,4 +567,38 @@ describe('AgentPreviewSessionChat', () => {
       )
     })
   })
+
+  it('does not carry stop pending state into another session', async () => {
+    let resolveFirstStop: (() => void) | undefined
+    const firstStop = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstStop = resolve
+        }),
+    )
+    sessionState.current = makeSession({ isRunning: true, stop: firstStop })
+    const { rerender } = render(<AgentPreviewSessionChat agentId="a" sessionId="session-a" />)
+    const firstProps = previewThreadMock.mock.lastCall?.[0] as {
+      onStop?: () => Promise<void>
+    }
+    const firstRequest = firstProps.onStop?.()
+    await waitFor(() => {
+      expect(previewThreadMock.mock.lastCall?.[0]).toEqual(
+        expect.objectContaining({ stopPending: true }),
+      )
+    })
+
+    const secondStop = vi.fn(async () => {})
+    sessionState.current = makeSession({ isRunning: true, stop: secondStop })
+    rerender(<AgentPreviewSessionChat agentId="a" sessionId="session-b" />)
+    const secondProps = previewThreadMock.mock.lastCall?.[0] as {
+      onStop?: () => Promise<void>
+    }
+    expect(secondProps).toEqual(expect.objectContaining({ stopPending: false }))
+    await secondProps.onStop?.()
+    expect(secondStop).toHaveBeenCalledTimes(1)
+
+    resolveFirstStop?.()
+    await firstRequest
+  })
 })
