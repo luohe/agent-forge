@@ -30,6 +30,8 @@ import json
 import logging
 import os
 import re
+import signal
+import sys
 import xml.etree.ElementTree as ET
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -65,6 +67,7 @@ from claude_agent_sdk import (
     list_sessions,
     tool,
 )
+from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 from claude_agent_sdk.types import HookCallback
 
 from core.agent_sdk.adapters.node_knowledge_invoker import EagerKnowledgeError
@@ -452,6 +455,7 @@ def build_options(
     progress_relay = _ProgressRelay()
     dify_session_identity = _DifySessionIdentity(request.session_id)
     artifact_store = ToolResultArtifactStore(request.cwd, session_id=request.session_id)
+    tool_tasks: set[asyncio.Task[Any]] = set()
     if request.dify_tools and dify_invoker is not None:
         dify_server = create_sdk_mcp_server("dify_tools")
         dify_tools = _build_dify_sdk_tools(
@@ -462,6 +466,7 @@ def build_options(
             request_context=lambda: dify_server["instance"].request_context,
             on_progress=progress_relay.emit,
             artifact_store=artifact_store,
+            task_registry=tool_tasks,
         )
         dify_server = create_sdk_mcp_server("dify_tools", tools=dify_tools)
         mcp_servers = {"dify_tools": dify_server}
@@ -475,6 +480,7 @@ def build_options(
             knowledge_invoker,
             session_id=request.session_id,
             artifact_store=artifact_store,
+            task_registry=tool_tasks,
         )
         mcp_servers["knowledge"] = create_sdk_mcp_server("knowledge", tools=knowledge_tools)
         # Knowledge retrieval is a read-only RAG lookup: auto-approve like Dify tools.
@@ -507,6 +513,7 @@ def build_options(
     object.__setattr__(options, "_agentforge_dynamic_tool_gate", dynamic_tool_gate)
     object.__setattr__(options, "_agentforge_progress_relay", progress_relay)
     object.__setattr__(options, "_agentforge_dify_session_identity", dify_session_identity)
+    object.__setattr__(options, "_agentforge_tool_tasks", tool_tasks)
     # Eager (user-query) knowledge retrieval is async and session-entry-bound, so
     # its invoker + payload ride the options object to :meth:`ClaudeAgentSdkRuntime.open`,
     # which fetches the results and bolts them into the system prompt before the SDK
@@ -531,6 +538,7 @@ def _build_dify_sdk_tools(
     request_context: Callable[[], Any] | None = None,
     on_progress: Callable[[str, int, int | None], None] | None = None,
     artifact_store: ToolResultArtifactStore | None = None,
+    task_registry: set[asyncio.Task[Any]] | None = None,
 ) -> list[SdkMcpTool[Any]]:
     """Wrap resolved Dify tool descriptors as SDK MCP tools (决策 0: 转发 Node).
 
@@ -547,34 +555,41 @@ def _build_dify_sdk_tools(
 
         def _make_handler(desc: dict[str, Any]) -> Callable[[dict[str, Any]], Any]:
             async def _handler(args: dict[str, Any]) -> dict[str, Any]:
-                tool_use_id = _current_tool_use_id(request_context)
-                conversation_key = conversation_key_provider() if conversation_key_provider is not None else None
-                conversation_kwargs = {"conversation_key": conversation_key} if conversation_key is not None else {}
-                if request_context is not None:
-                    if session_id is None:
-                        result = await invoker(
-                            desc, args, tool_use_id=tool_use_id, on_progress=on_progress, **conversation_kwargs
-                        )
+                current_task = asyncio.current_task()
+                if task_registry is not None and current_task is not None:
+                    task_registry.add(current_task)
+                try:
+                    tool_use_id = _current_tool_use_id(request_context)
+                    conversation_key = conversation_key_provider() if conversation_key_provider is not None else None
+                    conversation_kwargs = {"conversation_key": conversation_key} if conversation_key is not None else {}
+                    if request_context is not None:
+                        if session_id is None:
+                            result = await invoker(
+                                desc, args, tool_use_id=tool_use_id, on_progress=on_progress, **conversation_kwargs
+                            )
+                        else:
+                            result = await invoker(
+                                desc,
+                                args,
+                                session_id,
+                                tool_use_id=tool_use_id,
+                                on_progress=on_progress,
+                                **conversation_kwargs,
+                            )
+                    elif session_id is None:
+                        result = await invoker(desc, args, **conversation_kwargs)
                     else:
-                        result = await invoker(
-                            desc,
-                            args,
-                            session_id,
-                            tool_use_id=tool_use_id,
-                            on_progress=on_progress,
-                            **conversation_kwargs,
-                        )
-                elif session_id is None:
-                    result = await invoker(desc, args, **conversation_kwargs)
-                else:
-                    result = await invoker(desc, args, session_id, **conversation_kwargs)
-                if artifact_store is None:
-                    return result
-                return await artifact_store.transform(
-                    result,
-                    tool_name=str(desc["name"]),
-                    tool_use_id=tool_use_id,
-                )
+                        result = await invoker(desc, args, session_id, **conversation_kwargs)
+                    if artifact_store is None:
+                        return result
+                    return await artifact_store.transform(
+                        result,
+                        tool_name=str(desc["name"]),
+                        tool_use_id=tool_use_id,
+                    )
+                finally:
+                    if task_registry is not None and current_task is not None:
+                        task_registry.discard(current_task)
 
             return _handler
 
@@ -1009,6 +1024,29 @@ class _RawUserMessage:
         return iterate()
 
 
+_PROCESS_GROUP_LAUNCHER = "import os,sys; os.setsid(); os.execvp(sys.argv[1],sys.argv[1:])"
+
+
+async def _empty_prompt_stream() -> AsyncIterator[dict[str, Any]]:
+    """Streaming input required by a custom SDK transport (no initial prompt)."""
+    return
+    yield {}  # type: ignore[unreachable]
+
+
+class _ProcessGroupCliTransport(SubprocessCLITransport):
+    """Start the CLI as a POSIX session/process-group leader without a wrapper child.
+
+    The short Python launcher performs setsid() and execs the SDK's unchanged CLI
+    command, preserving the PID, stdio protocol, credentials, and resume options.
+    Every ordinary descendant inherits the group, so Stop does not need an
+    inherently racy process-tree snapshot.
+    """
+
+    def _build_command(self) -> list[str]:
+        command = super()._build_command()
+        return [sys.executable, "-c", _PROCESS_GROUP_LAUNCHER, *command]
+
+
 class _ClaudeRuntimeSession:
     """One Session's live ``ClaudeSDKClient`` channel (implements RuntimeSession).
 
@@ -1026,6 +1064,7 @@ class _ClaudeRuntimeSession:
         dynamic_tool_gate: _DynamicToolGate | None = None,
         progress_relay: _ProgressRelay | None = None,
         dify_session_identity: _DifySessionIdentity | None = None,
+        tool_tasks: set[asyncio.Task[Any]] | None = None,
         sdk_session_id: str | None = None,
     ) -> None:
         self._client = client
@@ -1033,6 +1072,11 @@ class _ClaudeRuntimeSession:
         self._dynamic_tool_gate = dynamic_tool_gate
         self._progress_relay = progress_relay
         self._dify_session_identity = dify_session_identity
+        self._tool_tasks = tool_tasks if tool_tasks is not None else set()
+        transport = getattr(client, "_transport", None)
+        self._abort_process: Any = getattr(transport, "_process", None)
+        self._process_group = os.name == "posix" and isinstance(transport, _ProcessGroupCliTransport)
+        self._aborted = False
         self._translator = SdkMessageTranslator()
         self._reader_started = False
         # The platform id is also the SDK create/resume id, so it is available
@@ -1235,6 +1279,49 @@ class _ClaudeRuntimeSession:
     async def set_model(self, model: str | None) -> None:
         await self._client.set_model(model)
 
+    async def abort(self) -> None:
+        """Cancel tool waits, kill the CLI process tree, and confirm its exit.
+
+        The actor bounds this operation. A timeout or kill failure leaves the
+        actor registered, so a replacement can never resume the transcript while
+        the old process is still alive. Graceful SDK cleanup is deliberately not
+        started here; the actor owns and tracks that separate background task.
+        """
+        if self._aborted:
+            return
+        self._cancel_tool_tasks()
+        process = self._abort_process
+        if process is None:
+            raise RuntimeError("Claude CLI subprocess handle is unavailable")
+        try:
+            if self._process_group:
+                try:
+                    # The launcher made PGID == CLI PID. POSIX reserves that PGID
+                    # while any group member survives, even after the leader exits;
+                    # no PID-based process discovery or child snapshot is involved.
+                    await asyncio.to_thread(os.killpg, process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            elif process.returncode is None:
+                try:
+                    # Fallback for non-POSIX/custom test transports. The direct
+                    # child handle is identity-safe; no recursive PID lookup occurs.
+                    await asyncio.to_thread(process.kill)
+                except ProcessLookupError:
+                    pass
+            # A signal is not exit confirmation. Same-session resume waits here.
+            await process.wait()
+        finally:
+            # Cancellation is required even when signaling fails or is cancelled.
+            self._cancel_tool_tasks()
+        self._aborted = True
+
+    def _cancel_tool_tasks(self) -> None:
+        current_task = asyncio.current_task()
+        for task in tuple(self._tool_tasks):
+            if task is not current_task and not task.done():
+                task.cancel()
+
     async def disconnect(self) -> None:
         await self._client.disconnect()
 
@@ -1315,6 +1402,7 @@ class ClaudeAgentSdkRuntime:
         dynamic_tool_gate = getattr(options, "_agentforge_dynamic_tool_gate", None)
         progress_relay = getattr(options, "_agentforge_progress_relay", None)
         dify_session_identity = getattr(options, "_agentforge_dify_session_identity", None)
+        tool_tasks = getattr(options, "_agentforge_tool_tasks", None)
         resolved = await self._resolve_create_or_resume(session_id, options)
         if permission_handler is not None:
             resolved = dataclasses.replace(resolved, can_use_tool=_bind_can_use_tool(permission_handler))
@@ -1331,6 +1419,7 @@ class ClaudeAgentSdkRuntime:
                 dynamic_tool_gate=dynamic_tool_gate,
                 progress_relay=progress_relay,
                 dify_session_identity=dify_session_identity,
+                tool_tasks=tool_tasks,
                 sdk_session_id=session_id,
             ),
             outcome,
@@ -1415,7 +1504,21 @@ class ClaudeAgentSdkRuntime:
 
 
 def _default_client_factory(options: ClaudeAgentOptions) -> ClaudeSDKClient:
-    return ClaudeSDKClient(options=options)
+    # Custom transports skip SDK session-store materialization. AgentForge uses
+    # local transcripts (session_store=None); preserve the native fallback if
+    # that invariant ever changes rather than silently breaking resume.
+    if os.name != "posix" or options.session_store is not None:
+        return ClaudeSDKClient(options=options)
+    # ClaudeSDKClient normally applies this after constructing its transport.
+    # Mirror the pinned SDK 0.2.152 behavior so stdio permission callbacks still
+    # reach the CLI when the transport is supplied explicitly.
+    transport_options = (
+        dataclasses.replace(options, permission_prompt_tool_name="stdio")
+        if options.can_use_tool and not options.permission_prompt_tool_name
+        else options
+    )
+    transport = _ProcessGroupCliTransport(prompt=_empty_prompt_stream(), options=transport_options)
+    return ClaudeSDKClient(options=options, transport=transport)
 
 
 class ClaudeSdkSessionReader:

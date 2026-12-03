@@ -699,6 +699,30 @@ def test_entrypoint_build_app_wires_surface(monkeypatch) -> None:
     assert ("GET", "/sessions") in paths
 
 
+def test_entrypoint_cleanup_drains_registry_after_stopping_reaper(monkeypatch) -> None:
+    from entrypoints import agent_runner
+
+    monkeypatch.setenv("AGENT_RUNNER_TOKEN", "tok")
+    calls = []
+
+    async def stop_reaper(_self) -> None:
+        calls.append("stop_reaper")
+
+    async def close_all(_self) -> None:
+        calls.append("close_all")
+
+    monkeypatch.setattr(agent_runner.SessionRegistry, "stop_reclaim_scheduler", stop_reaper)
+    monkeypatch.setattr(agent_runner.SessionRegistry, "close_all", close_all)
+
+    async def run() -> None:
+        app = agent_runner.build_app()
+        for cleanup in app.on_cleanup:
+            await cleanup(app)
+        assert calls == ["stop_reaper", "close_all"]
+
+    asyncio.run(run())
+
+
 # --- HITL: resolve interaction + runtime control endpoints -------------------
 
 

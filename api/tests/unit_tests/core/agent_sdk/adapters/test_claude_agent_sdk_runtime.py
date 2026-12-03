@@ -19,6 +19,7 @@ mapping is verified against the actual runtime shapes, not hand-rolled fakes.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import pytest
 from claude_agent_sdk import (
@@ -996,6 +997,172 @@ def test_send_updates_dify_identity_without_changing_claude_session_id() -> None
         await session.disconnect()
 
     asyncio.run(run())
+
+
+def test_abort_kills_cli_cancels_tool_and_waits_for_process_exit() -> None:
+    class FakeProcess:
+        pid = 424242
+
+        def __init__(self) -> None:
+            self.returncode: int | None = None
+            self.kill_calls = 0
+            self.exited = asyncio.Event()
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+            # A signal is not process-exit confirmation.
+            assert self.returncode is None
+
+        async def wait(self) -> int:
+            await self.exited.wait()
+            assert self.returncode is not None
+            return self.returncode
+
+        def finish_exit(self) -> None:
+            self.returncode = -9
+            self.exited.set()
+
+    async def run() -> None:
+        process = FakeProcess()
+        fake = FakeClaudeSDKClient()
+        fake._transport = type("FakeTransport", (), {"_process": process})()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        options = build_options(RuntimeLaunchRequest(session_id="platform-session"))
+        session, _knowledge = await runtime.open("platform-session", options)
+        invoker_started = asyncio.Event()
+        invoker_cancelled = asyncio.Event()
+
+        async def stalled_invoker(*_args: object, **_kwargs: object) -> dict:
+            invoker_started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                invoker_cancelled.set()
+                raise
+            return {}
+
+        tools = car._build_dify_sdk_tools(
+            [{"name": "queryRawData", "description": "query", "json_schema": {}}],
+            stalled_invoker,
+            task_registry=options._agentforge_tool_tasks,
+        )
+        tool_task = asyncio.create_task(tools[0].handler({}))
+        await invoker_started.wait()
+        abort_task = asyncio.create_task(session.abort())
+        await asyncio.wait_for(invoker_cancelled.wait(), timeout=0.1)
+        for _ in range(100):
+            if process.kill_calls:
+                break
+            await asyncio.sleep(0)
+        assert process.kill_calls == 1
+        assert abort_task.done() is False
+        assert fake.disconnect_calls == 0
+
+        process.finish_exit()
+        await asyncio.wait_for(abort_task, timeout=0.1)
+        await session.abort()
+        assert process.kill_calls == 1
+        await session.disconnect()
+        assert fake.disconnect_calls == 1
+        await asyncio.gather(tool_task, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+def test_abort_kill_failure_still_cancels_tool_invoker() -> None:
+    class FailingProcess:
+        pid = 424242
+        returncode = None
+
+        def kill(self) -> None:
+            raise PermissionError("cannot kill")
+
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        fake._transport = type("FakeTransport", (), {"_process": FailingProcess()})()
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        options = build_options(RuntimeLaunchRequest(session_id="platform-session"))
+        session, _knowledge = await runtime.open("platform-session", options)
+        invoker_started = asyncio.Event()
+        invoker_cancelled = asyncio.Event()
+
+        async def stalled_invoker(*_args: object, **_kwargs: object) -> dict:
+            invoker_started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                invoker_cancelled.set()
+                raise
+            return {}
+
+        tools = car._build_dify_sdk_tools(
+            [{"name": "queryRawData", "description": "query", "json_schema": {}}],
+            stalled_invoker,
+            task_registry=options._agentforge_tool_tasks,
+        )
+        tool_task = asyncio.create_task(tools[0].handler({}))
+        await invoker_started.wait()
+        with pytest.raises(PermissionError, match="cannot kill"):
+            await session.abort()
+        await asyncio.wait_for(invoker_cancelled.wait(), timeout=0.1)
+        await asyncio.gather(tool_task, return_exceptions=True)
+        assert fake.disconnect_calls == 0
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(car.os.name != "posix", reason="process groups are POSIX-only")
+def test_abort_kills_cli_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ExitedProcess:
+        pid = 424242
+        returncode = -9
+
+        async def wait(self) -> int:
+            return -9
+
+    signals = []
+
+    def record_killpg(pgid: int, sig: int) -> None:
+        signals.append((pgid, sig))
+
+    monkeypatch.setattr(car.os, "killpg", record_killpg)
+
+    async def run() -> None:
+        fake = FakeClaudeSDKClient()
+        transport = car._ProcessGroupCliTransport(
+            prompt=car._empty_prompt_stream(),
+            options=build_options(RuntimeLaunchRequest(session_id="platform-session")),
+        )
+        transport._process = ExitedProcess()
+        fake._transport = transport
+        runtime = ClaudeAgentSdkRuntime(client_factory=lambda options: fake)
+        session, _knowledge = await runtime.open(
+            "platform-session", build_options(RuntimeLaunchRequest(session_id="platform-session"))
+        )
+        await session.abort()
+        assert signals == [(424242, car.signal.SIGKILL)]
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(car.os.name != "posix", reason="process-group transport is POSIX-only")
+def test_default_transport_preserves_permission_callback_and_wraps_cli() -> None:
+    async def permission_callback(*_args: object) -> None:
+        return None
+
+    options = dataclasses.replace(
+        build_options(RuntimeLaunchRequest(session_id="platform-session")),
+        can_use_tool=permission_callback,
+    )
+    client = car._default_client_factory(options)
+    transport = client._custom_transport
+    assert isinstance(transport, car._ProcessGroupCliTransport)
+    assert transport._options.permission_prompt_tool_name == "stdio"
+    transport._cli_path = "/bin/echo"
+    command = transport._build_command()
+    assert command[:2] == [car.sys.executable, "-c"]
+    assert command[2] == car._PROCESS_GROUP_LAUNCHER
+    assert "/bin/echo" in command[3:]
 
 
 @pytest.mark.parametrize("media_type", ["text/csv", "text/markdown"])

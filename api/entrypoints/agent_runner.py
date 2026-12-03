@@ -263,6 +263,10 @@ def build_app() -> web.Application:
 
     async def _stop(_app: web.Application) -> None:
         await registry.stop_reclaim_scheduler()
+        # aiohttp is no longer accepting requests. Give each actor its forced
+        # cleanup retry, then drain detached disconnect/completion/event tasks
+        # before the event loop and container exit.
+        await registry.close_all()
 
     app.on_startup.append(_start)
     app.on_cleanup.append(_stop)

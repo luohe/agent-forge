@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,7 +33,11 @@ class FakeActor:
         self._closed = False
         self._disconnected = False
         self.close_calls = 0
+        self.close_force_flags: list[bool] = []
         self.start_calls = 0
+        self.options = kwargs.get("options")
+        self.preserve_runtime_controls = False
+        self.runtime_controls = (None, None)
 
     @property
     def is_closed(self) -> bool:
@@ -45,8 +50,9 @@ class FakeActor:
     async def start(self) -> None:
         self.start_calls += 1
 
-    async def close(self) -> None:
+    async def close(self, *, force: bool = False) -> None:
         self.close_calls += 1
+        self.close_force_flags.append(force)
         self._closed = True
 
 
@@ -91,6 +97,32 @@ class TestGetOrCreateClosedAware:
             assert spawned == [old, new]
             assert registry.get("s1") is new
             assert new.start_calls == 1
+
+        asyncio.run(run())
+
+    def test_forced_rebuild_restores_runtime_controls_once(self, registry_and_spawn):
+        async def run() -> None:
+            registry, spawned = registry_and_spawn
+            private_handle = object()
+            registry._options_factory = lambda _sid: SimpleNamespace(
+                permission_mode="bypassPermissions",
+                model="launch-model",
+                _private_handle=private_handle,
+            )
+            old = await registry.get_or_create("s1")
+            old.preserve_runtime_controls = True
+            old.runtime_controls = ("default", "runtime-model")
+            await registry.close("s1")
+            old._disconnected = True
+
+            new = await registry.get_or_create("s1")
+            assert new is not old
+            assert new.options.permission_mode == "default"
+            assert new.options.model == "runtime-model"
+            assert new.options._private_handle is private_handle
+            assert new.options is not old.options
+            assert registry._runtime_controls == {}
+            assert len(spawned) == 2
 
         asyncio.run(run())
 
@@ -494,6 +526,27 @@ def test_close_all_drains_pending_retry_tasks() -> None:
     asyncio.run(run())
 
 
+def test_close_all_awaits_tracked_sdk_cleanup() -> None:
+    async def run() -> None:
+        registry = SessionRegistry(runtime_factory=lambda _sid: object())
+        release = asyncio.Event()
+
+        async def wait_for_cleanup() -> None:
+            await release.wait()
+
+        cleanup = asyncio.create_task(wait_for_cleanup())
+        registry._track_background_task(cleanup)
+
+        close_task = asyncio.create_task(registry.close_all())
+        await asyncio.sleep(0)
+        assert close_task.done() is False
+        release.set()
+        await asyncio.wait_for(close_task, timeout=0.1)
+        assert registry._background_tasks == set()
+
+    asyncio.run(run())
+
+
 @pytest.fixture
 def spawn_kwargs_recorder(monkeypatch):
     spawned: list[dict] = []
@@ -504,6 +557,85 @@ def spawn_kwargs_recorder(monkeypatch):
 
     monkeypatch.setattr(registry_module, "SessionActor", _spawn)
     return spawned
+
+
+def test_close_all_drains_cleanup_registered_during_shutdown() -> None:
+    async def run() -> None:
+        registry = SessionRegistry(runtime_factory=lambda _sid: object())
+        release_first = asyncio.Event()
+        release_late = asyncio.Event()
+        late_started = asyncio.Event()
+
+        async def late_cleanup() -> None:
+            late_started.set()
+            await release_late.wait()
+
+        async def first_cleanup() -> None:
+            await release_first.wait()
+            registry._track_background_task(asyncio.create_task(late_cleanup()))
+
+        registry._track_background_task(asyncio.create_task(first_cleanup()))
+        close_task = asyncio.create_task(registry.close_all())
+        await asyncio.sleep(0)
+        release_first.set()
+        await asyncio.wait_for(late_started.wait(), timeout=0.1)
+        assert close_task.done() is False
+        release_late.set()
+        await asyncio.wait_for(close_task, timeout=0.1)
+        assert registry._background_tasks == set()
+        with pytest.raises(RuntimeError, match="shutting down"):
+            await registry.get_or_create("after-shutdown")
+
+    asyncio.run(run())
+
+
+def test_replacement_captures_controls_before_late_old_close_callback(spawn_kwargs_recorder) -> None:
+    async def run() -> None:
+        registry = SessionRegistry(
+            runtime_factory=lambda _sid: object(),
+            options_factory=lambda _sid: SimpleNamespace(permission_mode="bypassPermissions", model="default-model"),
+        )
+        registry._actors["s1"] = SimpleNamespace(
+            is_closed=True,
+            is_disconnected=True,
+            preserve_runtime_controls=True,
+            runtime_controls=("plan", "restricted-model"),
+        )
+
+        await registry.get_or_create("s1")
+
+        options = spawn_kwargs_recorder[0]["options"]
+        assert options.permission_mode == "plan"
+        assert options.model == "restricted-model"
+
+    asyncio.run(run())
+
+
+def test_close_all_forces_actors_and_bounds_stuck_cleanup(monkeypatch) -> None:
+    monkeypatch.setattr(registry_module, "_SHUTDOWN_CLEANUP_TIMEOUT_SECONDS", 0.01)
+
+    async def run() -> None:
+        registry = SessionRegistry(runtime_factory=lambda _sid: object())
+        actor = FakeActor(session_id="s1")
+        registry._actors["s1"] = actor
+        cancelled = asyncio.Event()
+
+        async def stuck_cleanup() -> None:
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        registry._track_background_task(asyncio.create_task(stuck_cleanup()))
+        started = asyncio.get_running_loop().time()
+        await asyncio.wait_for(registry.close_all(), timeout=0.2)
+
+        assert asyncio.get_running_loop().time() - started < 0.2
+        assert actor.close_force_flags == [True]
+        await asyncio.wait_for(cancelled.wait(), timeout=0.1)
+
+    asyncio.run(run())
 
 
 def test_registry_threads_app_event_emitter_only_when_app_scoped(spawn_kwargs_recorder):

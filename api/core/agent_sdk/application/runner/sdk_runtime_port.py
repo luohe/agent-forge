@@ -216,6 +216,16 @@ class RuntimeSession(Protocol):
         """Change the session's model mid-conversation; ``None`` resets to default."""
         ...
 
+    async def abort(self) -> None:
+        """Cancel in-process tools, kill the CLI, and confirm process exit.
+
+        Graceful SDK cleanup is owned separately by the actor/registry. A normal
+        return means the old process can no longer write the transcript and a
+        replacement actor may safely resume it; implementations raise when that
+        guarantee cannot be made.
+        """
+        ...
+
     async def disconnect(self) -> None:
         """Tear down the client/transport/subprocess (idle release or close)."""
         ...

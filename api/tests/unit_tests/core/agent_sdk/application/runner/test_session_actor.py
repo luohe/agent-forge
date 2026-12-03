@@ -12,6 +12,7 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import pytest
 
@@ -20,6 +21,7 @@ from core.agent_sdk.application.contracts import (
     RunExecutionPolicy,
     RuntimeAttachment,
     SendMessageCommand,
+    SetModelCommand,
     SetPermissionModeCommand,
     SseEvent,
     StopCommand,
@@ -51,6 +53,12 @@ class FakeRuntimeSession:
         self._closed = object()
         self.output_reader_count = 0
         self.send_calls: list[str] = []
+        self.send_error: Exception | None = None
+        self.abort_calls = 0
+        self.abort_error: Exception | None = None
+        self.disconnect_block = False
+        self.disconnect_started = asyncio.Event()
+        self.disconnect_release = asyncio.Event()
         self.interrupt_calls = 0
         self.interrupt_error: Exception | None = None
         self.interrupt_block = False
@@ -59,11 +67,14 @@ class FakeRuntimeSession:
         self.permission_mode_calls: list[str] = []
         self.permission_mode_error: Exception | None = None
         self.disallowed_tool_calls: list[frozenset[str]] = []
+        self.disallowed_tools_block = asyncio.Event()
         self.model_calls: list[str | None] = []
         self.user_messages: deque[dict] = deque()
 
     async def send(self, user_input) -> None:
         self.send_calls.append(user_input if isinstance(user_input, str) else user_input.text)
+        if self.send_error is not None:
+            raise self.send_error
 
     async def current_user_message(self):
         row = self.user_messages.popleft() if self.user_messages else None
@@ -96,12 +107,22 @@ class FakeRuntimeSession:
 
     async def set_disallowed_tools(self, tools: frozenset[str]) -> None:
         self.disallowed_tool_calls.append(tools)
+        if self.disallowed_tools_block.is_set():
+            await asyncio.Future()
 
     async def set_model(self, model: str | None) -> None:
         self.model_calls.append(model)
 
+    async def abort(self) -> None:
+        self.abort_calls += 1
+        if self.abort_error is not None:
+            raise self.abort_error
+
     async def disconnect(self) -> None:
         self.disconnect_calls += 1
+        self.disconnect_started.set()
+        if self.disconnect_block:
+            await self.disconnect_release.wait()
         if self.disconnect_error is not None:
             raise self.disconnect_error
 
@@ -218,10 +239,12 @@ class FakeRuntimePort:
         self.session = FakeRuntimeSession()
         self.open_calls = 0
         self.permission_handler = None
+        self.opened_options: list[object] = []
         self.knowledge = KnowledgeInjectOutcome.skipped()
 
     async def open(self, session_id: str, options: object, permission_handler=None):
         self.open_calls += 1
+        self.opened_options.append(options)
         self.permission_handler = permission_handler
         return self.session, self.knowledge
 
@@ -234,7 +257,7 @@ class ActorHarness:
     task can finish.
     """
 
-    def __init__(self, *, completion_callback=None, close_callback=None) -> None:
+    def __init__(self, *, completion_callback=None, close_callback=None, app_event_emitter=None) -> None:
         self.port = FakeRuntimePort()
         self.actor = SessionActor(
             session_id="sess-1",
@@ -242,6 +265,7 @@ class ActorHarness:
             options=None,
             completion_callback=completion_callback,
             close_callback=close_callback,
+            app_event_emitter=app_event_emitter,
         )
         self._events: list[SseEvent] = []
         self._consumer: asyncio.Task[None] | None = None
@@ -981,7 +1005,7 @@ def test_regular_enqueue_remains_midturn_while_service_run_is_active() -> None:
     asyncio.run(run())
 
 
-def test_targeted_stop_rejects_wrong_run_without_interrupting() -> None:
+def test_targeted_force_stop_rejects_wrong_run() -> None:
     from core.agent_sdk.application.runner.session_actor import RunNotActiveError
 
     async def run() -> None:
@@ -994,10 +1018,10 @@ def test_targeted_stop_rejects_wrong_run_without_interrupting() -> None:
             await h.actor.stop(run_id="different-run")
         assert h.runtime.interrupt_calls == 0
 
-        stop_task = asyncio.create_task(h.actor.stop(run_id=execution.run_id))
+        await h.actor.stop(run_id=execution.run_id)
         await h.drain()
-        await stop_task
-        assert h.runtime.interrupt_calls == 1
+        assert h.runtime.interrupt_calls == 0
+        assert h.actor.has_active_run is False
         await h.actor.close()
 
     asyncio.run(run())
@@ -1790,6 +1814,220 @@ def test_sequence_is_monotonic() -> None:
     asyncio.run(run())
 
 
+def test_public_stop_immediately_settles_when_interrupt_hangs() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("stalled tool"))
+        await h.drain()
+        h.runtime.interrupt_block = True
+
+        await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+        events = await h.collect()
+
+        assert h.runtime.interrupt_calls == 0
+        assert h.runtime.abort_calls == 1
+        assert terminal_codes(events) == ["agent_stopped"]
+        assert h.actor.has_active_run is False
+        assert h.actor.is_closed is True
+        assert h.actor.is_disconnected is True
+
+    asyncio.run(run())
+
+
+def test_public_stop_immediately_settles_when_writer_already_crashed() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("stalled tool"))
+        await h.drain()
+        assert h.actor._writer_task is not None
+        h.actor._writer_task.cancel()
+        await asyncio.gather(h.actor._writer_task, return_exceptions=True)
+
+        await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+        events = await h.collect()
+
+        assert terminal_codes(events) == ["agent_stopped"]
+        assert h.actor.has_active_run is False
+        assert h.actor.is_disconnected is True
+
+    asyncio.run(run())
+
+
+def test_public_stop_rejects_accepted_message_before_writer_starts_it() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.actor.enqueue(user_msg("queued", client_message_id="queued-cmid"))
+        assert h.actor.has_active_run is False
+
+        await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+        events = await h.collect()
+
+        assert h.runtime.send_calls == []
+        rejected = [event for event in events if event.payload.get("code") == "message_rejected"]
+        assert len(rejected) == 1
+        assert rejected[0].payload["client_message_id"] == "queued-cmid"
+
+    asyncio.run(run())
+
+
+def test_public_stop_covers_service_run_before_fifo_registration() -> None:
+    async def run() -> None:
+        completions = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+
+        h = ActorHarness(completion_callback=record_completion)
+        await h.start()
+        h.runtime.disallowed_tools_block.set()
+        command = ExecuteRunCommand(
+            **attachment_msg("must not start", "service-startup").model_dump(),
+            execution_policy=RunExecutionPolicy.blocking(),
+        )
+        execution = await h.actor.start_run(command)
+        for _ in range(20):
+            await asyncio.sleep(0)
+            if h.runtime.disallowed_tool_calls:
+                break
+        assert h.actor.has_active_service_run is True
+        assert h.actor.has_active_run is False
+
+        await asyncio.wait_for(h.actor.stop(run_id=execution.run_id), timeout=0.1)
+        events = [event async for event in execution.events]
+
+        assert terminal_codes(events) == ["agent_stopped"]
+        assert h.runtime.send_calls == []
+        assert h.runtime.abort_calls == 1
+        await asyncio.gather(*list(h.actor._completion_tasks))
+        assert [item.outcome for item in completions] == ["failed"]
+        assert [item.client_message_id for item in completions] == ["service-startup"]
+        assert [item.upload_ids for item in completions] == [("upload-service-startup",)]
+
+    asyncio.run(run())
+
+
+def test_public_stop_with_full_service_queue_emits_one_stopped_terminal() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        h.actor._run_queue_size = 1
+        await h.start()
+        execution = await h.actor.start_run(
+            ExecuteRunCommand(
+                client_message_id="slow-consumer",
+                text="run",
+                execution_policy=RunExecutionPolicy.blocking(),
+            )
+        )
+        await h.drain()
+        subscription = h.actor._run_subscriptions[execution.run_id]
+        assert subscription.queue.full()
+
+        await asyncio.wait_for(h.actor.stop(run_id=execution.run_id), timeout=0.1)
+        await h.drain()
+        stopped = [event for event in h._events if event.payload.get("code") == "agent_stopped"]
+        assert len(stopped) == 1
+        assert h.actor.has_active_service_run is False
+        async for _event in execution.events:
+            pass
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_public_stop_on_idle_session_is_noop() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+
+        await h.actor.stop()
+        await h.enqueue(user_msg("still alive"))
+        await h.drain()
+
+        assert h.runtime.send_calls == ["still alive"]
+        assert h.actor.is_closed is False
+        assert h.runtime.interrupt_calls == 0
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_public_stop_emits_terminal_before_disconnect_finishes() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        await h.enqueue(user_msg("stalled tool"))
+        await h.drain()
+        h.runtime.disconnect_block = True
+        h.runtime.interrupt_block = True
+        try:
+            await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+            await asyncio.wait_for(h.runtime.disconnect_started.wait(), timeout=0.1)
+            await h.drain()
+            assert terminal_codes(list(h._events)) == ["agent_stopped"]
+            assert h.actor.has_active_run is False
+            assert h.actor.is_disconnected is True
+            assert h.actor._cleanup_task is not None
+            assert h.actor._cleanup_task.done() is False
+        finally:
+            h.runtime.disconnect_release.set()
+            if h.actor._cleanup_task is not None:
+                await h.actor._cleanup_task
+            await h.collect()
+
+    asyncio.run(run())
+
+
+def test_public_stop_escapes_stuck_graceful_close() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        h.runtime.disconnect_block = True
+        close_task = asyncio.create_task(h.actor.close())
+        await asyncio.wait_for(h.runtime.disconnect_started.wait(), timeout=0.1)
+        assert h.actor.is_closed is True
+        assert h.actor.is_disconnected is False
+
+        await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+        assert h.runtime.abort_calls == 1
+        assert h.actor.is_disconnected is True
+        cleanup_task = h.actor._cleanup_task
+        assert cleanup_task is not None
+        h.runtime.disconnect_release.set()
+        await asyncio.gather(close_task, cleanup_task)
+        await h.collect()
+
+    asyncio.run(run())
+
+
+def test_forced_stop_does_not_wait_for_app_event_http() -> None:
+    async def run() -> None:
+        report_started = asyncio.Event()
+        report_release = asyncio.Event()
+
+        async def blocked_report(_session_id, _tenant_id, *, is_end) -> None:
+            report_started.set()
+            await report_release.wait()
+
+        h = ActorHarness(app_event_emitter=blocked_report)
+        await h.start()
+        await h.enqueue(user_msg("stalled tool").model_copy(update={"tenant_id": "tenant-1"}))
+        await h.drain()
+        await asyncio.wait_for(report_started.wait(), timeout=0.1)
+
+        await asyncio.wait_for(h.actor.stop(), timeout=0.1)
+        await h.drain()
+        assert terminal_codes(list(h._events)) == ["agent_stopped"]
+        assert report_release.is_set() is False
+        report_release.set()
+        await asyncio.gather(*list(h.actor._app_event_tasks))
+        await h.collect()
+
+    asyncio.run(run())
+
+
 def test_stop_calls_interrupt_once() -> None:
     async def run() -> None:
         h = ActorHarness()
@@ -1803,6 +2041,36 @@ def test_stop_calls_interrupt_once() -> None:
 
         await h.collect()
         assert h.runtime.interrupt_calls == 1
+
+    asyncio.run(run())
+
+
+def test_writer_exception_emits_one_terminal_and_force_recycles() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        await h.start()
+        h.runtime.send_error = RuntimeError("send failed")
+
+        original_note_removed = h.actor._note_run_removed
+
+        def fail_during_send_cleanup(run_id: str) -> None:
+            h.actor._note_run_removed = original_note_removed  # type: ignore[method-assign]
+            raise RuntimeError("writer exploded during send cleanup")
+
+        h.actor._note_run_removed = fail_during_send_cleanup  # type: ignore[method-assign]
+        execution = await h.actor.start_run(user_msg("service"))
+        for _ in range(100):
+            await asyncio.sleep(0)
+            if h.actor.is_disconnected:
+                break
+
+        await h.actor.stop()
+        events = [event async for event in execution.events]
+
+        assert terminal_codes(events) == ["runtime_error"]
+        assert h.actor.has_active_run is False
+        assert h.actor.is_disconnected is True
+        assert h.runtime.abort_calls == 1
 
     asyncio.run(run())
 
@@ -1858,7 +2126,7 @@ def test_interrupt_failure_releases_service_stream_and_rejects_queued_start() ->
         assert not second_task.done()
 
         h.runtime.interrupt_error = RuntimeError("interrupt failed")
-        await h.actor.stop(run_id=first.run_id)
+        await h.actor.enqueue(StopCommand(client_message_id="stop", run_id=first.run_id))
         await h.drain()
 
         events = [event async for event in first.events]
@@ -1975,7 +2243,7 @@ def test_ephemeral_recycle_does_not_cancel_normal_completion() -> None:
     asyncio.run(run())
 
 
-def test_interrupt_failure_emits_terminal_before_disconnect_retry() -> None:
+def test_interrupt_failure_emits_terminal_before_abort_retry() -> None:
     async def run() -> None:
         closed = []
 
@@ -1986,21 +2254,119 @@ def test_interrupt_failure_emits_terminal_before_disconnect_retry() -> None:
         await h.start()
         await h.enqueue(user_msg("first"))
         h.runtime.interrupt_error = RuntimeError("interrupt failed")
-        h.runtime.disconnect_error = RuntimeError("disconnect failed")
+        h.runtime.abort_error = RuntimeError("abort failed")
         await h.enqueue(stop())
         await h.drain()
 
         assert h.actor.is_closed is True
         assert h.actor.is_disconnected is False
-        assert h.runtime.disconnect_calls == 1
+        assert h.runtime.abort_calls == 1
+        assert h.runtime.disconnect_calls == 0
         assert closed == []
         assert terminal_codes(list(h._events)) == ["agent_stopped"]
 
-        h.runtime.disconnect_error = None
+        h.runtime.abort_error = None
+        # Once forced, registry/reaper retries must never fall back to graceful.
         await h.actor.close()
         assert h.actor.is_disconnected is True
-        assert h.runtime.disconnect_calls == 2
+        assert h.runtime.abort_calls == 2
         await h.collect()
+
+    asyncio.run(run())
+
+
+def test_writer_failure_rejects_queued_attachment_and_reports_completion() -> None:
+    async def run() -> None:
+        completions = []
+
+        async def record_completion(completion) -> None:
+            completions.append(completion)
+
+        h = ActorHarness(completion_callback=record_completion)
+        await h.start()
+        projection_started = asyncio.Event()
+        fail_projection = asyncio.Event()
+        original_emit = h.actor._emit
+
+        async def blocked_then_failed_projection(event) -> None:
+            if event.event == "message_accepted" and not projection_started.is_set():
+                projection_started.set()
+                await fail_projection.wait()
+                raise RuntimeError("unexpected writer failure")
+            await original_emit(event)
+
+        h.actor._emit = blocked_then_failed_projection
+        await h.actor.enqueue(attachment_msg("first", "writer-first"))
+        await asyncio.wait_for(projection_started.wait(), timeout=0.1)
+        await h.actor.enqueue(attachment_msg("queued", "writer-queued"))
+        fail_projection.set()
+        await h.drain()
+        events = await h.collect()
+
+        assert h.actor.is_disconnected is True
+        assert h.runtime.send_calls == []
+        rejected = [
+            event.payload.get("client_message_id")
+            for event in events
+            if event.payload.get("code") == "message_rejected"
+        ]
+        assert "writer-queued" in rejected
+        assert [item.outcome for item in completions] == ["failed", "failed"]
+        assert h.actor._commands.empty()
+
+    asyncio.run(run())
+
+
+def test_reader_failure_recycles_and_rejects_new_work() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        fail_reader = asyncio.Event()
+
+        async def failed_messages():
+            await fail_reader.wait()
+            raise RuntimeError("reader disconnected")
+            yield  # pragma: no cover
+
+        h.runtime.messages = failed_messages
+        await h.start()
+        await h.enqueue(attachment_msg("reader-run", "reader-first"))
+        await h.drain()
+        fail_reader.set()
+        await h.drain()
+        events = await h.collect()
+
+        assert h.actor.is_disconnected is True
+        assert terminal_codes(events) == ["runtime_error"]
+        with pytest.raises(RuntimeControlError, match="clos"):
+            await h.actor.enqueue(user_msg("must be rejected"))
+
+    asyncio.run(run())
+
+
+def test_reader_clean_eof_recycles_and_settles_pending_work() -> None:
+    async def run() -> None:
+        h = ActorHarness()
+        end_reader = asyncio.Event()
+
+        async def clean_eof_messages():
+            await end_reader.wait()
+            return
+            yield  # pragma: no cover
+
+        h.runtime.messages = clean_eof_messages
+        await h.start()
+        await h.enqueue(attachment_msg("reader-run", "reader-eof"))
+        await h.drain()
+        end_reader.set()
+        await h.drain()
+        events = await h.collect()
+
+        assert h.actor.is_disconnected is True
+        assert h.actor._writer_task.done()
+        assert h.runtime.abort_calls == 1
+        assert terminal_codes(events) == ["runtime_error"]
+        with pytest.raises(RuntimeControlError, match="clos"):
+            await h.actor.enqueue(user_msg("must be rejected"))
 
     asyncio.run(run())
 
@@ -2048,7 +2414,7 @@ def test_interrupt_failure_rejects_accepted_queued_message() -> None:
             raise RuntimeError("interrupt failed")
 
         h.runtime.interrupt = blocked_interrupt  # type: ignore[method-assign]
-        await h.actor.stop()
+        await h.enqueue(stop())
         await asyncio.wait_for(interrupt_started.wait(), timeout=1.0)
         # This POST has already returned accepted, but the writer cannot create
         # its run until the in-flight interrupt settles.
@@ -2253,9 +2619,9 @@ def test_stale_targeted_stop_does_not_kill_writer() -> None:
 
         h.runtime.interrupt = blocked_interrupt  # type: ignore[method-assign]
         try:
-            await h.actor.stop()
+            await h.enqueue(stop())
             await asyncio.wait_for(interrupt_started.wait(), timeout=1.0)
-            await h.actor.stop(run_id=run_id)
+            await h.actor.enqueue(StopCommand(client_message_id="stale-stop", run_id=run_id))
             await h.runtime.emit_success_result("done")
             await h.drain()
             release_interrupt.set()
@@ -2280,6 +2646,49 @@ def test_idle_seconds_grows_while_idle() -> None:
         second = h.actor.idle_seconds
         assert second >= first
         await h.actor.close()
+
+    asyncio.run(run())
+
+
+def test_force_stop_recycles_and_next_message_uses_fresh_actor() -> None:
+    @dataclass
+    class LaunchOptions:
+        permission_mode: str = "bypassPermissions"
+        model: str | None = "launch-model"
+
+    async def run() -> None:
+        ports: list[FakeRuntimePort] = []
+
+        def runtime_factory(_session_id: str) -> FakeRuntimePort:
+            port = FakeRuntimePort()
+            ports.append(port)
+            return port
+
+        registry = SessionRegistry(runtime_factory=runtime_factory, options_factory=lambda _session_id: LaunchOptions())
+        try:
+            first = await registry.get_or_create("s-resume")
+            await first.execute_control(SetPermissionModeCommand(client_request_id="mode-stop", mode="plan"))
+            await first.execute_control(SetModelCommand(client_request_id="model-stop", model="chosen-model"))
+            await first.enqueue(user_msg("before stop"))
+            for _ in range(20):
+                await asyncio.sleep(0)
+            await first.stop()
+
+            # No event-loop yielding here: the send immediately following Stop
+            # must never observe the old closing actor.
+            second = await registry.get_or_create("s-resume")
+            await second.enqueue(user_msg("after stop"))
+            for _ in range(20):
+                await asyncio.sleep(0)
+
+            assert second is not first
+            assert len(ports) == 2
+            assert ports[1].session.send_calls == ["after stop"]
+            resumed_options = ports[1].opened_options[0]
+            assert resumed_options.permission_mode == "plan"
+            assert resumed_options.model == "chosen-model"
+        finally:
+            await registry.close_all()
 
     asyncio.run(run())
 
@@ -2339,7 +2748,7 @@ def test_project_messages_maps_to_session_message_view() -> None:
 
 # --- HITL: interaction broker + control commands -----------------------------
 
-from core.agent_sdk.application.contracts import ResolveInteractionCommand, SetModelCommand
+from core.agent_sdk.application.contracts import ResolveInteractionCommand
 from core.agent_sdk.application.runner.sdk_runtime_port import InteractionRequest
 from core.agent_sdk.permission_modes import AVAILABLE_PERMISSION_MODES
 

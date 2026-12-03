@@ -11,6 +11,7 @@ SDK sessions for the same id.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
 from collections.abc import Callable
@@ -25,7 +26,12 @@ from core.agent_sdk.application.runner.app_event_bus import (
     InProcessAppEventBus,
 )
 from core.agent_sdk.application.runner.sdk_runtime_port import SdkRuntimePort
-from core.agent_sdk.application.runner.session_actor import CompletionCallback, SessionActor, unlink_transcripts
+from core.agent_sdk.application.runner.session_actor import (
+    CompletionCallback,
+    RuntimeControlError,
+    SessionActor,
+    unlink_transcripts,
+)
 from core.agent_sdk.application.runner.trigger_instruction_store import TriggerInstructionStore
 
 logger = logging.getLogger(__name__)
@@ -38,6 +44,7 @@ logger = logging.getLogger(__name__)
 _DELETE_MANY_CONCURRENCY = 8
 _DELETE_MANY_SESSION_TIMEOUT_SECONDS = 6.0
 _DELETE_MANY_BUDGET_SECONDS = 18.0
+_SHUTDOWN_CLEANUP_TIMEOUT_SECONDS = 5.0
 
 
 class SessionRegistry:
@@ -83,12 +90,19 @@ class SessionRegistry:
             self._emit_app_event if app_id is not None and runtime_role is not None else None
         )
         self._actors: dict[str, SessionActor] = {}
+        # One-shot controls captured only during forced replacement. Graceful
+        # config rebuilds must instead use their newly supplied launch options.
+        self._runtime_controls: dict[str, tuple[Any, Any]] = {}
         self._lock = asyncio.Lock()
         self._reclaim_event = asyncio.Event()
         self._reclaim_task: asyncio.Task[None] | None = None
         # Detached T2 retry tasks (spawned by ``_emit_app_event`` after a failed
         # first attempt) are tracked so ``close_all`` can drain them on teardown.
         self._retry_report_tasks: set[asyncio.Task[None]] = set()
+        # Detached SDK/app-event/completion cleanup remains owned here until
+        # completion, including Runner shutdown.
+        self._background_tasks: set[asyncio.Task[None]] = set()
+        self._closing_all = False
 
     def note_trigger_instruction(self, session_id: str, instruction: str | None) -> None:
         """Persist the standing trigger prompt for the next CLI open of this session.
@@ -103,6 +117,7 @@ class SessionRegistry:
         store.write(session_id, instruction)
 
     def _unlink_session_files(self, session_id: str) -> None:
+        self._runtime_controls.pop(session_id, None)
         unlink_transcripts(session_id)
         store = self._trigger_instruction_store
         if store is not None:
@@ -163,6 +178,19 @@ class SessionRegistry:
         except Exception:
             logger.exception("app event T2 retry raised sid=%s", event.session_id)
 
+    def _options_for_open(self, session_id: str) -> Any:
+        options = self._options_factory(session_id)
+        controls = self._runtime_controls.get(session_id)
+        if controls is None or options is None:
+            return options
+        permission_mode, model = controls
+        # A shallow copy preserves adapter-private handles carried on SDK options;
+        # dataclasses.replace would silently discard them before open() reads them.
+        copied = copy.copy(options)
+        copied.permission_mode = permission_mode
+        copied.model = model
+        return copied
+
     async def get_or_create(self, session_id: str) -> SessionActor:
         """Return the live actor for ``session_id``, rebuilding a closed one.
 
@@ -174,20 +202,30 @@ class SessionRegistry:
         ``RuntimeControlError`` (409 at the HTTP surface) instead.
         """
         async with self._lock:
+            if self._closing_all:
+                raise RuntimeControlError("runtime registry is shutting down")
             actor = self._actors.get(session_id)
             if actor is not None and (not actor.is_closed or not actor.is_disconnected):
                 return actor
+            # The old actor is already replaceable. Capture its controls while
+            # holding the same registry lock used by close(); otherwise a late
+            # identity-guarded callback could skip saving and this rebuild would
+            # silently revert plan/model to launch defaults.
+            if actor is not None and actor.preserve_runtime_controls:
+                self._runtime_controls[session_id] = actor.runtime_controls
             actor = SessionActor(
                 session_id=session_id,
                 runtime=self._runtime_factory(session_id),
-                options=self._options_factory(session_id),
+                options=self._options_for_open(session_id),
                 completion_callback=self._completion_callback,
                 close_callback=self.close,
+                cleanup_callback=self._track_background_task,
                 state_change_callback=self.notify_state_change,
                 app_event_emitter=self._app_event_emitter,
             )
             await actor.start()
             self._actors[session_id] = actor
+            self._runtime_controls.pop(session_id, None)
             self.notify_state_change()
             return actor
 
@@ -216,23 +254,59 @@ class SessionRegistry:
         if actor is not None and registered is not actor:
             logger.info("registry close skipped: sid=%s entry rebuilt", session_id)
             return
+        if registered.preserve_runtime_controls:
+            self._runtime_controls[session_id] = registered.runtime_controls
         await registered.close()
         if registered.is_disconnected:
             async with self._lock:
                 if self._actors.get(session_id) is registered:
                     self._actors.pop(session_id, None)
 
+    def _track_background_task(self, task: asyncio.Task[None]) -> None:
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
     async def close_all(self) -> None:
-        """Close every actor (node shutdown)."""
+        """Stop producers, close actors, and drain late-registering cleanup tasks."""
         async with self._lock:
+            self._closing_all = True
             actors = list(self._actors.values())
             self._actors.clear()
-        for actor in actors:
-            await actor.close()
-        # Drain any in-flight background T2 retry so shutdown does not leak it (P2).
-        pending_retries = list(self._retry_report_tasks)
-        if pending_retries:
-            await asyncio.gather(*pending_retries, return_exceptions=True)
+            self._runtime_controls.clear()
+        close_results = await asyncio.gather(
+            *(actor.close(force=True) for actor in actors),
+            return_exceptions=True,
+        )
+        for actor, result in zip(actors, close_results, strict=True):
+            if isinstance(result, BaseException):
+                logger.error(
+                    "actor shutdown failed sid=%s",
+                    actor._session_id,
+                    exc_info=(type(result), result, result.__traceback__),
+                )
+        # Forced aborts and failed app-event attempts can register another task
+        # while this batch is draining. Repeat until both producer-owned sets are
+        # stably empty, but never let a broken SDK cleanup pin container shutdown.
+        deadline = asyncio.get_running_loop().time() + _SHUTDOWN_CLEANUP_TIMEOUT_SECONDS
+        while True:
+            pending = set(self._background_tasks) | set(self._retry_report_tasks)
+            if not pending:
+                return
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                pending.update(self._background_tasks)
+                pending.update(self._retry_report_tasks)
+                for task in pending:
+                    task.cancel()
+                logger.warning("runner shutdown cancelled %d stuck cleanup tasks", len(pending))
+                return
+            done, _still_pending = await asyncio.wait(pending, timeout=remaining)
+            for task in done:
+                self._background_tasks.discard(task)
+                self._retry_report_tasks.discard(task)
+                if not task.cancelled():
+                    task.exception()
+            await asyncio.sleep(0)
 
     def notify_state_change(self) -> None:
         """Wake the reclaim scheduler so it recomputes the nearest deadline.
