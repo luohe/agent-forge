@@ -252,7 +252,12 @@ def _resolve_cron_expression(
     if mode == "visual":
         if not frequency or visual_config is None:
             raise BadRequest("visual mode requires frequency and visual_config")
-        return ScheduleService.visual_to_cron(frequency, visual_config)
+        try:
+            return ScheduleService.visual_to_cron(frequency, visual_config)
+        except ScheduleConfigError as exc:
+            # Resolution happens before the service's create/update try blocks in
+            # both controllers, so translate domain validation errors here.
+            raise BadRequest(str(exc)) from exc
     if not cron_expression:
         raise BadRequest("cron mode requires cron_expression")
     return cron_expression
@@ -374,7 +379,7 @@ class AppScheduleTriggerController(Resource):
             timezone=payload.timezone,
             mode=payload.mode,
             frequency=payload.frequency,
-            visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
+            visual_config=payload.visual_config.model_dump(exclude_none=True) if payload.visual_config else None,
             prompt=_require_prompt(payload.prompt),
         )
         try:
@@ -438,7 +443,7 @@ class AppScheduleTriggerItemController(Resource):
             timezone=timezone,
             mode=payload.mode,
             frequency=payload.frequency,
-            visual_config=payload.visual_config.model_dump() if payload.visual_config else None,
+            visual_config=payload.visual_config.model_dump(exclude_none=True) if payload.visual_config else None,
             prompt=payload.prompt,
         )
         try:

@@ -320,10 +320,11 @@ export type AppTrigger = {
   mode?: 'cron' | 'visual' | null
   frequency?: 'hourly' | 'daily' | 'weekly' | 'monthly' | null
   visual_config?: {
-    on_minute?: number
-    time?: string
-    weekdays?: string[]
-    monthly_days?: (number | 'last')[]
+    // Older writes persisted unused fields as null; the edit form normalizes them.
+    on_minute?: number | null
+    time?: string | null
+    weekdays?: string[] | null
+    monthly_days?: (number | 'last')[] | null
   } | null
   next_run_at?: number | null
   // trigger prompt (webhook + schedule + plugin)

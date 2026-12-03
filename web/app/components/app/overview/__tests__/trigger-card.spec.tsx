@@ -1,5 +1,6 @@
-import type { AppDetailResponse } from '@/models/app'
 import type { ReactElement } from 'react'
+import type { AppDetailResponse } from '@/models/app'
+import type { AppTrigger } from '@/service/use-tools'
 import { fireEvent, render as renderRTL, screen, waitFor } from '@testing-library/react'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { createQueryClientWrapper } from '@/test/console/query-client'
@@ -35,16 +36,9 @@ const mockCreateWebhook = vi.fn()
 const mockUpdateSchedule = vi.fn()
 const mockDeleteSchedule = vi.fn()
 const mockDeleteWebhook = vi.fn()
-let mockTriggers: Array<{
-  id: string
-  title: string
-  trigger_type: string
-  status: string
-  provider_name?: string
-  cron_expression?: string
-  timezone?: string
-  webhook_url?: string
-}> = []
+let mockTriggers: Array<
+  Partial<AppTrigger> & Pick<AppTrigger, 'id' | 'title' | 'trigger_type' | 'status'>
+> = []
 let mockIsLoading = false
 
 vi.mock('@/service/use-tools', () => ({
@@ -614,6 +608,89 @@ describe('TriggerCard', () => {
             mode: 'cron',
             cronExpression: '0 0 * * *',
             timezone: 'UTC',
+          }),
+        )
+      })
+    })
+
+    it.each([
+      {
+        frequency: 'daily' as const,
+        initialVisualConfig: { time: null },
+        expectedVisualConfig: { time: '12:00 AM' },
+      },
+      {
+        frequency: 'weekly' as const,
+        initialVisualConfig: { time: null, weekdays: ['mon'] },
+        expectedVisualConfig: { time: '12:00 AM', weekdays: ['mon'] },
+      },
+      {
+        frequency: 'monthly' as const,
+        initialVisualConfig: { time: null, monthly_days: [1] as (number | 'last')[] },
+        expectedVisualConfig: { time: '12:00 AM', monthly_days: [1] },
+      },
+    ])(
+      'should replace null time with the displayed default when editing $frequency',
+      async ({ frequency, initialVisualConfig, expectedVisualConfig }) => {
+        mockTriggers = [
+          {
+            id: 'trigger-1',
+            source_id: 'schedule-1',
+            title: 'Schedule Trigger',
+            trigger_type: 'trigger-schedule',
+            status: 'enabled',
+            mode: 'visual',
+            frequency,
+            visual_config: initialVisualConfig,
+            timezone: 'UTC',
+            prompt: 'run scheduled check',
+          },
+        ]
+
+        render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+        fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.editSchedule/ }))
+        fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+
+        await waitFor(() => {
+          expect(mockUpdateSchedule).toHaveBeenCalledWith(
+            expect.objectContaining({
+              appId: 'test-app-id',
+              scheduleId: 'schedule-1',
+              mode: 'visual',
+              frequency,
+              visualConfig: expectedVisualConfig,
+            }),
+          )
+        })
+      },
+    )
+
+    it('should show and submit the same default weekday for legacy null weekdays', async () => {
+      mockTriggers = [
+        {
+          id: 'trigger-1',
+          source_id: 'schedule-1',
+          title: 'Schedule Trigger',
+          trigger_type: 'trigger-schedule',
+          status: 'enabled',
+          mode: 'visual',
+          frequency: 'weekly',
+          visual_config: { time: '12:00 AM', weekdays: null },
+          timezone: 'UTC',
+          prompt: 'run scheduled check',
+        },
+      ]
+
+      render(<TriggerCard appInfo={mockAppInfo} onToggleResult={mockOnToggleResult} />)
+      fireEvent.click(screen.getByRole('button', { name: /overview\.triggerInfo\.editSchedule/ }))
+
+      expect(screen.getByRole('button', { name: 'Sun' })).toHaveClass('text-text-secondary')
+
+      fireEvent.click(screen.getByRole('button', { name: /operation\.save/ }))
+      await waitFor(() => {
+        expect(mockUpdateSchedule).toHaveBeenCalledWith(
+          expect.objectContaining({
+            visualConfig: { time: '12:00 AM', weekdays: ['sun'] },
           }),
         )
       })

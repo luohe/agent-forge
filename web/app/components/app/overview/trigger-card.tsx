@@ -156,7 +156,7 @@ type ScheduleFormProps = {
   initialTitle?: string
   initialMode?: ScheduleMode
   initialFrequency?: ScheduleFrequency
-  initialVisualConfig?: ScheduleTriggerPayload['visual_config']
+  initialVisualConfig?: AppTrigger['visual_config']
   initialCron?: string
   initialTimezone?: string
   initialPrompt?: string
@@ -201,6 +201,10 @@ function ScheduleFormDialog({
   >({
     ...DEFAULT_VISUAL_CONFIG,
     ...initialVisualConfig,
+    on_minute: initialVisualConfig?.on_minute ?? DEFAULT_VISUAL_CONFIG.on_minute,
+    time: initialVisualConfig?.time || DEFAULT_VISUAL_CONFIG.time,
+    weekdays: initialVisualConfig?.weekdays ?? [...DEFAULT_VISUAL_CONFIG.weekdays],
+    monthly_days: initialVisualConfig?.monthly_days ?? [...DEFAULT_VISUAL_CONFIG.monthly_days],
   })
 
   const handleModeChange = (next: ScheduleMode) => setMode(next)
@@ -211,15 +215,18 @@ function ScheduleFormDialog({
   }
 
   const buildVisualConfig = (): NonNullable<ScheduleTriggerPayload['visual_config']> => {
+    // Older schedules can contain a null time. Keep the submitted value aligned with
+    // the time picker, which displays the default without writing it back to state.
+    const time = visualConfig.time || DEFAULT_VISUAL_CONFIG.time
     switch (frequency) {
       case 'hourly':
         return { on_minute: visualConfig.on_minute ?? 0 }
       case 'daily':
-        return { time: visualConfig.time }
+        return { time }
       case 'weekly':
-        return { time: visualConfig.time, weekdays: visualConfig.weekdays ?? ['sun'] }
+        return { time, weekdays: visualConfig.weekdays ?? ['sun'] }
       case 'monthly':
-        return { time: visualConfig.time, monthly_days: visualConfig.monthly_days ?? [1] }
+        return { time, monthly_days: visualConfig.monthly_days ?? [1] }
     }
   }
 
@@ -336,7 +343,7 @@ function ScheduleFormDialog({
 
                 {frequency === 'weekly' && (
                   <WeekdaySelector
-                    selectedDays={visualConfig.weekdays ?? []}
+                    selectedDays={visualConfig.weekdays ?? ['sun']}
                     onChange={(days) => setVisualConfig((prev) => ({ ...prev, weekdays: days }))}
                   />
                 )}

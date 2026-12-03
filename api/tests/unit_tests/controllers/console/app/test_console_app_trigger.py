@@ -257,6 +257,32 @@ class TestScheduleCreateController:
         flush.assert_called_once()
         commit.assert_called_once()
 
+    def test_create_visual_schedule_omits_unset_fields(self):
+        api = AppScheduleTriggerController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {
+            "mode": "visual",
+            "frequency": "hourly",
+            "visual_config": {"on_minute": 0},
+            "timezone": "Asia/Shanghai",
+            "prompt": "处理本次触发内容",
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.create_schedule", return_value=_schedule_row()) as create_schedule,
+            patch(f"{_GMT}.db.session.flush"),
+            patch(f"{_GMT}.AppTriggerService.create_trigger", return_value=_trigger_row()),
+            patch(f"{_GMT}.db.session.commit"),
+        ):
+            _, status = method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+        assert status == 201
+        assert create_schedule.call_args.args[2].visual_config == {"on_minute": 0}
+
     def test_create_schedule_bad_config_raises_400(self):
         api = AppScheduleTriggerController()
         method = unwrap(api.post)
@@ -274,6 +300,37 @@ class TestScheduleCreateController:
         ):
             with pytest.raises(BadRequest):
                 method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+    @pytest.mark.parametrize(
+        ("frequency", "visual_config"),
+        [
+            ("daily", {"time": None}),
+            ("weekly", {"time": None, "weekdays": ["mon"]}),
+            ("monthly", {"time": None, "monthly_days": [1]}),
+        ],
+    )
+    def test_create_visual_schedule_without_time_raises_400(self, frequency, visual_config):
+        api = AppScheduleTriggerController()
+        method = unwrap(api.post)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {
+            "mode": "visual",
+            "frequency": frequency,
+            "visual_config": visual_config,
+            "timezone": "Asia/Shanghai",
+            "prompt": "处理本次触发内容",
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.create_schedule") as create_schedule,
+        ):
+            with pytest.raises(BadRequest, match="time is required"):
+                method(api, "tenant-1", app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+
+        create_schedule.assert_not_called()
 
 
 class TestScheduleItemController:
@@ -299,6 +356,70 @@ class TestScheduleItemController:
             )
 
         assert result["trigger_type"] == "trigger-webhook"
+
+    def test_update_visual_schedule_omits_unset_fields(self):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.put)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {
+            "mode": "visual",
+            "frequency": "weekly",
+            "visual_config": {"time": "10:00 AM", "weekdays": ["mon"]},
+            "timezone": "Asia/Shanghai",
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.update_schedule", return_value=_schedule_row()) as update_schedule,
+            patch(f"{_GMT}.db.session.commit"),
+            patch(f"{_GMT}._find_trigger_by_source", return_value=_trigger_row()),
+        ):
+            method(
+                api,
+                "tenant-1",
+                app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                schedule_id="schedule-1",
+            )
+
+        assert update_schedule.call_args.args[1].visual_config == {"time": "10:00 AM", "weekdays": ["mon"]}
+
+    @pytest.mark.parametrize(
+        ("frequency", "visual_config"),
+        [
+            ("daily", {"time": None}),
+            ("weekly", {"time": None, "weekdays": ["mon"]}),
+            ("monthly", {"time": None, "monthly_days": [1]}),
+        ],
+    )
+    def test_update_visual_schedule_without_time_raises_400(self, frequency, visual_config):
+        api = AppScheduleTriggerItemController()
+        method = unwrap(api.put)
+        app = Flask(__name__)
+        app.config["TESTING"] = True
+        payload = {
+            "mode": "visual",
+            "frequency": frequency,
+            "visual_config": visual_config,
+            "timezone": "Asia/Shanghai",
+            "prompt": "处理本次触发内容",
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
+            patch(f"{_GMT}.ScheduleService.update_schedule") as update_schedule,
+        ):
+            with pytest.raises(BadRequest, match="time is required"):
+                method(
+                    api,
+                    "tenant-1",
+                    app_model=SimpleNamespace(id="app-1", tenant_id="tenant-1"),
+                    schedule_id="schedule-1",
+                )
+
+        update_schedule.assert_not_called()
 
     def test_update_missing_schedule_raises_not_found(self):
         api = AppScheduleTriggerItemController()
