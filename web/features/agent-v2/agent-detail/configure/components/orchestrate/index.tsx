@@ -15,6 +15,7 @@ import { AgentModelField } from './model-config/field'
 import { AgentPromptEditor } from './prompt-editor'
 import { AgentConfigurePublishBar } from './publish-bar'
 import { AgentOrchestrateReadOnlyContext } from './read-only-context'
+import { AgentSkills } from './skills'
 import { AgentTools } from './tools'
 
 type AgentOrchestratePanelProps = {
@@ -82,6 +83,7 @@ export function AgentOrchestratePanel({
               />
               <AgentPromptEditor />
               <AgentTools />
+              <AgentSkills agentId={agentId} />
               <AgentKnowledgeRetrieval />
               <AgentAdvancedSettings />
             </AgentOrchestrateAddActionsProvider>

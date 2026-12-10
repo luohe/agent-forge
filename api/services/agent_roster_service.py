@@ -15,6 +15,7 @@ from core.agent_sdk.node.model_proxy.provider_capabilities import (
     provider_capability,
 )
 from core.model_config.entities import SUPPORTED_LITELLM_PROVIDERS
+from core.skill_package.validate_install import validate_install
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
@@ -450,6 +451,12 @@ def save_composer(
     config = _validate_ready_soul(soul)
     _freeze_current_credential_ref(session=session, tenant_id=tenant_id, config=config)
     _validate_credential_ref(session=session, tenant_id=tenant_id, config=config)
+    validate_install(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        skills=config.config_skills,
+    )
     draft_dict = _config_dict(config)
     snapshot = _snapshot_for(session, agent)
     draft = load_shared_draft(session, tenant_id=tenant_id, agent_id=agent.id)
@@ -517,6 +524,12 @@ def publish_agent(
         config = current.config_snapshot
     else:
         raise AgentConfigNotReadyError("a runnable configuration is required before publishing")
+    validate_install(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        skills=config.config_skills,
+    )
     _require_publishable(session, tenant_id=tenant_id, config=config)
     draft_dict = _config_dict(config)
 

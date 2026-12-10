@@ -80,6 +80,8 @@ def create_agent_app_instance_task(self, app_id: str, runtime_role: str | None =
         logger.info("create_agent_app_instance_task: no available node for app %s, deferring", app_id)
         return
 
+    _reconcile_skills_after_lifecycle(service, app_id=app_id, tenant_id=tenant_id, runtime_role=role)
+
     elapsed = time.perf_counter() - started_at
     logger.info(
         click.style(f"Agent app instance provisioned: {app_id} role: {role.value} latency: {elapsed:.3f}s", fg="green")
@@ -364,6 +366,46 @@ def _make_node_recreate(*, client_factory):
     return node_recreate
 
 
+def _node_client_factory(node_id: str):
+    """Resolve a NodeAgentClient for ``node_id`` from the trusted ``nodes`` row."""
+    from configs import dify_config
+    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
+    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
+    from core.db.session_factory import session_factory
+    from models import Node
+
+    with session_factory.create_session() as session:
+        node = session.get(Node, node_id)
+        internal_url = node.internal_url if node is not None else None
+    if not internal_url:
+        internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
+    if not internal_url:
+        raise RuntimeError(f"node {node_id} has no reachable internal_url")
+    return NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url)
+
+
+def _reconcile_skills_after_lifecycle(service, *, app_id: str, tenant_id: str, runtime_role) -> None:
+    """Materialize installed package skills via Node workspace API (阶段 3b).
+
+    Must not raise into the provisioning/refresh task — skill failures are logged
+    inside reconcile_skills_for_app.
+    """
+    from core.db.session_factory import session_factory
+    from core.skill_package.reconcile_runner import reconcile_skills_for_app
+
+    try:
+        reconcile_skills_for_app(
+            app_id=app_id,
+            tenant_id=tenant_id,
+            runtime_role=runtime_role,
+            session_factory=session_factory.create_session,
+            get_instance=service.get_instance,
+            client_factory=_node_client_factory,
+        )
+    except Exception:
+        logger.exception("reconcile_skills_after_lifecycle crashed for app %s", app_id)
+
+
 def build_provisioning_instance_service():
     """Assemble an AgentAppInstanceService able to provision (scheduler + node ensure).
 
@@ -376,25 +418,14 @@ def build_provisioning_instance_service():
     closure enables ``refresh_config`` to rebuild a container after a config save.
     """
     from configs import dify_config
-    from core.agent_sdk.adapters.node_agent_client import NodeAgentClient
-    from core.agent_sdk.adapters.node_http_transport import NodeHttpTransport
     from core.agent_sdk.adapters.redis_node_instance_index import RedisNodeInstanceIndex
     from core.agent_sdk.adapters.redis_runtime_state import RedisRuntimeState
     from core.db.session_factory import session_factory
     from extensions.ext_redis import redis_client
-    from models import Node
     from services.agent_app_instance_service import AgentAppInstanceService
     from services.agent_node_scheduler import PgNodeScheduler
 
-    def client_factory(node_id: str) -> NodeAgentClient:
-        with session_factory.create_session() as session:
-            node = session.get(Node, node_id)
-            internal_url = node.internal_url if node is not None else None
-        if not internal_url:
-            internal_url = getattr(dify_config, "AGENT_NODE_INTERNAL_URL", None)
-        if not internal_url:
-            raise RuntimeError(f"node {node_id} has no reachable internal_url")
-        return NodeAgentClient(transport=NodeHttpTransport(), node_url=internal_url)
+    client_factory = _node_client_factory
 
     return AgentAppInstanceService(
         session_factory=session_factory.create_session,
@@ -447,7 +478,10 @@ def refresh_agent_app_instance_config_task(self, app_id: str, runtime_role: str 
 
         service = build_provisioning_instance_service()
         try:
+            # Fingerprint early-return still leaves a live instance — reconcile must run
+            # even when recreate is skipped (决策 13).
             service.refresh_config(app_id=app_id, tenant_id=tenant_id, runtime_role=role)
+            _reconcile_skills_after_lifecycle(service, app_id=app_id, tenant_id=tenant_id, runtime_role=role)
         except NoAvailableNode:
             # Non-blocking: no online node right now. A later lazy trigger rebuilds.
             logger.info("refresh_agent_app_instance_config_task: no available node for app %s, deferring", app_id)

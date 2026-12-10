@@ -50,6 +50,7 @@ from .agent import preview_workspace as agent_preview_workspace
 
 # Import agent roster controllers
 from .agent import roster as agent_roster
+from .agent import skill_bindings as agent_skill_bindings
 
 # Import app controllers
 from .app import (
@@ -110,6 +111,7 @@ from .workspace import (
     trigger_providers,
     workspace,
 )
+from .workspace import skill_packages as workspace_skill_packages
 
 api.add_namespace(console_ns)
 
@@ -123,6 +125,7 @@ __all__ = [
     "agent_preview_sessions",
     "agent_preview_workspace",
     "agent_roster",
+    "agent_skill_bindings",
     "api",
     "apikey",
     "app",
@@ -176,4 +179,5 @@ __all__ = [
     "webapp_member",
     "website",
     "workspace",
+    "workspace_skill_packages",
 ]

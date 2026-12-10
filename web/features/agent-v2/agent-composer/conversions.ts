@@ -441,16 +441,47 @@ const toEnvConfig = (variables: EnvVariable[]): AgentSoulConfig['env'] => ({
   })),
 })
 
+type ConfigSkillPayload = AgentConfigSkillRefConfig & {
+  package_version_id?: string
+  file_kind?: 'tool_file' | 'package'
+}
+
 const toConfigSkillConfigs = (
   skills: AgentSkill[],
   baseConfig?: AgentSoulConfig,
 ): AgentConfigSkillRefConfig[] => {
   const existingByName = new Map(
-    (baseConfig?.config_skills ?? []).map((skill) => [skill.name, skill]),
+    (baseConfig?.config_skills ?? []).map((skill) => [skill.name, skill as ConfigSkillPayload]),
   )
 
   return skills.flatMap((skill) => {
     const existing = existingByName.get(skill.name)
+    const fileKind = skill.fileKind ?? existing?.file_kind ?? 'tool_file'
+    if (fileKind === 'package') {
+      const packageVersionId = skill.packageVersionId ?? existing?.package_version_id
+      if (!packageVersionId) {
+        return [
+          {
+            name: skill.name,
+            description: skill.description ?? existing?.description ?? '',
+            file_kind: 'package',
+            is_missing: true,
+          } as AgentConfigSkillRefConfig,
+        ]
+      }
+      const payload: ConfigSkillPayload = {
+        name: skill.name,
+        description: skill.description ?? existing?.description ?? '',
+        file_kind: 'package',
+        package_version_id: packageVersionId ?? '',
+        size: skill.size ?? existing?.size,
+        hash: skill.hash ?? existing?.hash,
+        mime_type: skill.mimeType ?? existing?.mime_type,
+        ...(skill.isMissing ? { is_missing: true } : {}),
+      }
+      return [payload as AgentConfigSkillRefConfig]
+    }
+
     const fileId = skill.fileId ?? existing?.file_id
     if (!fileId && !skill.isMissing) return []
 
@@ -459,12 +490,12 @@ const toConfigSkillConfigs = (
         name: skill.name,
         description: skill.description ?? existing?.description ?? '',
         file_id: fileId,
-        file_kind: existing?.file_kind ?? 'tool_file',
+        file_kind: 'tool_file',
         size: skill.size ?? existing?.size,
         hash: skill.hash ?? existing?.hash,
         mime_type: skill.mimeType ?? existing?.mime_type,
         ...(skill.isMissing ? { is_missing: true } : {}),
-      },
+      } satisfies AgentConfigSkillRefConfig,
     ]
   })
 }
@@ -501,16 +532,22 @@ const isConfigReferenceMissing = (reference: object) =>
   'is_missing' in reference && reference.is_missing === true
 
 const toSkillFormState = (config?: AgentSoulConfig): AgentSkill[] => {
-  return (config?.config_skills ?? []).map((skill) => ({
-    id: skill.name,
-    name: skill.name,
-    description: skill.description ?? undefined,
-    fileId: skill.file_id,
-    isMissing: isConfigReferenceMissing(skill) || undefined,
-    size: skill.size ?? undefined,
-    hash: skill.hash ?? undefined,
-    mimeType: skill.mime_type ?? undefined,
-  }))
+  return (config?.config_skills ?? []).map((skill) => {
+    const payload = skill as ConfigSkillPayload
+    const fileKind = payload.file_kind === 'package' ? 'package' : 'tool_file'
+    return {
+      id: skill.name,
+      name: skill.name,
+      description: skill.description ?? undefined,
+      fileId: skill.file_id,
+      fileKind,
+      packageVersionId: payload.package_version_id || undefined,
+      isMissing: isConfigReferenceMissing(skill) || undefined,
+      size: skill.size ?? undefined,
+      hash: skill.hash ?? undefined,
+      mimeType: skill.mime_type ?? undefined,
+    }
+  })
 }
 
 const toFileFormState = (config?: AgentSoulConfig): AgentFileNode[] => {

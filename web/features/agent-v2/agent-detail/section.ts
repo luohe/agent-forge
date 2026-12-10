@@ -1,1 +1,1 @@
-export type AgentDetailSectionKey = 'configure' | 'access'
+export type AgentDetailSectionKey = 'configure' | 'skills' | 'access'

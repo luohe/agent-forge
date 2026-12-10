@@ -10,6 +10,36 @@ import {
 } from '../store'
 
 describe('agent composer store conversions', () => {
+  it('should round-trip package skills through form state conversions', () => {
+    const baseConfig = {
+      config_skills: [
+        {
+          name: 'oa-helper',
+          description: 'OA',
+          file_kind: 'package',
+          package_version_id: 'pkg-1',
+        },
+      ],
+    } as unknown as AgentSoulConfig
+    const formState = agentSoulConfigToFormState(baseConfig)
+    expect(formState.skills).toEqual([
+      expect.objectContaining({
+        name: 'oa-helper',
+        fileKind: 'package',
+        packageVersionId: 'pkg-1',
+      }),
+    ])
+
+    const next = formStateToAgentSoulConfig({ baseConfig, formState })
+    expect(next.config_skills).toEqual([
+      expect.objectContaining({
+        name: 'oa-helper',
+        file_kind: 'package',
+        package_version_id: 'pkg-1',
+      }),
+    ])
+  })
+
   it('should hydrate missing file and skill references from API config', () => {
     const formState = agentSoulConfigToFormState({
       config_files: [

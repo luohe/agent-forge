@@ -83,6 +83,23 @@ export default defineConfig(({ mode }) => {
           server: {
             port: 3000,
             allowedHosts: ['dify.jd.com'],
+            // Same-origin SkillHub API for local HTTP: browser keeps SSO cookies on
+            // dify.jd.com; vite forwards Cookie to skill-hub.jd.com (avoids http→https
+            // cross-site credential drop). Pair with NEXT_PUBLIC_SKILLHUB_ORIGIN="".
+            proxy: {
+              '/autobots': {
+                target: 'https://skill-hub.jd.com',
+                changeOrigin: true,
+                secure: true,
+                cookieDomainRewrite: 'dify.jd.com',
+                configure: (proxy) => {
+                  proxy.on('proxyReq', (proxyReq) => {
+                    proxyReq.setHeader('origin', 'https://skill-hub.jd.com')
+                    proxyReq.setHeader('referer', 'https://skill-hub.jd.com/')
+                  })
+                },
+              },
+            },
           },
           ssr: {
             // SyntaxError: Named export not found. The requested module is a CommonJS module, which may not support all module.exports as named exports

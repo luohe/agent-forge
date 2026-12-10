@@ -50,6 +50,7 @@ const createAgentNavIcon = (iconClassName: string) => {
 
 const configureIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure')
 const configureActiveIcon = createAgentNavIcon('i-custom-vender-agent-v2-configure-active')
+const skillsIcon = createAgentNavIcon('i-ri-puzzle-line')
 const accessIcon = createAgentNavIcon('i-ri-global-line')
 
 const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
@@ -64,6 +65,12 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
     href: getAgentDetailPath(agentId, 'access'),
     icon: accessIcon,
     activeIcon: accessIcon,
+  },
+  {
+    labelKey: 'agentDetail.sections.skills',
+    href: getAgentDetailPath(agentId, 'skills'),
+    icon: skillsIcon,
+    activeIcon: skillsIcon,
   },
 ]
 

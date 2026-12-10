@@ -243,14 +243,15 @@ class AgentConfigFileRefConfig(BaseModel):
 
 
 class AgentConfigSkillRefConfig(BaseModel):
-    """Stable Agent Soul reference to one normalized skill archive."""
+    """Stable Agent Soul reference to one skill (tool_file archive or package version)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=255)
     description: str = ""
-    file_kind: Literal["tool_file"] = "tool_file"
+    file_kind: Literal["tool_file", "package"] = "tool_file"
     file_id: str = Field(default="", max_length=255)
+    package_version_id: str = Field(default="", max_length=255)
     is_missing: bool = False
     size: int | None = None
     hash: str | None = None
@@ -269,9 +270,15 @@ class AgentConfigSkillRefConfig(BaseModel):
     @model_validator(mode="after")
     def _validate_file_reference(self) -> Self:
         if self.is_missing:
-            if self.file_id:
-                raise ValueError("missing config skills must not retain a workspace-local file_id")
+            if self.file_id or self.package_version_id:
+                raise ValueError("missing config skills must not retain file_id or package_version_id")
             return self
+        if self.file_kind == "package":
+            if not self.package_version_id or not self.package_version_id.strip():
+                raise ValueError("package_version_id is required for package skills")
+            return self
+        if self.package_version_id:
+            raise ValueError("package_version_id is only valid when file_kind is package")
         if not self.file_id or not self.file_id.strip():
             raise ValueError("config skill file_id is required unless is_missing is true")
         return self

@@ -134,6 +134,12 @@ from .trigger import (
 )
 from .workflow import ConversationVariable
 from .plugin_catalog import PluginCatalogCategory, PluginCatalogEntry, PluginCatalogStatus
+from .skill_package import (
+    SkillBinding,
+    SkillBindingStatus,
+    SkillPackageSourceType,
+    SkillPackageVersion,
+)
 
 __all__ = [
     "APIBasedExtension",
@@ -259,4 +265,8 @@ __all__ = [
     "PluginCatalogCategory",
     "PluginCatalogEntry",
     "PluginCatalogStatus",
+    "SkillBinding",
+    "SkillBindingStatus",
+    "SkillPackageSourceType",
+    "SkillPackageVersion",
 ]

@@ -1,3 +1,3 @@
-from . import roster
+from . import roster, skill_bindings
 
-__all__ = ["roster"]
+__all__ = ["roster", "skill_bindings"]

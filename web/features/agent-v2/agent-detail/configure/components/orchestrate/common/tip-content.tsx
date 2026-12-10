@@ -5,7 +5,7 @@ import { useDocLink } from '@/context/i18n'
 import { DocsLink } from './docs-link'
 
 type AgentConfigureTipContentProps = {
-  type: 'prompt' | 'tools' | 'knowledge' | 'env'
+  type: 'prompt' | 'tools' | 'knowledge' | 'env' | 'skills'
 }
 
 export function AgentConfigureTipContent({ type }: AgentConfigureTipContentProps) {

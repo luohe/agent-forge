@@ -35,16 +35,23 @@ export type EnvVariable = {
   masked?: boolean
 }
 
+export type AgentSkillFileKind = 'tool_file' | 'package'
+
 export type AgentSkill = {
   description?: string
   fileId?: string
+  fileKind?: AgentSkillFileKind
   hash?: string
   id: string
   isMissing?: boolean
   mimeType?: string
   name: string
+  packageVersionId?: string
   size?: number
   skillMdKey?: string
+  sourceRef?: string
+  sourceType?: string
+  sourceVersion?: string
 }
 
 export type AgentFileNode = {
